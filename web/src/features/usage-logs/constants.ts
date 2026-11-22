@@ -44,6 +44,15 @@ export const DEFAULT_LOGS_DATA = {
   total: 0,
 }
 
+/**
+ * Polling cadence bounds for the usage logs auto refresh toggle. Logs settle
+ * asynchronously upstream, so very short intervals mostly add load to the log
+ * database without surfacing new rows; the upper bound keeps polling useful.
+ */
+export const AUTO_REFRESH_INTERVAL_MIN_SECONDS = 5
+export const AUTO_REFRESH_INTERVAL_MAX_SECONDS = 3600
+export const AUTO_REFRESH_DEFAULT_INTERVAL_SECONDS = 10
+
 // ============================================================================
 // Log Type Enum
 // ============================================================================

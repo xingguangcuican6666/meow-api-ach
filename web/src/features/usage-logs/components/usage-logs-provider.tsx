@@ -22,6 +22,11 @@ import { createContext, useContext, useState, type ReactNode } from 'react'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
+import {
+  AUTO_REFRESH_DEFAULT_INTERVAL_SECONDS,
+  AUTO_REFRESH_INTERVAL_MAX_SECONDS,
+  AUTO_REFRESH_INTERVAL_MIN_SECONDS,
+} from '../constants'
 import type { ChannelAffinityInfo } from '../types'
 
 export type LogsViewScope = 'all' | 'self'
@@ -48,6 +53,12 @@ interface UsageLogsContextValue {
   setSensitiveVisible: (visible: boolean) => void
   viewScope: LogsViewScope
   setViewScope: (scope: LogsViewScope) => void
+  autoRefresh: boolean
+  setAutoRefresh: (enabled: boolean) => void
+  /** Polling interval in seconds; always within the supported bounds. */
+  autoRefreshInterval: number
+  /** Accepts empty or partial input while editing; null keeps the last valid interval. */
+  setAutoRefreshInterval: (seconds: number | null) => void
 }
 
 const UsageLogsContext = createContext<UsageLogsContextValue | undefined>(
@@ -62,6 +73,19 @@ export function UsageLogsProvider({ children }: { children: ReactNode }) {
   const [affinityDialogOpen, setAffinityDialogOpen] = useState(false)
   const [sensitiveVisible, setSensitiveVisible] = useState(true)
   const [viewScope, setViewScope] = useState<LogsViewScope>('all')
+  const [autoRefresh, setAutoRefresh] = useState(false)
+  const [autoRefreshInterval, setAutoRefreshIntervalState] = useState(
+    AUTO_REFRESH_DEFAULT_INTERVAL_SECONDS
+  )
+  const setAutoRefreshInterval = (seconds: number | null) => {
+    if (seconds === null || !Number.isFinite(seconds)) return
+    setAutoRefreshIntervalState(
+      Math.min(
+        AUTO_REFRESH_INTERVAL_MAX_SECONDS,
+        Math.max(AUTO_REFRESH_INTERVAL_MIN_SECONDS, Math.round(seconds))
+      )
+    )
+  }
 
   return (
     <UsageLogsContext.Provider
@@ -78,6 +102,10 @@ export function UsageLogsProvider({ children }: { children: ReactNode }) {
         setSensitiveVisible,
         viewScope,
         setViewScope,
+        autoRefresh,
+        setAutoRefresh,
+        autoRefreshInterval,
+        setAutoRefreshInterval,
       }}
     >
       {children}

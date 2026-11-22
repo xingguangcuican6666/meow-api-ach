@@ -17,15 +17,28 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Eye, EyeOff } from 'lucide-react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+  InputGroupText,
+} from '@/components/ui/input-group'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 
+import {
+  AUTO_REFRESH_INTERVAL_MAX_SECONDS,
+  AUTO_REFRESH_INTERVAL_MIN_SECONDS,
+} from '../constants'
 import { CommonLogsStats } from './common-logs-stats'
 import { useUsageLogsContext } from './usage-logs-provider'
 
@@ -38,7 +51,22 @@ import { useUsageLogsContext } from './usage-logs-provider'
  */
 export function CommonLogsHeaderActions() {
   const { t } = useTranslation()
-  const { sensitiveVisible, setSensitiveVisible } = useUsageLogsContext()
+  const {
+    sensitiveVisible,
+    setSensitiveVisible,
+    autoRefresh,
+    setAutoRefresh,
+    autoRefreshInterval,
+    setAutoRefreshInterval,
+  } = useUsageLogsContext()
+  const autoRefreshId = useId()
+  const intervalId = useId()
+  const [intervalText, setIntervalText] = useState(String(autoRefreshInterval))
+
+  const handleIntervalChange = (raw: string) => {
+    setIntervalText(raw)
+    setAutoRefreshInterval(raw.trim() ? Number(raw) : null)
+  }
 
   return (
     <div className='flex flex-wrap items-center gap-2'>
@@ -61,6 +89,39 @@ export function CommonLogsHeaderActions() {
           {sensitiveVisible ? t('Hide') : t('Show')}
         </TooltipContent>
       </Tooltip>
+      <div className='flex items-center gap-2'>
+        <Switch
+          id={autoRefreshId}
+          size='sm'
+          checked={autoRefresh}
+          onCheckedChange={setAutoRefresh}
+        />
+        <Label
+          htmlFor={autoRefreshId}
+          className='text-muted-foreground text-xs'
+        >
+          {t('Auto refresh')}
+        </Label>
+        <InputGroup className='w-[5.5rem]'>
+          <InputGroupInput
+            id={intervalId}
+            type='number'
+            inputMode='numeric'
+            min={AUTO_REFRESH_INTERVAL_MIN_SECONDS}
+            max={AUTO_REFRESH_INTERVAL_MAX_SECONDS}
+            step={1}
+            value={intervalText}
+            aria-label={t('Auto refresh interval')}
+            disabled={!autoRefresh}
+            onChange={(e) => handleIntervalChange(e.target.value)}
+            onBlur={() => setIntervalText(String(autoRefreshInterval))}
+            className='text-xs'
+          />
+          <InputGroupAddon align='inline-end'>
+            <InputGroupText>{t('seconds')}</InputGroupText>
+          </InputGroupAddon>
+        </InputGroup>
+      </div>
     </div>
   )
 }

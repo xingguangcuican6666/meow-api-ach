@@ -751,6 +751,7 @@
     "Auto negotiates HTTP/2 when available. HTTP/1.1 forces multiple keep-alive connections under concurrency.": "Tự động đàm phán HTTP/2 khi khả dụng. HTTP/1.1 buộc dùng nhiều kết nối keep-alive khi có đồng thời.",
     "Auto refresh": "Tự động làm mới",
     "Auto refresh (5s)": "Tự làm mới (5 giây)",
+    "Auto refresh interval": "Khoảng thời gian tự động làm mới",
     "Auto Sync Upstream Models": "Tự động đồng bộ mô hình nguồn",
     "Auto-assigned when empty": "Tự động gán khi để trống",
     "Auto-disable channel": "Tự động tắt kênh",

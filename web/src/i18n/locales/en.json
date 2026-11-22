@@ -751,6 +751,7 @@
     "Auto negotiates HTTP/2 when available. HTTP/1.1 forces multiple keep-alive connections under concurrency.": "Auto negotiates HTTP/2 when available. HTTP/1.1 forces multiple keep-alive connections under concurrency.",
     "Auto refresh": "Auto refresh",
     "Auto refresh (5s)": "Auto refresh (5s)",
+    "Auto refresh interval": "Auto refresh interval",
     "Auto Sync Upstream Models": "Auto Sync Upstream Models",
     "Auto-assigned when empty": "Auto-assigned when empty",
     "Auto-disable channel": "Auto-disable channel",
