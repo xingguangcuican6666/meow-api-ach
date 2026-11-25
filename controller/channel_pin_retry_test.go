@@ -215,6 +215,147 @@ func TestRequestPolicyRoutingDatabaseMatrix(t *testing.T) {
 					}
 				}
 			}
+
+			t.Run("strict_model_alias_binding", func(t *testing.T) {
+				previousMemoryCache := common.MemoryCacheEnabled
+				common.MemoryCacheEnabled = false
+				t.Cleanup(func() {
+					common.MemoryCacheEnabled = previousMemoryCache
+					model.InitChannelCache()
+				})
+
+				const aliasA = "claude-test-alias-a"
+				const aliasB = "claude-test-alias-b"
+				channels := []model.Channel{
+					{Id: 101, Name: "Alias A primary", Type: constant.ChannelTypeAnthropic, Key: "test-only", Status: common.ChannelStatusEnabled, Models: aliasA, Group: "default", Priority: common.GetPointer(int64(10))},
+					{Id: 102, Name: "Alias A alternate", Type: constant.ChannelTypeAnthropic, Key: "test-only", Status: common.ChannelStatusEnabled, Models: aliasA, Group: "default", Priority: common.GetPointer(int64(5))},
+					{Id: 103, Name: "Alias B primary", Type: constant.ChannelTypeAnthropic, Key: "test-only", Status: common.ChannelStatusEnabled, Models: aliasB, Group: "default", Priority: common.GetPointer(int64(10))},
+					{Id: 104, Name: "Alias B alternate", Type: constant.ChannelTypeAnthropic, Key: "test-only", Status: common.ChannelStatusEnabled, Models: aliasB, Group: "default", Priority: common.GetPointer(int64(5))},
+				}
+				for i := range channels {
+					require.NoError(t, db.Create(&channels[i]).Error)
+					require.NoError(t, channels[i].AddAbilities(db))
+				}
+
+				affinity := operation_setting.GetChannelAffinitySetting()
+				for _, tc := range []struct {
+					name             string
+					includeModelName bool
+				}{
+					{name: "include_model_name_false", includeModelName: false},
+					{name: "include_model_name_true", includeModelName: true},
+				} {
+					t.Run(tc.name, func(t *testing.T) {
+						previousAffinity := *affinity
+						t.Cleanup(func() { *affinity = previousAffinity })
+						rules := fmt.Sprintf(`[{"name":"synthetic Claude session","model_regex":["^claude-test-alias-[ab]$"],"path_regex":["^/v1/messages$"],"key_sources":[{"type":"gjson","path":"metadata.user_id"}],"session_mode":"strict","include_using_group":true,"include_model_name":%t,"include_rule_name":true}]`, tc.includeModelName)
+						snapshot, err := model.BuildRequestPolicy(map[string]string{
+							"channel_affinity_setting.enabled":                  "true",
+							"channel_affinity_setting.session_mode":             "strict",
+							"channel_affinity_setting.keep_on_channel_disabled": "true",
+							"channel_affinity_setting.rules":                    rules,
+						})
+						require.NoError(t, err)
+						*affinity = snapshot.Affinity
+
+						previousMode := gin.Mode()
+						gin.SetMode(gin.TestMode)
+						t.Cleanup(func() { gin.SetMode(previousMode) })
+
+						var downstreamCalls int
+						var selectedChannelIDs []int
+						var requestContexts []*gin.Context
+						router := gin.New()
+						router.POST("/v1/messages",
+							func(c *gin.Context) {
+								common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
+								c.Next()
+								requestContexts = append(requestContexts, c.Copy())
+							},
+							middleware.Distribute(),
+							func(c *gin.Context) {
+								downstreamCalls++
+								selectedChannelIDs = append(selectedChannelIDs, common.GetContextKeyInt(c, constant.ContextKeyChannelId))
+								c.Status(http.StatusOK)
+							},
+						)
+						t.Cleanup(func() {
+							for _, c := range requestContexts {
+								service.ClearCurrentChannelAffinityCache(c)
+								common.CleanupBodyStorage(c)
+							}
+						})
+						send := func(userID, modelName string) *httptest.ResponseRecorder {
+							body := fmt.Sprintf(`{"model":%q,"metadata":{"user_id":%q}}`, modelName, userID)
+							recorder := httptest.NewRecorder()
+							request := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(body))
+							request.Header.Set("Content-Type", "application/json")
+							router.ServeHTTP(recorder, request)
+							return recorder
+						}
+						binding := func(userID, modelName string) (int, bool) {
+							ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+							body := fmt.Sprintf(`{"model":%q,"metadata":{"user_id":%q}}`, modelName, userID)
+							ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(body))
+							ctx.Request.Header.Set("Content-Type", "application/json")
+							common.SetContextKey(ctx, constant.ContextKeyUsingGroup, "default")
+							requestContexts = append(requestContexts, ctx)
+							return service.GetPreferredChannelByAffinity(ctx, modelName, "default")
+						}
+
+						userID := t.Name() + "/shared-synthetic-user"
+						recorder := send(userID, aliasA)
+						require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+						require.Equal(t, 1, downstreamCalls)
+						assert.Equal(t, channels[0].Id, selectedChannelIDs[0])
+						if !tc.includeModelName {
+							recorder = send(userID, aliasB)
+							assert.Equal(t, http.StatusServiceUnavailable, recorder.Code)
+							assert.Contains(t, recorder.Body.String(), "strict_session_binding_unavailable")
+							assert.Equal(t, 1, downstreamCalls, "strict cross-alias rejection must not enter the downstream handler")
+							return
+						}
+
+						recorder = send(userID, aliasB)
+						require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+						require.Equal(t, 2, downstreamCalls)
+						assert.Equal(t, channels[2].Id, selectedChannelIDs[1])
+						alternates := []int{channels[1].Id, channels[3].Id}
+						require.NoError(t, db.Model(&model.Channel{}).Where("id IN ?", alternates).Update("priority", int64(20)).Error)
+						require.NoError(t, db.Model(&model.Ability{}).Where("channel_id IN ?", alternates).Update("priority", int64(20)).Error)
+						recorder = send(userID, aliasA)
+						require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+						require.Len(t, selectedChannelIDs, 3)
+						assert.Equal(t, channels[0].Id, selectedChannelIDs[2], "a bound model must not drift to its higher-priority alternate channel")
+						recorder = send(userID, aliasB)
+						require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+						require.Len(t, selectedChannelIDs, 4)
+						assert.Equal(t, channels[2].Id, selectedChannelIDs[3], "the second alias must retain its own binding")
+
+						require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", channels[0].Id).Update("status", common.ChannelStatusAutoDisabled).Error)
+						require.NoError(t, db.Model(&model.Ability{}).Where("channel_id = ?", channels[0].Id).Update("enabled", false).Error)
+						recorder = send(userID, aliasA)
+						assert.Equal(t, http.StatusServiceUnavailable, recorder.Code)
+						assert.Contains(t, recorder.Body.String(), "strict_session_binding_unavailable")
+						assert.Equal(t, 4, downstreamCalls, "a failed same-model binding must not fall back into the downstream handler")
+						bound, found := binding(userID, aliasA)
+						require.True(t, found, "keep_on_channel_disabled preserves the original strict binding")
+						assert.Equal(t, channels[0].Id, bound)
+
+						independentUserID := t.Name() + "/independent-synthetic-user"
+						recorder = send(independentUserID, aliasA)
+						require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+						require.Len(t, selectedChannelIDs, 5)
+						assert.Equal(t, channels[1].Id, selectedChannelIDs[4])
+						originalBound, originalFound := binding(userID, aliasA)
+						independentBound, independentFound := binding(independentUserID, aliasA)
+						assert.True(t, originalFound)
+						assert.Equal(t, channels[0].Id, originalBound, "another metadata.user_id must not overwrite the original binding")
+						assert.True(t, independentFound)
+						assert.Equal(t, channels[1].Id, independentBound, "the independent synthetic session records its own channel")
+					})
+				}
+			})
 		})
 	}
 }

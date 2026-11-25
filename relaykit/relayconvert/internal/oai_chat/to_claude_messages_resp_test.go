@@ -5,6 +5,7 @@ import (
 
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/relayconvert/convmeta"
+	"github.com/QuantumNous/new-api/relaykit/relayconvert/kitutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -53,30 +54,64 @@ func TestResponseOpenAI2ClaudeToolUseInputIsObject(t *testing.T) {
 }
 
 func TestResponseOpenAI2ClaudeUsageCarriesOpenAIBillingUsage(t *testing.T) {
-	resp := ResponseOpenAI2Claude(&dto.OpenAITextResponse{
-		Id:    "chatcmpl_1",
-		Model: "gpt-test",
-		Choices: []dto.OpenAITextResponseChoice{
-			{Message: dto.Message{Role: "assistant", Content: "hello"}, FinishReason: "stop"},
+	tests := []struct {
+		name             string
+		usageField       string
+		promptTokens     int
+		completionTokens int
+		totalTokens      int
+	}{
+		{name: "absent"},
+		{name: "null", usageField: `,"usage":null`},
+		{name: "zero", usageField: `,"usage":{"prompt_tokens":0,"completion_tokens":0,"total_tokens":0}`},
+		{
+			name:             "populated",
+			usageField:       `,"usage":{"prompt_tokens":11,"completion_tokens":5,"total_tokens":16}`,
+			promptTokens:     11,
+			completionTokens: 5,
+			totalTokens:      16,
 		},
-		Usage: dto.Usage{
-			PromptTokens:     11,
-			CompletionTokens: 5,
-			TotalTokens:      16,
-		},
-	}, nil)
+	}
 
-	require.NotNil(t, resp.Usage)
-	assert.Equal(t, 11, resp.Usage.InputTokens)
-	assert.Equal(t, 5, resp.Usage.OutputTokens)
-	require.NotNil(t, resp.Usage.BillingUsage)
-	require.NotNil(t, resp.Usage.BillingUsage.OpenAIUsage)
-	assert.Equal(t, dto.BillingUsageSourceOAIChat, resp.Usage.BillingUsage.Source)
-	assert.Equal(t, dto.BillingUsageSemanticOpenAI, resp.Usage.BillingUsage.Semantic)
-	assert.Equal(t, 11, resp.Usage.BillingUsage.OpenAIUsage.PromptTokens)
-	assert.Equal(t, 5, resp.Usage.BillingUsage.OpenAIUsage.CompletionTokens)
-	assert.Equal(t, 16, resp.Usage.BillingUsage.OpenAIUsage.TotalTokens)
-	assert.Nil(t, resp.Usage.BillingUsage.OpenAIUsage.BillingUsage)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := `{"id":"chatcmpl_1","object":"chat.completion","model":"gpt-test","choices":[{"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}]` + tt.usageField + `}`
+			var upstream dto.OpenAITextResponse
+			require.NoError(t, kitutil.Unmarshal([]byte(body), &upstream))
+			resp := ResponseOpenAI2Claude(&upstream, nil)
+
+			require.NotNil(t, resp.Usage)
+			assert.Equal(t, tt.promptTokens, resp.Usage.InputTokens)
+			assert.Equal(t, tt.completionTokens, resp.Usage.OutputTokens)
+			if tt.totalTokens == 0 {
+				assert.Nil(t, resp.Usage.BillingUsage)
+			} else {
+				require.NotNil(t, resp.Usage.BillingUsage)
+				require.NotNil(t, resp.Usage.BillingUsage.OpenAIUsage)
+				assert.Equal(t, dto.BillingUsageSourceOAIChat, resp.Usage.BillingUsage.Source)
+				assert.Equal(t, dto.BillingUsageSemanticOpenAI, resp.Usage.BillingUsage.Semantic)
+				assert.Equal(t, tt.promptTokens, resp.Usage.BillingUsage.OpenAIUsage.PromptTokens)
+				assert.Equal(t, tt.completionTokens, resp.Usage.BillingUsage.OpenAIUsage.CompletionTokens)
+				assert.Equal(t, tt.totalTokens, resp.Usage.BillingUsage.OpenAIUsage.TotalTokens)
+				assert.Nil(t, resp.Usage.BillingUsage.OpenAIUsage.BillingUsage)
+			}
+
+			encoded, err := kitutil.Marshal(resp)
+			require.NoError(t, err)
+			var wire struct {
+				Usage *struct {
+					InputTokens  *int `json:"input_tokens"`
+					OutputTokens *int `json:"output_tokens"`
+				} `json:"usage"`
+			}
+			require.NoError(t, kitutil.Unmarshal(encoded, &wire))
+			require.NotNil(t, wire.Usage)
+			require.NotNil(t, wire.Usage.InputTokens)
+			require.NotNil(t, wire.Usage.OutputTokens)
+			assert.Equal(t, tt.promptTokens, *wire.Usage.InputTokens)
+			assert.Equal(t, tt.completionTokens, *wire.Usage.OutputTokens)
+		})
+	}
 }
 
 func TestResponseOpenAI2ClaudePreservesReasoningBeforeText(t *testing.T) {
