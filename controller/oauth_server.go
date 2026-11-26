@@ -26,7 +26,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -151,22 +150,8 @@ func OAuthAuthorize(c *gin.Context) {
 	if len(requestedScopes) == 0 {
 		requestedScopes = client.GetScopes()
 	}
-	for _, scope := range requestedScopes {
-		if !oauthserver.IsSupportedScope(scope) {
-			oauthRedirectWithParams(c, redirectUri, map[string]string{
-				"error":             "invalid_scope",
-				"error_description": "unknown scope: " + scope,
-				"state":             state,
-			})
-			return
-		}
-	}
-	if !oauthserver.ScopesSubset(requestedScopes, client.GetScopes()) {
-		oauthRedirectWithParams(c, redirectUri, map[string]string{
-			"error":             "invalid_scope",
-			"error_description": "requested scope exceeds what this application may request",
-			"state":             state,
-		})
+	if err := oauthserver.ValidateClientScopes(client, requestedScopes); err != nil {
+		oauthRedirectWithParams(c, redirectUri, map[string]string{"error": "invalid_scope", "error_description": "requested scopes are not permitted for this application", "state": state})
 		return
 	}
 
@@ -203,7 +188,7 @@ func OAuthAuthorize(c *gin.Context) {
 	}
 	requestToken, err := oauthserver.StorePendingAuthorize(pending, system_setting.GetOAuthServerSettings().GetAuthorizationCodeTTL())
 	if err != nil {
-		common.SysError("oauth authorize: failed to store pending request: " + err.Error())
+		common.SysError("oauth authorize: failed to store pending request")
 		oauthRedirectWithParams(c, redirectUri, map[string]string{
 			"error":             "server_error",
 			"error_description": "failed to start authorization",
@@ -230,23 +215,13 @@ func GetOAuthConsentContext(c *gin.Context) {
 		common.ApiErrorMsg(c, "the OAuth authorization server is not enabled")
 		return
 	}
-	pending, err := oauthserver.LoadPendingAuthorize(strings.TrimSpace(c.Query("request")))
-	if err != nil {
-		common.ApiErrorMsg(c, "this authorization request is invalid or has expired")
-		return
-	}
-	client, err := model.GetOAuthClientByClientId(pending.ClientId)
-	if err != nil || !client.IsEnabled() {
-		common.ApiErrorMsg(c, "this application is unavailable")
-		return
-	}
-
-	grant, err := model.GetOAuthUserGrant(c.GetInt("id"), client.ClientId)
+	context, err := oauthserver.LoadConsentContext(strings.TrimSpace(c.Query("request")), c.GetInt("id"))
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	alreadyAuthorized := grant != nil && oauthserver.ScopesSubset(pending.Scopes, grant.GetScopes())
+	pending, client := context.Pending, context.Client
+	alreadyAuthorized := context.AlreadyAuthorized
 
 	scopes := make([]gin.H, 0, len(pending.Scopes))
 	for _, name := range pending.Scopes {
@@ -284,48 +259,7 @@ func ApproveOAuthConsent(c *gin.Context) {
 		common.ApiErrorMsg(c, "invalid request")
 		return
 	}
-	pending, err := oauthserver.ConsumePendingAuthorize(strings.TrimSpace(req.Request))
-	if err != nil {
-		common.ApiErrorMsg(c, "this authorization request is invalid or has expired")
-		return
-	}
-	client, err := model.GetOAuthClientByClientId(pending.ClientId)
-	if err != nil || !client.IsEnabled() {
-		common.ApiErrorMsg(c, "this application is unavailable")
-		return
-	}
-	// Re-check scopes against the client's current allow-list: it may have been
-	// narrowed while the consent screen was open.
-	if !oauthserver.ScopesSubset(pending.Scopes, client.GetScopes()) {
-		redirect, err := oauthAppendQuery(pending.RedirectUri, map[string]string{
-			"error":             "invalid_scope",
-			"error_description": "requested scope exceeds what this application may request",
-			"state":             pending.State,
-		})
-		if err != nil {
-			common.ApiErrorMsg(c, "the registered redirect_uri could not be parsed")
-			return
-		}
-		common.ApiSuccess(c, gin.H{"redirect_uri": redirect})
-		return
-	}
-
-	userId := c.GetInt("id")
-	if err := model.UpsertOAuthUserGrant(userId, client.ClientId, pending.Scopes); err != nil {
-		common.ApiError(c, err)
-		return
-	}
-
-	codeStr, err := oauthserver.IssueAuthorizationCode(oauthserver.AuthorizationCode{
-		ClientId:            client.ClientId,
-		RedirectUri:         pending.RedirectUri,
-		Scopes:              pending.Scopes,
-		Nonce:               pending.Nonce,
-		CodeChallenge:       pending.CodeChallenge,
-		CodeChallengeMethod: pending.CodeChallengeMethod,
-		UserId:              userId,
-		AuthTime:            time.Now().Unix(),
-	}, system_setting.GetOAuthServerSettings().GetAuthorizationCodeTTL())
+	pending, codeStr, err := oauthserver.ApproveConsent(strings.TrimSpace(req.Request), c.GetInt("id"))
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -348,7 +282,7 @@ func DenyOAuthConsent(c *gin.Context) {
 		common.ApiErrorMsg(c, "invalid request")
 		return
 	}
-	pending, err := oauthserver.ConsumePendingAuthorize(strings.TrimSpace(req.Request))
+	pending, err := oauthserver.DenyConsent(strings.TrimSpace(req.Request), c.GetInt("id"))
 	if err != nil {
 		common.ApiErrorMsg(c, "this authorization request is invalid or has expired")
 		return
@@ -378,6 +312,10 @@ func authenticateOAuthClient(c *gin.Context) *model.OAuthClient {
 		clientSecret = c.PostForm("client_secret")
 	}
 	client, err := model.GetOAuthClientByClientId(strings.TrimSpace(clientId))
+	if err != nil && !errors.Is(err, model.ErrOAuthClientNotFound) {
+		writeOAuthError(c, http.StatusInternalServerError, "server_error", "client authentication is unavailable")
+		return nil
+	}
 	if err != nil || !client.IsEnabled() {
 		writeOAuthClientAuthError(c, hasBasic)
 		return nil
@@ -432,41 +370,14 @@ func handleOAuthAuthorizationCodeGrant(c *gin.Context, client *model.OAuthClient
 		writeOAuthError(c, http.StatusBadRequest, "invalid_request", "missing code")
 		return
 	}
-	code, err := oauthserver.ConsumeAuthorizationCode(codeStr)
+	issued, err := oauthserver.ExchangeAuthorizationCode(client, codeStr, strings.TrimSpace(c.PostForm("redirect_uri")), strings.TrimSpace(c.PostForm("code_verifier")))
 	if err != nil {
-		writeOAuthError(c, http.StatusBadRequest, "invalid_grant", "the authorization code is invalid or has expired")
-		return
-	}
-	if code.ClientId != client.ClientId {
-		writeOAuthError(c, http.StatusBadRequest, "invalid_grant", "the authorization code was issued to another client")
-		return
-	}
-	// redirect_uri was required at /authorize, so it must match here exactly.
-	if strings.TrimSpace(c.PostForm("redirect_uri")) != code.RedirectUri {
-		writeOAuthError(c, http.StatusBadRequest, "invalid_grant", "redirect_uri does not match the authorization request")
-		return
-	}
-	if code.CodeChallenge != "" {
-		verifier := strings.TrimSpace(c.PostForm("code_verifier"))
-		if verifier == "" {
-			writeOAuthError(c, http.StatusBadRequest, "invalid_request", "code_verifier is required")
-			return
+		if errors.Is(err, oauthserver.ErrAuthorizeRequestInvalid) || oauthserver.IsAuthorizationError(err) {
+			writeOAuthError(c, http.StatusBadRequest, "invalid_grant", "the authorization code is invalid or has expired")
+		} else {
+			common.SysError("oauth token: code exchange failed")
+			writeOAuthError(c, http.StatusInternalServerError, "server_error", "failed to issue tokens")
 		}
-		if !oauthserver.VerifyCodeChallenge(verifier, code.CodeChallenge) {
-			writeOAuthError(c, http.StatusBadRequest, "invalid_grant", "code_verifier does not match the code_challenge")
-			return
-		}
-	}
-	issued, err := oauthserver.IssueForAuthorizationCode(oauthserver.GrantContext{
-		Client:   client,
-		UserId:   code.UserId,
-		Scopes:   code.Scopes,
-		Nonce:    code.Nonce,
-		AuthTime: code.AuthTime,
-	})
-	if err != nil {
-		common.SysError("oauth token: failed to issue tokens: " + err.Error())
-		writeOAuthError(c, http.StatusInternalServerError, "server_error", "failed to issue tokens")
 		return
 	}
 	writeOAuthTokenResponse(c, issued)
@@ -481,15 +392,21 @@ func handleOAuthRefreshTokenGrant(c *gin.Context, client *model.OAuthClient) {
 		writeOAuthError(c, http.StatusBadRequest, "invalid_request", "missing refresh_token")
 		return
 	}
-	issued, err := oauthserver.RefreshGrant(client, refreshToken)
+	var requestedScope *string
+	if value, exists := c.GetPostForm("scope"); exists {
+		requestedScope = &value
+	}
+	issued, err := oauthserver.RefreshGrant(client, refreshToken, requestedScope)
 	if err != nil {
 		switch {
-		case errors.Is(err, model.ErrOAuthTokenNotFound),
+		case errors.Is(err, oauthserver.ErrRefreshScopeInvalid):
+			writeOAuthError(c, http.StatusBadRequest, "invalid_scope", "scope must be a non-empty subset of the original grant")
+		case oauthserver.IsAuthorizationError(err), errors.Is(err, model.ErrOAuthRefreshNotCurrent), errors.Is(err, model.ErrOAuthTokenNotFound),
 			errors.Is(err, model.ErrOAuthRefreshReused),
 			errors.Is(err, model.ErrOAuthRefreshExpired):
 			writeOAuthError(c, http.StatusBadRequest, "invalid_grant", "the refresh token is invalid or has expired")
 		default:
-			common.SysError("oauth token: refresh failed: " + err.Error())
+			common.SysError("oauth token: refresh failed")
 			writeOAuthError(c, http.StatusInternalServerError, "server_error", "failed to refresh tokens")
 		}
 		return
@@ -532,8 +449,12 @@ func OAuthUserInfo(c *gin.Context) {
 	}
 	claims, err := oauthserver.UserInfo(accessToken)
 	if err != nil {
-		c.Header("WWW-Authenticate", `Bearer error="invalid_token"`)
-		writeOAuthError(c, http.StatusUnauthorized, "invalid_token", "the access token is invalid or has expired")
+		if errors.Is(err, model.ErrOAuthTokenNotFound) || oauthserver.IsAuthorizationError(err) {
+			c.Header("WWW-Authenticate", `Bearer error="invalid_token"`)
+			writeOAuthError(c, http.StatusUnauthorized, "invalid_token", "the access token is invalid or has expired")
+		} else {
+			writeOAuthError(c, http.StatusInternalServerError, "server_error", "userinfo is unavailable")
+		}
 		return
 	}
 	c.Header("Cache-Control", "no-store")
@@ -571,7 +492,7 @@ func OAuthJWKS(c *gin.Context) {
 	}
 	jwks, err := oauthserver.JWKS()
 	if err != nil {
-		common.SysError("oauth jwks: " + err.Error())
+		common.SysError("oauth jwks: failed to build the key set")
 		writeOAuthError(c, http.StatusInternalServerError, "server_error", "failed to build the key set")
 		return
 	}
@@ -592,7 +513,7 @@ func OAuthRevoke(c *gin.Context) {
 		return
 	}
 	if err := model.RevokeOAuthTokenForClient(client.ClientId, strings.TrimSpace(c.PostForm("token"))); err != nil {
-		common.SysError("oauth revoke: " + err.Error())
+		common.SysError("oauth revoke: failed to revoke token")
 		writeOAuthError(c, http.StatusInternalServerError, "server_error", "failed to revoke the token")
 		return
 	}

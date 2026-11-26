@@ -111,6 +111,9 @@ curl -X POST https://your-newapi.example.com/oauth2/token \
 <ParamField body="refresh_token" type="string" required>
   上一次颁发的 Refresh Token。
 </ParamField>
+<ParamField body="scope" type="string">
+  可选。省略时继承当前 Refresh Token 的 scope；显式传入时必须为**非空**、且不超出当前令牌的 scope 子集。空字符串、仅空白、扩权或未知 scope 均返回 `invalid_scope`。收窄后的权限会传递给新的 Access/Refresh Token；后续刷新不能恢复已移除的 scope，需重新授权。
+</ParamField>
 
 ### 请求示例
 
@@ -122,7 +125,11 @@ curl -X POST https://your-newapi.example.com/oauth2/token \
 ```
 
 <Warning>
-Refresh Token 会轮换：请保存响应中新的 `refresh_token`。重复使用已轮换的旧令牌会触发重放检测并撤销整族令牌（`invalid_grant`）。详见 [令牌](/concepts/tokens)。
+Refresh Token 会轮换：请保存响应中新的 `refresh_token`。重复使用已轮换的旧令牌会触发重放检测并撤销整族令牌（`invalid_grant`）。刷新族的**绝对到期时间不会延长**，到期后必须重新授权；服务端同时重新检查当前客户端允许范围、Trusted、用户状态与同意记录。详见 [令牌](/concepts/tokens)。
+</Warning>
+
+<Warning>
+授权码同样只能兑换一次。若同一客户端携带正确的 `client_id`、`redirect_uri` 与 `code_verifier` 再次兑换已用授权码，服务端会判定为重放，撤销该授权码签发的那一族令牌后再返回 `invalid_grant`；客户端或校验值不匹配的重试不会影响已签发的令牌。
 </Warning>
 
 ## 成功响应
@@ -133,7 +140,7 @@ Refresh Token 会轮换：请保存响应中新的 `refresh_token`。重复使�
 {
   "access_token": "at_xxxxxxxx",
   "token_type": "Bearer",
-  "expires_in": 3600,
+  "expires_in": 86400,
   "scope": "openid profile email",
   "refresh_token": "rt_yyyyyyyy",
   "id_token": "eyJhbGciOiJSUzI1NiIs..."
@@ -147,7 +154,7 @@ Refresh Token 会轮换：请保存响应中新的 `refresh_token`。重复使�
   恒为 `Bearer`。
 </ResponseField>
 <ResponseField name="expires_in" type="integer">
-  Access Token 有效期（秒），默认 `3600`。
+  Access Token 有效期（秒），默认 `86400`。
 </ResponseField>
 <ResponseField name="scope" type="string">
   实际授予的 scope（空格分隔）。
@@ -165,9 +172,10 @@ Refresh Token 会轮换：请保存响应中新的 `refresh_token`。重复使�
 
 | HTTP | `error` | 场景 |
 | --- | --- | --- |
-| 400 | `invalid_request` | 授权服务器未启用；缺 `code` / `refresh_token`；PKCE 缺 `code_verifier` |
+| 400 | `invalid_request` | 授权服务器未启用；缺 `code` / `refresh_token` |
 | 401 | `invalid_client` | 客户端认证失败或客户端被禁用 |
-| 400 | `invalid_grant` | 授权码无效/过期/已用；授权码属于其他客户端；`redirect_uri` 不匹配；`code_verifier` 不匹配；Refresh Token 无效/过期/重放 |
+| 400 | `invalid_scope` | 刷新时显式传入空 scope、未知 scope 或超出当前 Refresh Token 权限的 scope |
+| 400 | `invalid_grant` | 授权码无效/过期/已用；授权码属于其他客户端；`redirect_uri` 不匹配；缺 `code_verifier` 或不匹配；Refresh Token 无效/绝对期限到期/重放；用户授权或当前客户端策略不再有效（已用授权码被正确参数重放时，该授权码签发的令牌族会先被撤销） |
 | 400 | `unsupported_grant_type` | `grant_type` 不是 `authorization_code` 或 `refresh_token` |
 | 500 | `server_error` | 签发/刷新令牌时的内部错误 |
 

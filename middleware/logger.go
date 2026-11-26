@@ -29,9 +29,11 @@ func SetUpLogger(server *gin.Engine) {
 			tag = "web"
 		}
 		path := param.Path
-		// OAuth callbacks carry one-time codes and state in the query string.
-		// Redact the log value only; the handler still needs the original query.
-		if strings.HasPrefix(path, "/api/oauth/") || strings.HasPrefix(path, "/oauth/") {
+		// OAuth 回调与同意请求的 query 可能携带一次性凭证；仅从日志值移除。
+		requestPath, _, _ := strings.Cut(path, "?")
+		if strings.HasPrefix(path, "/api/oauth/") || strings.HasPrefix(path, "/oauth/") ||
+			strings.HasPrefix(path, "/api/oauth-server/") || strings.HasPrefix(path, "/oauth2/") ||
+			requestPath == "/oauth-consent" {
 			path, _, _ = strings.Cut(path, "?")
 		}
 		return fmt.Sprintf("[GIN] %s | %s | %s | %3d | %13v | %15s | %7s %s\n",

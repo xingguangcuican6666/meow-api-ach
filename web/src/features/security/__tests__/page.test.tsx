@@ -25,6 +25,7 @@ import {
   RouterProvider,
 } from '@tanstack/react-router'
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -32,13 +33,17 @@ import {
   within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createInstance } from 'i18next'
+import { I18nextProvider } from 'react-i18next'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { Profile } from '@/features/profile'
 import type { UserProfile } from '@/features/profile/types'
+import zh from '@/i18n/locales/zh.json'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { AuthorizedApplicationsCard } from '../components/authorized-applications-card'
 import { Security } from '../index'
 
 const profile: UserProfile = {
@@ -157,6 +162,70 @@ async function renderPage(path = '/security') {
   )
   return { ...rendered, router }
 }
+
+describe('connected application scope labels', () => {
+  it('updates granted scope titles when the interface language changes', async () => {
+    const translated = createInstance()
+    await translated.init({
+      lng: 'en',
+      fallbackLng: false,
+      resources: { en: { translation: {} }, zh },
+    })
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    vi.mocked(api.get).mockResolvedValue({
+      data: {
+        success: true,
+        data: [
+          {
+            client_id: 'cli_acme',
+            client: { name: 'Acme', description: '', logo: '', homepage: '' },
+            created_at: 1,
+            updated_at: 1,
+            scopes: ['wallet.write', 'assets.manage'],
+            scope_details: [
+              {
+                name: 'wallet.write',
+                title: 'Write to your wallet',
+                description: '',
+              },
+              {
+                name: 'assets.manage',
+                title: 'Manage your account assets',
+                description: '',
+              },
+            ],
+          },
+        ],
+      },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <I18nextProvider i18n={translated}>
+          <AuthorizedApplicationsCard />
+        </I18nextProvider>
+      </QueryClientProvider>
+    )
+    expect(
+      await screen.findByText(
+        'Access: Write to your wallet, Manage your account assets'
+      )
+    ).toBeVisible()
+    await act(async () => {
+      await translated.changeLanguage('zh')
+    })
+    expect(
+      screen.getByText(
+        zh.translation['Access: {{scopes}}'].replace(
+          '{{scopes}}',
+          '操作你的钱包, 管理你的账号资产'
+        )
+      )
+    ).toBeVisible()
+    client.clear()
+  })
+})
 
 describe('security page migration', () => {
   it('places account management on the left and verification and privacy on the right', async () => {

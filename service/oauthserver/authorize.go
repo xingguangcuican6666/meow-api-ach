@@ -26,24 +26,18 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting/system_setting"
+	"gorm.io/gorm"
 )
 
-// AuthFlow purposes for the authorization-server flow. Kept local to this
-// package so the shared auth_flow model stays unaware of OIDC-provider details.
 const (
-	authFlowPurposeAuthorize = "oauth_srv_authorize"
-	authFlowPurposeCode      = "oauth_srv_code"
+	authFlowPurposeAuthorize = model.AuthFlowPurposeOAuthAuthorizeV2
+	authFlowPurposeCode      = model.AuthFlowPurposeOAuthCodeV2
 )
 
-// ErrAuthorizeRequestInvalid is returned when a pending authorization request or
-// authorization code cannot be found, has expired, or was already used. Callers
-// map it to the OAuth "invalid_grant" / "invalid_request" errors.
 var ErrAuthorizeRequestInvalid = errors.New("oauth authorization request is invalid or expired")
 
-// PendingAuthorize is the validated state of an /authorize request, parked while
-// the resource owner reviews the consent screen. The user is not yet known when
-// it is created (the browser hitting /authorize carries no dashboard session),
-// so it is bound to a user only when consent is granted.
+// PendingAuthorize 在同意页首次读取时绑定用户，批准或拒绝时只能由该用户消费。
 type PendingAuthorize struct {
 	ResponseType        string   `json:"response_type"`
 	ClientId            string   `json:"client_id"`
@@ -55,10 +49,10 @@ type PendingAuthorize struct {
 	CodeChallengeMethod string   `json:"code_challenge_method"`
 }
 
-// AuthorizationCode is the state bound to an issued authorization code, consumed
-// exactly once at the token endpoint.
 type AuthorizationCode struct {
+	GrantId             string   `json:"grant_id"`
 	ClientId            string   `json:"client_id"`
+	ConsentId           string   `json:"consent_id"`
 	RedirectUri         string   `json:"redirect_uri"`
 	Scopes              []string `json:"scopes"`
 	Nonce               string   `json:"nonce"`
@@ -68,81 +62,200 @@ type AuthorizationCode struct {
 	AuthTime            int64    `json:"auth_time"`
 }
 
-// StorePendingAuthorize parks a validated authorize request and returns an
-// opaque request token to hand to the consent page.
-func StorePendingAuthorize(p PendingAuthorize, ttlSeconds int) (string, error) {
-	payload, err := common.Marshal(p)
-	if err != nil {
-		return "", err
-	}
-	token, _, err := model.CreateAuthFlow(model.AuthFlowCreate{
-		Purpose:   authFlowPurposeAuthorize,
-		Payload:   string(payload),
-		ExpiresAt: time.Now().Add(time.Duration(ttlSeconds) * time.Second),
-	})
-	if err != nil {
-		return "", err
-	}
-	return token, nil
+type ConsentContext struct {
+	Pending           *PendingAuthorize
+	Client            *model.OAuthClient
+	AlreadyAuthorized bool
 }
 
-// LoadPendingAuthorize validates a request token without consuming it, so the
-// consent page can render the request details. Consent submission consumes it.
+// authorizationFlowError 仅转换已知的无效凭证错误，保留数据库故障供调用方返回 500。
+func authorizationFlowError(err error) error {
+	if errors.Is(err, model.ErrAuthFlowInvalid) || errors.Is(err, model.ErrAuthFlowConsumed) || errors.Is(err, model.ErrAuthFlowExpired) {
+		return ErrAuthorizeRequestInvalid
+	}
+	return err
+}
+
+func validatePending(client *model.OAuthClient, p *PendingAuthorize) error {
+	if p == nil || p.ResponseType != "code" || p.ClientId != client.ClientId || !client.RedirectUriRegistered(p.RedirectUri) {
+		return ErrAuthorizeRequestInvalid
+	}
+	if err := ValidateClientScopes(client, p.Scopes); err != nil {
+		return err
+	}
+	if (client.IsPublic && p.CodeChallenge == "") || (p.CodeChallenge != "" && !ValidChallengeMethod(p.CodeChallengeMethod)) {
+		return ErrAuthorizeRequestInvalid
+	}
+	return nil
+}
+
+func StorePendingAuthorize(p PendingAuthorize, ttlSeconds int) (string, error) {
+	var token string
+	err := model.DB.Transaction(func(tx *gorm.DB) error {
+		client, err := model.GetOAuthClientByClientIdWithTx(tx, p.ClientId, true)
+		if err != nil {
+			return err
+		}
+		if err := validatePending(client, &p); err != nil {
+			return err
+		}
+		payload, err := common.Marshal(p)
+		if err != nil {
+			return err
+		}
+		token, _, err = model.CreateAuthFlowWithTx(tx, model.AuthFlowCreate{Purpose: authFlowPurposeAuthorize, Provider: p.ClientId, Payload: string(payload), ExpiresAt: time.Now().Add(time.Duration(ttlSeconds) * time.Second)})
+		return err
+	})
+	return token, err
+}
+
 func LoadPendingAuthorize(requestToken string) (*PendingAuthorize, error) {
 	flow, err := model.GetAuthFlow(requestToken, model.AuthFlowMatch{Purpose: authFlowPurposeAuthorize})
 	if err != nil {
-		return nil, ErrAuthorizeRequestInvalid
+		return nil, authorizationFlowError(err)
 	}
 	var p PendingAuthorize
-	if err := common.UnmarshalJsonStr(flow.Payload, &p); err != nil {
+	if err := common.UnmarshalJsonStr(flow.Payload, &p); err != nil || p.ClientId != flow.Provider {
 		return nil, ErrAuthorizeRequestInvalid
 	}
 	return &p, nil
 }
 
-// ConsumePendingAuthorize atomically consumes a parked authorize request. It is
-// called on both approve and deny so a request token can never be replayed.
-func ConsumePendingAuthorize(requestToken string) (*PendingAuthorize, error) {
-	flow, err := model.ConsumeAuthFlow(requestToken, model.AuthFlowMatch{Purpose: authFlowPurposeAuthorize})
+func LoadConsentContext(requestToken string, userId int) (*ConsentContext, error) {
+	p, err := LoadPendingAuthorize(requestToken)
 	if err != nil {
-		return nil, ErrAuthorizeRequestInvalid
+		return nil, err
 	}
-	var p PendingAuthorize
-	if err := common.UnmarshalJsonStr(flow.Payload, &p); err != nil {
-		return nil, ErrAuthorizeRequestInvalid
-	}
-	return &p, nil
+	var out *ConsentContext
+	err = model.DB.Transaction(func(tx *gorm.DB) error {
+		client, err := model.GetOAuthClientByClientIdWithTx(tx, p.ClientId, true)
+		if err != nil {
+			return err
+		}
+		if err := validatePending(client, p); err != nil {
+			return err
+		}
+		flow, err := model.GetAuthFlowWithTx(tx, requestToken, model.AuthFlowMatch{Purpose: authFlowPurposeAuthorize, Provider: client.ClientId})
+		if err != nil {
+			return authorizationFlowError(err)
+		}
+		if userId <= 0 || (flow.UserId != 0 && flow.UserId != userId) {
+			return ErrAuthorizeRequestInvalid
+		}
+		var user model.User
+		if err := tx.First(&user, userId).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrAuthorizationInvalid
+			}
+			return err
+		}
+		if user.Status != common.UserStatusEnabled {
+			return ErrUserDisabled
+		}
+		if flow.UserId == 0 {
+			result := tx.Model(&model.AuthFlow{}).Where("id = ? AND user_id = 0 AND consumed_at IS NULL", flow.Id).Update("user_id", userId)
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected != 1 {
+				return ErrAuthorizeRequestInvalid
+			}
+		}
+		grant, err := model.GetOAuthUserGrantWithTx(tx, userId, client.ClientId, true)
+		if err != nil {
+			return err
+		}
+		out = &ConsentContext{Pending: p, Client: client, AlreadyAuthorized: grant != nil && grant.ConsentId != "" && ValidateOAuthAuthorization(client, grant, &user, grant.ConsentId, p.Scopes) == nil}
+		return nil
+	})
+	return out, err
 }
 
-// IssueAuthorizationCode mints a single-use authorization code bound to the
-// consenting user and returns the opaque code string.
-func IssueAuthorizationCode(code AuthorizationCode, ttlSeconds int) (string, error) {
+// ApproveConsent 在同一客户端锁和事务内消费请求、更新同意并签发授权码。
+func ApproveConsent(requestToken string, userId int) (*PendingAuthorize, string, error) {
+	p, err := LoadPendingAuthorize(requestToken)
+	if err != nil {
+		return nil, "", err
+	}
+	var code string
+	err = model.DB.Transaction(func(tx *gorm.DB) error {
+		client, err := model.GetOAuthClientByClientIdWithTx(tx, p.ClientId, true)
+		if err != nil {
+			return err
+		}
+		if err := validatePending(client, p); err != nil {
+			return err
+		}
+		if userId <= 0 {
+			return ErrAuthorizeRequestInvalid
+		}
+		_, err = model.ConsumeAuthFlowWithTx(tx, requestToken, model.AuthFlowMatch{Purpose: authFlowPurposeAuthorize, Provider: client.ClientId, UserId: userId}, nil)
+		if err != nil {
+			return authorizationFlowError(err)
+		}
+		var user model.User
+		if err := tx.First(&user, userId).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrAuthorizationInvalid
+			}
+			return err
+		}
+		if user.Status != common.UserStatusEnabled {
+			return ErrUserDisabled
+		}
+		grant, err := model.GetOAuthUserGrantWithTx(tx, userId, client.ClientId, true)
+		if err != nil {
+			return err
+		}
+		consentId := ""
+		if grant != nil && grant.ConsentId != "" && ScopesSubset(p.Scopes, grant.GetScopes()) {
+			consentId = grant.ConsentId
+		} else {
+			consentId, err = common.GenerateRandomKey(32)
+			if err != nil {
+				return err
+			}
+			if err := model.SaveOAuthUserGrantWithTx(tx, userId, client.ClientId, p.Scopes, consentId); err != nil {
+				return err
+			}
+		}
+		code, err = StoreAuthorizationCodeWithTx(tx, AuthorizationCode{ClientId: client.ClientId, ConsentId: consentId, RedirectUri: p.RedirectUri, Scopes: p.Scopes, Nonce: p.Nonce, CodeChallenge: p.CodeChallenge, CodeChallengeMethod: p.CodeChallengeMethod, UserId: userId, AuthTime: time.Now().Unix()}, system_setting.GetOAuthServerSettings().GetAuthorizationCodeTTL())
+		return err
+	})
+	return p, code, err
+}
+
+func DenyConsent(requestToken string, userId int) (*PendingAuthorize, error) {
+	p, err := LoadPendingAuthorize(requestToken)
+	if err != nil {
+		return nil, err
+	}
+	err = model.DB.Transaction(func(tx *gorm.DB) error {
+		client, err := model.GetOAuthClientByClientIdWithTx(tx, p.ClientId, true)
+		if err != nil {
+			return err
+		}
+		if err := validatePending(client, p); err != nil {
+			return err
+		}
+		if userId <= 0 {
+			return ErrAuthorizeRequestInvalid
+		}
+		_, err = model.ConsumeAuthFlowWithTx(tx, requestToken, model.AuthFlowMatch{Purpose: authFlowPurposeAuthorize, Provider: client.ClientId, UserId: userId}, nil)
+		return authorizationFlowError(err)
+	})
+	return p, err
+}
+
+func StoreAuthorizationCodeWithTx(tx *gorm.DB, code AuthorizationCode, ttlSeconds int) (string, error) {
+	if tx == nil || code.ConsentId == "" || code.UserId <= 0 {
+		return "", model.ErrOAuthConsentInvalid
+	}
+	code.GrantId = common.GetUUID()
 	payload, err := common.Marshal(code)
 	if err != nil {
 		return "", err
 	}
-	token, _, err := model.CreateAuthFlow(model.AuthFlowCreate{
-		Purpose:   authFlowPurposeCode,
-		UserId:    code.UserId,
-		Payload:   string(payload),
-		ExpiresAt: time.Now().Add(time.Duration(ttlSeconds) * time.Second),
-	})
-	if err != nil {
-		return "", err
-	}
-	return token, nil
-}
-
-// ConsumeAuthorizationCode atomically consumes an authorization code, returning
-// its bound state. A second use of the same code fails.
-func ConsumeAuthorizationCode(codeStr string) (*AuthorizationCode, error) {
-	flow, err := model.ConsumeAuthFlow(codeStr, model.AuthFlowMatch{Purpose: authFlowPurposeCode})
-	if err != nil {
-		return nil, ErrAuthorizeRequestInvalid
-	}
-	var code AuthorizationCode
-	if err := common.UnmarshalJsonStr(flow.Payload, &code); err != nil {
-		return nil, ErrAuthorizeRequestInvalid
-	}
-	return &code, nil
+	token, _, err := model.CreateAuthFlowWithTx(tx, model.AuthFlowCreate{Purpose: authFlowPurposeCode, Provider: code.ClientId, UserId: code.UserId, Payload: string(payload), ExpiresAt: time.Now().Add(time.Duration(ttlSeconds) * time.Second)})
+	return token, err
 }

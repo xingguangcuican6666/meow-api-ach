@@ -59,33 +59,68 @@ func SetOAuthServerRouter(router *gin.Engine) {
 // the bearer access token to its resource owner, enforces the required scope (and,
 // for sensitive scopes, that the issuing client is admin-marked Trusted), and
 // writes the same request-context keys a dashboard session would. The existing
-// dashboard handlers therefore run unchanged as the token's owner — every one of
-// them scopes its work to c.GetInt("id"), so a token only ever reaches its own
-// account. The access token authorizes these endpoints directly, replacing the
-// removed POST /oauth2/keys relay-key bridge. Identity claims stay on
-// /oauth2/userinfo (registered above); this group covers the wallet, API-key and
-// model-catalog domains.
+// handlers use only the token owner's context id, with small projections where
+// dashboard responses would expose credentials or unrelated account data.
+// Trusted permits sensitive scopes; it never adds administrator or cross-user
+// authority. Identity claims remain on /oauth2/userinfo.
 func setOAuthScopedAPIRouter(router *gin.Engine) {
 	api := router.Group("/oauth2/api")
 	api.Use(middleware.CORS())
 	api.Use(middleware.RouteTag("oauth-server-api"))
+	api.Use(middleware.DisableCache())
 
-	// wallet.read — the owner's balance and the configured top-up options.
-	walletRead := api.Group("/wallet")
-	walletRead.Use(oauthscope.DashboardScopeAuth(oauthserver.ScopeWalletRead))
+	accountRead := api.Group("")
+	accountRead.Use(oauthscope.DashboardScopeAuth(oauthserver.ScopeAccountRead))
 	{
-		walletRead.GET("", controller.OAuthWalletBalance)
-		walletRead.GET("/topup-options", controller.GetTopUpInfo)
+		accountRead.GET("/account", controller.OAuthAccountSummary)
+		accountRead.GET("/usage", controller.GetHarnessUsage)
+		accountRead.GET("/logs", controller.GetUserLogs)
+		accountRead.GET("/subscriptions", controller.GetSubscriptionSelf)
+		accountRead.GET("/checkin", controller.GetCheckinStatus)
 	}
 
-	// wallet.topup (sensitive) — create top-up orders / payment links and redeem
-	// gift codes on the owner's behalf. CriticalRateLimit mirrors the dashboard
-	// mounts of these money-moving handlers.
-	walletTopUp := api.Group("/wallet")
-	walletTopUp.Use(oauthscope.DashboardScopeAuth(oauthserver.ScopeWalletTopUp))
+	walletRead := api.Group("")
+	walletRead.Use(oauthscope.DashboardScopeAuth(oauthserver.ScopeWalletRead))
 	{
-		walletTopUp.POST("/topup", middleware.CriticalRateLimit(), controller.RequestEpay)
-		walletTopUp.POST("/redeem", middleware.CriticalRateLimit(), controller.TopUp)
+		walletRead.GET("/wallet", controller.OAuthWalletBalance)
+		walletRead.GET("/wallet/topup-options", controller.GetTopUpInfo)
+		walletRead.GET("/wallet/topups", controller.GetUserTopUps)
+		walletRead.GET("/subscriptions/plans", controller.GetSubscriptionPlans)
+	}
+
+	// Sensitive writes retain dashboard payment/anti-bot checks and are also
+	// limited per owner, so issuing more access tokens cannot evade throttling.
+	walletWrite := api.Group("")
+	walletWrite.Use(oauthscope.DashboardScopeAuth(oauthserver.ScopeWalletWrite))
+	walletWrite.Use(middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("wallet-write"))
+	{
+		walletWrite.POST("/wallet/topup", controller.RequestEpay)
+		walletWrite.POST("/wallet/redeem", controller.TopUp)
+		walletWrite.POST("/wallet/amount", controller.RequestAmount)
+		walletWrite.POST("/wallet/stripe/amount", controller.RequestStripeAmount)
+		walletWrite.POST("/wallet/stripe/pay", controller.RequestStripePay)
+		walletWrite.POST("/wallet/creem/pay", controller.RequestCreemPay)
+		walletWrite.POST("/wallet/waffo/amount", controller.RequestWaffoAmount)
+		walletWrite.POST("/wallet/waffo/pay", controller.RequestWaffoPay)
+		walletWrite.POST("/wallet/waffo-pancake/amount", controller.RequestWaffoPancakeAmount)
+		walletWrite.POST("/wallet/waffo-pancake/pay", controller.RequestWaffoPancakePay)
+		walletWrite.POST("/checkin", middleware.TurnstileCheck(), controller.DoCheckin)
+		walletWrite.POST("/subscriptions/epay/pay", controller.SubscriptionRequestEpay)
+		walletWrite.POST("/subscriptions/stripe/pay", controller.SubscriptionRequestStripePay)
+		walletWrite.POST("/subscriptions/creem/pay", controller.SubscriptionRequestCreemPay)
+		walletWrite.POST("/subscriptions/waffo-pancake/pay", controller.SubscriptionRequestWaffoPancakePay)
+	}
+
+	assets := api.Group("")
+	assets.Use(oauthscope.DashboardScopeAuth(oauthserver.ScopeAssetsManage))
+	{
+		assets.GET("/subscriptions/reset-cards", controller.OAuthSubscriptionResetCards)
+		assets.POST("/wallet/aff-transfer", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("aff-transfer"), controller.TransferAffQuota)
+		assetWrites := assets.Group("")
+		assetWrites.Use(middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("assets-manage"))
+		assetWrites.POST("/subscriptions/balance/pay", controller.SubscriptionRequestBalancePay)
+		assetWrites.PUT("/subscriptions/preference", controller.UpdateSubscriptionPreference)
+		assetWrites.POST("/subscriptions/reset-cards/redeem", controller.OAuthRedeemSubscriptionResetCard)
 	}
 
 	// apikeys.manage (sensitive) — full CRUD over the owner's relay API keys.

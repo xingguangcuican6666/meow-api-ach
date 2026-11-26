@@ -21,21 +21,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 package oauthserver
 
 import (
+	"crypto/rsa"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting/system_setting"
-
 	"github.com/golang-jwt/jwt/v5"
+	"gorm.io/gorm"
 )
 
-// TokenType is the only token type new-api issues at the token endpoint.
 const TokenType = "Bearer"
 
-// IssuedTokens is the result of a successful grant, shaped for the RFC 6749
-// token endpoint JSON response.
 type IssuedTokens struct {
 	AccessToken  string
 	RefreshToken string
@@ -43,16 +42,6 @@ type IssuedTokens struct {
 	TokenType    string
 	ExpiresIn    int
 	Scope        string
-}
-
-// GrantContext is the validated authorization a code or refresh exchange draws
-// on to mint tokens.
-type GrantContext struct {
-	Client   *model.OAuthClient
-	UserId   int
-	Scopes   []string
-	Nonce    string
-	AuthTime int64
 }
 
 func newRandomToken(prefix string) (string, error) {
@@ -63,91 +52,142 @@ func newRandomToken(prefix string) (string, error) {
 	return prefix + body, nil
 }
 
-// IssueForAuthorizationCode mints a fresh access/refresh (and, for openid, ID)
-// token set for a newly consumed authorization code.
-func IssueForAuthorizationCode(g GrantContext) (*IssuedTokens, error) {
-	settings := system_setting.GetOAuthServerSettings()
-	now := time.Now()
-	accessPlain, err := newRandomToken("at_")
+// ExchangeAuthorizationCode 的客户端锁、一次性消费、当前同意校验和令牌写入共用事务。
+func ExchangeAuthorizationCode(client *model.OAuthClient, codeStr, redirectUri, verifier string) (*IssuedTokens, error) {
+	if client == nil {
+		return nil, ErrAuthorizeRequestInvalid
+	}
+	// 密钥初始化可能写入配置表，必须在授权事务外完成，避免单连接数据库死锁。
+	key, kid, err := EnsureSigningKey()
 	if err != nil {
 		return nil, err
 	}
-	refreshPlain, err := newRandomToken("rt_")
-	if err != nil {
-		return nil, err
-	}
-	accessExpiresAt := now.Add(time.Duration(settings.GetAccessTokenTTL()) * time.Second).Unix()
-	refreshExpiresAt := now.Add(time.Duration(settings.GetRefreshTokenTTL()) * time.Second).Unix()
-
-	record := &model.OAuthToken{
-		GrantId:          common.GetUUID(),
-		ClientId:         g.Client.ClientId,
-		UserId:           g.UserId,
-		Scopes:           JoinScopes(g.Scopes),
-		Nonce:            g.Nonce,
-		AuthTime:         g.AuthTime,
-		AccessExpiresAt:  accessExpiresAt,
-		RefreshExpiresAt: refreshExpiresAt,
-	}
-	record.SetAccessToken(accessPlain)
-	record.SetRefreshToken(refreshPlain)
-	if err := record.Insert(); err != nil {
-		return nil, err
-	}
-
-	return assembleTokens(g.Client, g.UserId, g.Scopes, g.Nonce, g.AuthTime, accessPlain, refreshPlain, settings.GetAccessTokenTTL())
-}
-
-// RefreshGrant rotates a refresh token, returning a new token set. The client is
-// re-checked so a token issued to one client cannot be refreshed by another.
-func RefreshGrant(client *model.OAuthClient, refreshToken string) (*IssuedTokens, error) {
-	settings := system_setting.GetOAuthServerSettings()
-	now := time.Now()
-	accessPlain, err := newRandomToken("at_")
-	if err != nil {
-		return nil, err
-	}
-	refreshPlain, err := newRandomToken("rt_")
-	if err != nil {
-		return nil, err
-	}
-	rotation := model.OAuthTokenRotation{
-		AccessTokenPlain:  accessPlain,
-		RefreshTokenPlain: refreshPlain,
-		AccessExpiresAt:   now.Add(time.Duration(settings.GetAccessTokenTTL()) * time.Second).Unix(),
-		RefreshExpiresAt:  now.Add(time.Duration(settings.GetRefreshTokenTTL()) * time.Second).Unix(),
-	}
-	issued, err := model.RotateOAuthRefreshToken(refreshToken, rotation)
-	if err != nil {
-		return nil, err
-	}
-	if issued.ClientId != client.ClientId {
-		return nil, model.ErrOAuthTokenNotFound
-	}
-	scopes := issued.GetScopes()
-	return assembleTokens(client, issued.UserId, scopes, issued.Nonce, issued.AuthTime, accessPlain, refreshPlain, settings.GetAccessTokenTTL())
-}
-
-func assembleTokens(client *model.OAuthClient, userId int, scopes []string, nonce string, authTime int64, accessPlain, refreshPlain string, expiresIn int) (*IssuedTokens, error) {
-	out := &IssuedTokens{
-		AccessToken:  accessPlain,
-		RefreshToken: refreshPlain,
-		TokenType:    TokenType,
-		ExpiresIn:    expiresIn,
-		Scope:        JoinScopes(scopes),
-	}
-	if ContainsScope(scopes, ScopeOpenID) {
-		idToken, err := IssueIDToken(client, userId, scopes, nonce, authTime)
+	var out *IssuedTokens
+	var replayed bool
+	err = model.DB.Transaction(func(tx *gorm.DB) error {
+		current, err := model.GetOAuthClientByClientIdWithTx(tx, client.ClientId, true)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		out.IDToken = idToken
+		if current.IsPublic != client.IsPublic || current.SecretHash != client.SecretHash {
+			return ErrAuthorizationInvalid
+		}
+		flow, err := model.ConsumeAuthFlowWithTx(tx, codeStr, model.AuthFlowMatch{Purpose: authFlowPurposeCode, Provider: current.ClientId}, nil)
+		consumed := errors.Is(err, model.ErrAuthFlowConsumed)
+		if err != nil && !consumed {
+			return authorizationFlowError(err)
+		}
+		var code AuthorizationCode
+		if err := common.UnmarshalJsonStr(flow.Payload, &code); err != nil {
+			return ErrAuthorizeRequestInvalid
+		}
+		if code.GrantId == "" || code.ClientId != current.ClientId || code.UserId != flow.UserId || code.RedirectUri != redirectUri || !current.RedirectUriRegistered(redirectUri) {
+			return ErrAuthorizeRequestInvalid
+		}
+		if (current.IsPublic && code.CodeChallenge == "") || (code.CodeChallenge != "" && (!ValidChallengeMethod(code.CodeChallengeMethod) || !VerifyCodeChallenge(verifier, code.CodeChallenge))) {
+			return ErrAuthorizeRequestInvalid
+		}
+		if consumed {
+			// 仅在客户端、redirect 和 PKCE 绑定全部通过后处理有效重放。
+			if err := tx.Model(&model.OAuthToken{}).
+				Where("grant_id = ? AND client_id = ? AND user_id = ?", code.GrantId, current.ClientId, code.UserId).
+				Update("revoked", true).Error; err != nil {
+				return err
+			}
+			replayed = true
+			return nil
+		}
+		_, _, user, err := ValidateOAuthAuthorizationWithTx(tx, current.ClientId, code.UserId, code.ConsentId, code.Scopes, true)
+		if err != nil {
+			return err
+		}
+		access, err := newRandomToken("at_")
+		if err != nil {
+			return err
+		}
+		refresh, err := newRandomToken("rt_")
+		if err != nil {
+			return err
+		}
+		settings := system_setting.GetOAuthServerSettings()
+		now := time.Now()
+		record := &model.OAuthToken{GrantId: code.GrantId, ConsentId: code.ConsentId, ClientId: current.ClientId, UserId: code.UserId, Scopes: JoinScopes(code.Scopes), Nonce: code.Nonce, AuthTime: code.AuthTime, AccessExpiresAt: now.Add(time.Duration(settings.GetAccessTokenTTL()) * time.Second).Unix(), RefreshExpiresAt: now.Add(time.Duration(settings.GetRefreshTokenTTL()) * time.Second).Unix()}
+		record.SetAccessToken(access)
+		record.SetRefreshToken(refresh)
+		out, err = assembleTokens(current, user, record, access, refresh, key, kid)
+		if err != nil {
+			return err
+		}
+		return tx.Create(record).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	if replayed {
+		return nil, ErrAuthorizeRequestInvalid
 	}
 	return out, nil
 }
 
-// IssueIDToken builds and signs an OpenID Connect ID token (RS256) carrying the
-// claims granted by scopes, with aud bound to the requesting client.
+// RefreshGrant 只允许收窄；省略 scope 继承当前令牌，后继保留刷新族的绝对期限。
+func RefreshGrant(client *model.OAuthClient, refreshToken string, requestedScope *string) (*IssuedTokens, error) {
+	if client == nil {
+		return nil, model.ErrOAuthTokenNotFound
+	}
+	key, kid, err := EnsureSigningKey()
+	if err != nil {
+		return nil, err
+	}
+	access, err := newRandomToken("at_")
+	if err != nil {
+		return nil, err
+	}
+	refresh, err := newRandomToken("rt_")
+	if err != nil {
+		return nil, err
+	}
+	settings := system_setting.GetOAuthServerSettings()
+	rotation := &model.OAuthTokenRotation{AccessTokenPlain: access, RefreshTokenPlain: refresh, AccessExpiresAt: time.Now().Add(time.Duration(settings.GetAccessTokenTTL()) * time.Second).Unix()}
+	var out *IssuedTokens
+	_, err = model.RotateOAuthRefreshToken(refreshToken, client.ClientId, rotation, func(tx *gorm.DB, current *model.OAuthClient, token *model.OAuthToken) error {
+		if current.IsPublic != client.IsPublic || current.SecretHash != client.SecretHash {
+			return ErrAuthorizationInvalid
+		}
+		_, _, user, err := ValidateOAuthAuthorizationWithTx(tx, current.ClientId, token.UserId, token.ConsentId, token.GetScopes(), true)
+		if err != nil {
+			return err
+		}
+		scopes := token.GetScopes()
+		if requestedScope != nil {
+			scopes = ParseScopes(*requestedScope)
+			if len(scopes) == 0 || !ScopesSubset(scopes, token.GetScopes()) {
+				return ErrRefreshScopeInvalid
+			}
+		}
+		rotation.Scopes = JoinScopes(scopes)
+		next := *token
+		next.Scopes = rotation.Scopes
+		out, err = assembleTokens(current, user, &next, access, refresh, key, kid)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func assembleTokens(client *model.OAuthClient, user *model.User, record *model.OAuthToken, access, refresh string, key *rsa.PrivateKey, kid string) (*IssuedTokens, error) {
+	out := &IssuedTokens{AccessToken: access, RefreshToken: refresh, TokenType: TokenType, ExpiresIn: system_setting.GetOAuthServerSettings().GetAccessTokenTTL(), Scope: record.Scopes}
+	if ContainsScope(record.GetScopes(), ScopeOpenID) {
+		var err error
+		out.IDToken, err = signIDToken(client, user, record.GetScopes(), record.Nonce, record.AuthTime, key, kid)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 func IssueIDToken(client *model.OAuthClient, userId int, scopes []string, nonce string, authTime int64) (string, error) {
 	key, kid, err := EnsureSigningKey()
 	if err != nil {
@@ -157,21 +197,16 @@ func IssueIDToken(client *model.OAuthClient, userId int, scopes []string, nonce 
 	if err != nil {
 		return "", err
 	}
+	return signIDToken(client, user, scopes, nonce, authTime, key, kid)
+}
+
+func signIDToken(client *model.OAuthClient, user *model.User, scopes []string, nonce string, authTime int64, key *rsa.PrivateKey, kid string) (string, error) {
 	settings := system_setting.GetOAuthServerSettings()
 	now := time.Now()
-	claims := jwt.MapClaims{
-		"iss":       settings.GetIssuer(),
-		"sub":       fmt.Sprintf("%d", userId),
-		"aud":       client.ClientId,
-		"iat":       now.Unix(),
-		"exp":       now.Add(time.Duration(settings.GetAccessTokenTTL()) * time.Second).Unix(),
-		"auth_time": authTime,
-	}
+	claims := jwt.MapClaims{"iss": settings.GetIssuer(), "sub": fmt.Sprintf("%d", user.Id), "aud": client.ClientId, "iat": now.Unix(), "exp": now.Add(time.Duration(settings.GetAccessTokenTTL()) * time.Second).Unix(), "auth_time": authTime}
 	if nonce != "" {
 		claims["nonce"] = nonce
 	}
-	// ID tokens carry the same identity claims the userinfo endpoint would return
-	// for the granted scopes, so simple clients can avoid a second round-trip.
 	for k, v := range ClaimsForScopes(user, scopes) {
 		claims[k] = v
 	}
@@ -180,18 +215,44 @@ func IssueIDToken(client *model.OAuthClient, userId int, scopes []string, nonce 
 	return token.SignedString(key)
 }
 
-// UserInfo resolves an access token to its owner and returns the claim set the
-// token's scopes permit. The "sub" claim is always present.
-func UserInfo(accessToken string) (map[string]any, error) {
+type ResolvedAuthorization struct {
+	Token  *model.OAuthToken
+	Client *model.OAuthClient
+	User   *model.User
+}
+
+func IsAuthorizationError(err error) bool {
+	return errors.Is(err, ErrClientUnavailable) || errors.Is(err, ErrScopeNotAllowed) || errors.Is(err, ErrSensitiveScopeNotTrusted) || errors.Is(err, ErrAuthorizationInvalid) || errors.Is(err, ErrUserDisabled) || errors.Is(err, model.ErrOAuthConsentInvalid) || errors.Is(err, model.ErrOAuthClientNotFound)
+}
+
+// ResolveAccessToken 对所有 scope 校验当前客户端、所有者与同意，不仅校验敏感 scope。
+func ResolveAccessToken(accessToken string) (*ResolvedAuthorization, error) {
 	record, err := model.FindActiveOAuthTokenByAccessToken(accessToken)
 	if err != nil {
 		return nil, err
 	}
-	user, err := model.GetUserById(record.UserId, false)
+	client, _, user, err := ValidateOAuthAuthorizationWithTx(model.DB, record.ClientId, record.UserId, record.ConsentId, record.GetScopes(), false)
+	if err != nil {
+		if errors.Is(err, ErrUserDisabled) {
+			return nil, err
+		}
+		if IsAuthorizationError(err) {
+			return nil, model.ErrOAuthTokenNotFound
+		}
+		return nil, err
+	}
+	return &ResolvedAuthorization{Token: record, Client: client, User: user}, nil
+}
+
+func UserInfo(accessToken string) (map[string]any, error) {
+	resolved, err := ResolveAccessToken(accessToken)
 	if err != nil {
 		return nil, err
 	}
-	claims := ClaimsForScopes(user, record.GetScopes())
-	claims["sub"] = fmt.Sprintf("%d", record.UserId)
+	if !ContainsScope(resolved.Token.GetScopes(), ScopeOpenID) {
+		return nil, ErrScopeNotAllowed
+	}
+	claims := ClaimsForScopes(resolved.User, resolved.Token.GetScopes())
+	claims["sub"] = fmt.Sprintf("%d", resolved.User.Id)
 	return claims, nil
 }

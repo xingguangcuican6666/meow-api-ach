@@ -1,6 +1,6 @@
 ---
 title: "业务 API（访问令牌直连）"
-description: "用 at_ 访问令牌按 scope 直接调用钱包、API 密钥、模型目录与模型推理"
+description: "用 at_ 访问令牌按 scope 直接调用账号、钱包、现有资产、API 密钥与模型能力"
 ---
 
 <!--
@@ -25,7 +25,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 访问令牌（`at_` 前缀）是**一等业务凭据**：用户授予的 scope 直接授权对应的业务能力，无需再换取中继 API Key。除身份信息端点 [`/oauth2/userinfo`](/endpoints/userinfo) 外，业务能力分为两类：
 
-- **`/oauth2/api/*`** — 钱包、API 密钥、模型目录的管理接口，返回**面板封装** `{success, message, data}`（复用后台同名处理器，以令牌所属用户身份运行）。
+- **`/oauth2/api/*`** — 账号、钱包、现有资产、API 密钥与模型目录的用户自助接口，返回**面板封装** `{success, message, data}`（以令牌所属用户身份运行）。
 - **`/v1/*`** — 标准模型推理（relay），与 `sk-` 中继密钥共用路由，仅凭 `at_` 前缀分流。
 
 <Info>
@@ -36,9 +36,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 用 `Authorization: Bearer at_xxxx` 头携带访问令牌（RFC 6750）。每次调用服务端强制校验：
 
-1. 令牌有效、未过期、未撤销，且解析出资源所有者（用户）。
+1. 令牌有效、未过期、未撤销；客户端与资源所有者均有效，`ConsentId` 与当前同意代际一致，令牌权限仍在客户端 allowlist 与当前同意范围内。过期授权返回 `401 invalid_token`。
 2. 令牌被授予该端点要求的 scope，否则 `403 insufficient_scope`。
-3. **敏感 scope**（`wallet.topup`、`apikeys.manage`）额外要求签发该令牌的客户端已被管理员标记为 **Trusted**（请求时二次校验，不信任配置期结论），否则 `403`。
+3. **敏感 scope**（`wallet.write`、`assets.manage`、`apikeys.manage`）额外要求客户端当前仍被管理员标记为 **Trusted**；取消 Trusted 后既有敏感授权无效，返回 `401 invalid_token`。Trusted 不提升用户角色，也不开放管理员或跨用户能力。
 
 所有接口仅以令牌解析出的用户为操作对象，绝不接受请求参数中的用户标识，不存在跨用户路径。
 
@@ -46,10 +46,35 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 | 端点 | 方法 | 所需 scope | 说明 |
 | --- | --- | --- | --- |
+| `/oauth2/api/account` | `GET` | `account.read` | 最小账号摘要，不含凭据、支付客户或完整设置 |
+| `/oauth2/api/usage` | `GET` | `account.read` | harness 用量摘要 |
+| `/oauth2/api/logs` | `GET` | `account.read` | 本人用量日志，不含管理员附加信息 |
+| `/oauth2/api/subscriptions` | `GET` | `account.read` | 本人订阅状态 |
+| `/oauth2/api/checkin` | `GET` | `account.read` | 签到状态 |
 | `/oauth2/api/wallet` | `GET` | `wallet.read` | 读余额：`{quota, used_quota}` |
 | `/oauth2/api/wallet/topup-options` | `GET` | `wallet.read` | 充值档位与支付配置 |
-| `/oauth2/api/wallet/topup` | `POST` | `wallet.topup` 🔒 | 创建充值订单 / 支付链接 |
-| `/oauth2/api/wallet/redeem` | `POST` | `wallet.topup` 🔒 | 兑换码充值 |
+| `/oauth2/api/wallet/topups` | `GET` | `wallet.read` | 本人充值记录 |
+| `/oauth2/api/subscriptions/plans` | `GET` | `wallet.read` | 可购买订阅套餐 |
+| `/oauth2/api/wallet/topup` | `POST` | `wallet.write` 🔒 | 创建 Epay 充值订单 |
+| `/oauth2/api/wallet/redeem` | `POST` | `wallet.write` 🔒 | 兑换码充值 |
+| `/oauth2/api/wallet/amount` | `POST` | `wallet.write` 🔒 | Epay 充值金额试算 |
+| `/oauth2/api/wallet/stripe/amount` | `POST` | `wallet.write` 🔒 | Stripe 充值金额试算 |
+| `/oauth2/api/wallet/stripe/pay` | `POST` | `wallet.write` 🔒 | Stripe 充值支付 |
+| `/oauth2/api/wallet/creem/pay` | `POST` | `wallet.write` 🔒 | Creem 充值支付 |
+| `/oauth2/api/wallet/waffo/amount` | `POST` | `wallet.write` 🔒 | Waffo 充值金额试算 |
+| `/oauth2/api/wallet/waffo/pay` | `POST` | `wallet.write` 🔒 | Waffo 充值支付 |
+| `/oauth2/api/wallet/waffo-pancake/amount` | `POST` | `wallet.write` 🔒 | Waffo Pancake 充值金额试算 |
+| `/oauth2/api/wallet/waffo-pancake/pay` | `POST` | `wallet.write` 🔒 | Waffo Pancake 充值支付 |
+| `/oauth2/api/checkin` | `POST` | `wallet.write` 🔒 | 签到，保留 Turnstile 校验 |
+| `/oauth2/api/subscriptions/epay/pay` | `POST` | `wallet.write` 🔒 | Epay 购买订阅 |
+| `/oauth2/api/subscriptions/stripe/pay` | `POST` | `wallet.write` 🔒 | Stripe 购买订阅 |
+| `/oauth2/api/subscriptions/creem/pay` | `POST` | `wallet.write` 🔒 | Creem 购买订阅 |
+| `/oauth2/api/subscriptions/waffo-pancake/pay` | `POST` | `wallet.write` 🔒 | Waffo Pancake 购买订阅 |
+| `/oauth2/api/wallet/aff-transfer` | `POST` | `assets.manage` 🔒 | 将本人返佣余额转入本人钱包，不是跨用户转账 |
+| `/oauth2/api/subscriptions/balance/pay` | `POST` | `assets.manage` 🔒 | 使用本人钱包购买订阅 |
+| `/oauth2/api/subscriptions/preference` | `PUT` | `assets.manage` 🔒 | 修改本人计费偏好 |
+| `/oauth2/api/subscriptions/reset-cards` | `GET` | `assets.manage` 🔒 | 本人重置卡库存，不返回兑换 key |
+| `/oauth2/api/subscriptions/reset-cards/redeem` | `POST` | `assets.manage` 🔒 | 仅接受本人库存的 `card_id`，不接受 `key` |
 | `/oauth2/api/tokens` | `GET` | `apikeys.manage` 🔒 | 列出用户的 API 密钥 |
 | `/oauth2/api/tokens/search` | `GET` | `apikeys.manage` 🔒 | 搜索 API 密钥 |
 | `/oauth2/api/tokens/auto-groups` | `GET` | `apikeys.manage` 🔒 | 可选的自动分组 |
@@ -64,7 +89,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 | `/oauth2/api/groups` | `GET` | `models.read` | 用户可用分组 |
 | `/oauth2/api/pricing` | `GET` | `models.read` | 模型定价 |
 
-🔒 = 敏感 scope，仅 Trusted 客户端可申请/持有。请求体与响应字段与后台同名接口一致。
+🔒 = 敏感 scope，仅 Trusted 客户端可申请/持有。除上述最小摘要与安全投影外，请求与响应沿用既有用户自助接口；保留支付合规、供应商启用、反机器人及关键操作限流。没有新增赠送、跨用户转移、续费或管理员接口。
+
+`GET /api/oauth/usage` 是兼容用量入口：`at_` 仍必须持有 `account.read`；普通中继 API Key 保留既有认证行为。`models.invoke` 不授予用量读取，`account.read` 也不授予 `/v1/*` 调用。
 
 <Note>
 `GET /oauth2/api/wallet` 是 `GetSelf` 的精简替身：`wallet.read` 只授予查看额度，故仅返回 `quota` 与 `used_quota`，绝不返回身份、返佣、支付客户或设置字段。充值/密钥等取回明文的接口额外受关键操作限流保护。
@@ -84,7 +111,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
     ```bash
     curl https://your-newapi.example.com/oauth2/api/tokens \
       -H "Authorization: Bearer at_xxxxxxxx"
-    # 需 apikeys.manage scope 且客户端为 Trusted，否则 403
+    # 缺 apikeys.manage scope 返回 403；既有敏感授权失去 Trusted 返回 401
     ```
   </Tab>
 </Tabs>
@@ -111,8 +138,8 @@ curl https://your-newapi.example.com/v1/chat/completions \
 | 401 | `invalid_token` | 缺少 Bearer 令牌 | `WWW-Authenticate: Bearer error="invalid_token"` |
 | 401 | `invalid_token` | 令牌无效 / 已过期 / 已撤销 | `WWW-Authenticate: Bearer error="invalid_token"` |
 | 403 | `insufficient_scope` | 令牌未被授予该端点所需 scope | `WWW-Authenticate: Bearer error="insufficient_scope", scope="<scope>"` |
-| 403 | `insufficient_scope` | 敏感 scope，但客户端未被标记 Trusted | `WWW-Authenticate: Bearer error="insufficient_scope", scope="<scope>"` |
-| 403 | — | 令牌所属账号被禁用 | — |
+| 401 | `invalid_token` | 客户端被禁用、敏感授权失去 Trusted、allowlist 收窄或当前同意已失效 | `WWW-Authenticate: Bearer error="invalid_token"` |
+| 403 | `invalid_token` | 令牌所属账号被禁用（业务 API） | `WWW-Authenticate: Bearer error="invalid_token"` |
 
 <Note>
 `/oauth2/api/*` 的错误体是面板封装 `{success:false, message}`，并附带 RFC 6750 `WWW-Authenticate` 挑战头；`/v1/*` relay 的错误体是 OpenAI 风格错误封装，同样附带挑战头。

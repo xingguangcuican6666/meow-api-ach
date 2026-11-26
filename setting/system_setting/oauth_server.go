@@ -51,7 +51,7 @@ type OAuthServerSettings struct {
 }
 
 const (
-	DefaultOAuthAccessTokenTTL       = 3600       // 1 hour
+	DefaultOAuthAccessTokenTTL       = 86400      // 1 day
 	DefaultOAuthRefreshTokenTTL      = 30 * 86400 // 30 days
 	DefaultOAuthAuthorizationCodeTTL = 600        // 10 minutes
 )

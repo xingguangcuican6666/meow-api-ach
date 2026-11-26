@@ -390,6 +390,9 @@ func migrateDB() error {
 	if err != nil {
 		return err
 	}
+	if err := migrateOAuthScopeTransition(DB); err != nil {
+		return err
+	}
 	if err := InitializeUserAuthVersions(); err != nil {
 		return err
 	}

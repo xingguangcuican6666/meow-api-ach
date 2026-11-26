@@ -46,7 +46,7 @@ import (
 )
 
 // accessTokenPrefix is the opaque access-token prefix minted by the OAuth server
-// (service/oauthserver.IssueForAuthorizationCode / RefreshGrant).
+// (service/oauthserver.ExchangeAuthorizationCode / RefreshGrant).
 const accessTokenPrefix = "at_"
 
 // Sentinel errors returned by Resolve/RequireScope/AuthorizeRelay so callers can
@@ -63,6 +63,7 @@ var (
 	// ErrClientNotTrusted means a sensitive scope was requested by a client the
 	// administrator has not marked Trusted.
 	ErrClientNotTrusted = errors.New("oauthscope: client is not trusted for the requested sensitive scope")
+	ErrUserDisabled     = oauthserver.ErrUserDisabled
 )
 
 // Grant is the resolved authorization behind an access token: the resource owner
@@ -87,17 +88,20 @@ func Resolve(accessToken string) (*Grant, error) {
 	if strings.TrimSpace(accessToken) == "" {
 		return nil, ErrNoToken
 	}
-	record, err := model.FindActiveOAuthTokenByAccessToken(accessToken)
+	resolved, err := oauthserver.ResolveAccessToken(accessToken)
 	if err != nil {
-		if errors.Is(err, model.ErrOAuthTokenNotFound) {
+		if errors.Is(err, ErrUserDisabled) {
+			return nil, ErrUserDisabled
+		}
+		if errors.Is(err, model.ErrOAuthTokenNotFound) || oauthserver.IsAuthorizationError(err) {
 			return nil, ErrInvalidToken
 		}
 		return nil, fmt.Errorf("oauthscope: resolve access token: %w", err)
 	}
 	return &Grant{
-		UserId:   record.UserId,
-		ClientId: record.ClientId,
-		Scopes:   record.GetScopes(),
+		UserId:   resolved.User.Id,
+		ClientId: resolved.Client.ClientId,
+		Scopes:   resolved.Token.GetScopes(),
 	}, nil
 }
 
@@ -182,6 +186,8 @@ func DashboardScopeAuth(scope string) gin.HandlerFunc {
 				writeChallenge(c, http.StatusUnauthorized, "invalid_token", "", "a bearer access token is required")
 			case errors.Is(err, ErrInvalidToken):
 				writeChallenge(c, http.StatusUnauthorized, "invalid_token", "", "the access token is invalid or has expired")
+			case errors.Is(err, ErrUserDisabled):
+				writeChallenge(c, http.StatusForbidden, "invalid_token", "", "the account is disabled")
 			default:
 				common.SysError("oauthscope resolve error: " + err.Error())
 				abortServerError(c)

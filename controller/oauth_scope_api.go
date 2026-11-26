@@ -22,10 +22,80 @@ package controller
 
 import (
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 
 	"github.com/gin-gonic/gin"
 )
+
+// OAuthAccountSummary deliberately excludes settings, identity bindings, payment
+// customer identifiers and credentials, even when the owner is an administrator.
+func OAuthAccountSummary(c *gin.Context) {
+	var summary struct {
+		Id           int    `json:"id"`
+		Username     string `json:"username"`
+		DisplayName  string `json:"display_name"`
+		Group        string `json:"group"`
+		Status       int    `json:"status"`
+		UsedQuota    int    `json:"used_quota"`
+		RequestCount int    `json:"request_count"`
+	}
+	if err := model.DB.Model(&model.User{}).
+		Select("id", "username", "display_name", "group", "status", "used_quota", "request_count").
+		Where("id = ?", c.GetInt("id")).First(&summary).Error; err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, summary)
+}
+
+// OAuthSubscriptionResetCards lists only owned cards, without disclosing the
+// redeemable key or the administrator's issuance batch and recipient metadata.
+func OAuthSubscriptionResetCards(c *gin.Context) {
+	cards, err := model.ListUserSubscriptionResetCards(c.GetInt("id"))
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	type cardSummary struct {
+		Id     int    `json:"id"`
+		Name   string `json:"name"`
+		Status string `json:"status"`
+		model.SubscriptionResetCardConfig
+		ExpiredTime int64 `json:"expired_time"`
+		UsedTime    int64 `json:"used_time"`
+		CreatedTime int64 `json:"created_time"`
+	}
+	items := make([]cardSummary, 0, len(cards))
+	for _, card := range cards {
+		items = append(items, cardSummary{
+			Id: card.Id, Name: card.Name, Status: card.Status,
+			SubscriptionResetCardConfig: card.Config(),
+			ExpiredTime:                 card.ExpiredTime, UsedTime: card.UsedTime, CreatedTime: card.CreatedTime,
+		})
+	}
+	common.ApiSuccess(c, items)
+}
+
+// OAuthRedeemSubscriptionResetCard intentionally accepts only an owned card id.
+// The dashboard handler also accepts ownerless redeem keys, which would extend
+// this delegated asset scope beyond the owner's existing reset-card inventory.
+func OAuthRedeemSubscriptionResetCard(c *gin.Context) {
+	var req struct {
+		CardId int     `json:"card_id"`
+		Key    *string `json:"key"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.CardId <= 0 || req.Key != nil {
+		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+		return
+	}
+	result, err := model.RedeemSubscriptionResetCard(c.GetInt("id"), req.CardId, "")
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, result)
+}
 
 // OAuthWalletBalance answers the wallet.read half that reports the owner's
 // balance, for the OAuth-scoped API group (GET /oauth2/api/wallet). It is a

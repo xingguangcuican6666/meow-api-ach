@@ -108,7 +108,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 即便用户曾经同意过，若管理员之后收窄了客户端的允许范围，同意页仍会按当前上限重新校验。scope 目录见 [Scope 与 Claims](/concepts/scopes-and-claims)。
 
 <Note>
-敏感业务 scope（`wallet.topup`、`apikeys.manage`）授予"代表用户动用资金 / 管理密钥"这类特权动作。它默认**不在**客户端允许范围内，也不在默认的 `openid profile email` 里，需管理员将其显式加入客户端 `scopes`。此外，客户端还须被管理员标记为 **Trusted**（`trusted` 字段，仅管理员可写）后，才能申请或持有敏感 scope；服务端在每次业务调用时实时复核该标记。scope 目录见 [Scope 与 Claims](/concepts/scopes-and-claims)。
+敏感业务 scope（`wallet.write`、`assets.manage`、`apikeys.manage`）默认**不在**客户端允许范围内，也不在默认的 `openid profile email` 里，需管理员将其显式加入客户端 `scopes`。此外，客户端还须被管理员标记为 **Trusted**（`trusted` 字段，仅管理员可写）后，才能申请或持有敏感 scope；服务端在授权、换码、刷新与每次业务调用时复核当前策略。Trusted 不提升用户或应用角色，也不开放管理员或跨用户能力。scope 目录及旧授权迁移说明见 [Scope 与 Claims](/concepts/scopes-and-claims#升级与重新授权)。
 </Note>
 
 ## 启用状态

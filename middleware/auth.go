@@ -366,6 +366,28 @@ func TokenAuthReadOnly() func(c *gin.Context) {
 	}
 }
 
+// HarnessUsageAuth lets relay keys keep their existing TokenAuth contract, while
+// OAuth tokens disclose account usage only with account.read, not models.invoke.
+func HarnessUsageAuth() gin.HandlerFunc {
+	accountAuth := oauthscope.DashboardScopeAuth(oauthserver.ScopeAccountRead)
+	relayAuth := TokenAuth()
+	return func(c *gin.Context) {
+		applyWebSocketSubprotocolAuthorization(c.Request.Header)
+		credential := strings.TrimSpace(c.GetHeader("Authorization"))
+		if len(credential) >= 7 && strings.EqualFold(credential[:7], "Bearer ") {
+			credential = strings.TrimSpace(credential[7:])
+		}
+		if oauthscope.IsAccessToken(credential) {
+			// TokenAuth also accepts raw Authorization credentials. Normalize them
+			// here so they cannot fall back to models.invoke on this usage route.
+			c.Request.Header.Set("Authorization", "Bearer "+credential)
+			accountAuth(c)
+			return
+		}
+		relayAuth(c)
+	}
+}
+
 func TokenAuth() func(c *gin.Context) {
 	return func(c *gin.Context) {
 		// 先检测是否为ws
@@ -521,6 +543,8 @@ func oauthRelayAuth(c *gin.Context, accessToken string) bool {
 			c.Header("WWW-Authenticate", `Bearer error="insufficient_scope", scope="`+oauthserver.ScopeModelsInvoke+`"`)
 			abortWithOpenAiMessage(c, http.StatusForbidden,
 				"the "+oauthserver.ScopeModelsInvoke+" scope is required to call the model API", types.ErrorCodeAccessDenied)
+		case errors.Is(err, oauthscope.ErrUserDisabled):
+			abortWithOpenAiMessage(c, http.StatusForbidden, common.TranslateMessage(c, i18n.MsgAuthUserBanned))
 		case errors.Is(err, oauthscope.ErrNoToken), errors.Is(err, oauthscope.ErrInvalidToken):
 			c.Header("WWW-Authenticate", `Bearer error="invalid_token"`)
 			abortWithOpenAiMessage(c, http.StatusUnauthorized, common.TranslateMessage(c, i18n.MsgTokenInvalid))

@@ -35,13 +35,11 @@ var (
 	ErrOAuthRefreshNotCurrent = errors.New("oauth refresh token is no longer current")
 )
 
-// OAuthToken is one issued access/refresh token pair for a third-party client.
-// Rotating a refresh token supersedes its row (Revoked=true) and inserts a new
-// row sharing GrantId, so a replayed old refresh token can be detected and used
-// to revoke the whole family (RFC 6819 §5.2.2.3 refresh token rotation).
+// OAuthToken 保存一个 AT/RT 对；GrantId 标识刷新族，ConsentId 标识用户同意代际。
 type OAuthToken struct {
 	Id               int64  `json:"id" gorm:"primaryKey"`
 	GrantId          string `json:"grant_id" gorm:"type:varchar(64);index;not null"`
+	ConsentId        string `json:"-" gorm:"type:varchar(64);index"`
 	ClientId         string `json:"client_id" gorm:"type:varchar(64);index;not null"`
 	UserId           int    `json:"user_id" gorm:"index;not null"`
 	AccessTokenHash  string `json:"-" gorm:"type:varchar(128);uniqueIndex"`
@@ -51,13 +49,11 @@ type OAuthToken struct {
 	AuthTime         int64  `json:"auth_time"`
 	AccessExpiresAt  int64  `json:"access_expires_at"`
 	RefreshExpiresAt int64  `json:"refresh_expires_at"`
-	Revoked          bool   `json:"revoked" gorm:"index;default:false"`
+	Revoked          bool   `json:"revoked" gorm:"index"`
 	CreatedAt        int64  `json:"created_at" gorm:"autoCreateTime"`
 }
 
-func (OAuthToken) TableName() string {
-	return "oauth_tokens"
-}
+func (OAuthToken) TableName() string { return "oauth_tokens" }
 
 func (t *OAuthToken) SetAccessToken(plaintext string) {
 	t.AccessTokenHash = hashOAuthSecret("access-token", plaintext)
@@ -72,88 +68,89 @@ func (t *OAuthToken) SetRefreshToken(plaintext string) {
 }
 
 func (t *OAuthToken) Insert() error {
+	if t == nil || t.GrantId == "" || t.ConsentId == "" || t.ClientId == "" || t.UserId <= 0 {
+		return ErrOAuthConsentInvalid
+	}
 	return DB.Create(t).Error
 }
 
-func (t *OAuthToken) GetScopes() []string {
-	return strings.Fields(t.Scopes)
-}
+func (t *OAuthToken) GetScopes() []string { return strings.Fields(t.Scopes) }
 
-// FindActiveOAuthTokenByAccessToken resolves a bearer access token to its row,
-// rejecting revoked or expired tokens. Used by the userinfo endpoint.
+// FindActiveOAuthTokenByAccessToken 仅检查凭证本身；调用方还须验证当前客户端与同意。
 func FindActiveOAuthTokenByAccessToken(accessToken string) (*OAuthToken, error) {
 	if accessToken == "" {
 		return nil, ErrOAuthTokenNotFound
 	}
 	var token OAuthToken
-	err := DB.Where("access_token_hash = ?", hashOAuthSecret("access-token", accessToken)).First(&token).Error
-	if err != nil {
+	if err := DB.Where("access_token_hash = ?", hashOAuthSecret("access-token", accessToken)).First(&token).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrOAuthTokenNotFound
 		}
 		return nil, err
 	}
-	if token.Revoked {
-		return nil, ErrOAuthTokenNotFound
-	}
-	if token.AccessExpiresAt <= time.Now().Unix() {
+	if token.Revoked || token.AccessExpiresAt <= time.Now().Unix() || token.ConsentId == "" {
 		return nil, ErrOAuthTokenNotFound
 	}
 	return &token, nil
 }
 
-// OAuthTokenRotation carries the freshly generated successor token material into
-// a refresh-token rotation.
+// OAuthTokenRotation 包含后继令牌材料；Scopes 由事务内的策略回调确认后设置。
 type OAuthTokenRotation struct {
 	AccessTokenPlain  string
 	RefreshTokenPlain string
 	AccessExpiresAt   int64
-	RefreshExpiresAt  int64
+	Scopes            string
 }
 
-// RotateOAuthRefreshToken atomically validates a presented refresh token and,
-// on success, supersedes it with a new token pair in the same grant family.
-// A refresh token that was already rotated (revoked row) triggers family-wide
-// revocation and ErrOAuthRefreshReused.
-func RotateOAuthRefreshToken(refreshToken string, next OAuthTokenRotation) (*OAuthToken, error) {
-	if refreshToken == "" {
+// RotateOAuthRefreshToken 先锁定客户端，再访问令牌。同一客户端下的签发、刷新、
+// 撤销和策略变更采用相同锁顺序；重放撤销提交后才返回业务错误。
+func RotateOAuthRefreshToken(refreshToken, clientId string, next *OAuthTokenRotation, validate func(*gorm.DB, *OAuthClient, *OAuthToken) error) (*OAuthToken, error) {
+	if refreshToken == "" || clientId == "" || next == nil || validate == nil {
 		return nil, ErrOAuthTokenNotFound
 	}
-	refreshHash := hashOAuthSecret("refresh-token", refreshToken)
 	var issued *OAuthToken
+	var replayed bool
 	err := DB.Transaction(func(tx *gorm.DB) error {
+		client, err := GetOAuthClientByClientIdWithTx(tx, clientId, true)
+		if err != nil {
+			return err
+		}
 		var current OAuthToken
-		if err := lockForUpdate(tx).Where("refresh_token_hash = ?", refreshHash).First(&current).Error; err != nil {
+		if err := lockForUpdate(tx).Where("refresh_token_hash = ? AND client_id = ?",
+			hashOAuthSecret("refresh-token", refreshToken), clientId).First(&current).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrOAuthTokenNotFound
 			}
 			return err
 		}
 		if current.Revoked {
-			// The presented refresh token was already rotated: this is a replay.
-			// Revoke every token in the family to contain a possible theft.
-			if err := tx.Model(&OAuthToken{}).Where("grant_id = ?", current.GrantId).
+			if err := tx.Model(&OAuthToken{}).Where("grant_id = ? AND client_id = ?", current.GrantId, clientId).
 				Update("revoked", true).Error; err != nil {
 				return err
 			}
-			return ErrOAuthRefreshReused
+			replayed = true
+			return nil
 		}
 		if current.RefreshExpiresAt <= time.Now().Unix() {
 			return ErrOAuthRefreshExpired
 		}
-		if err := tx.Model(&OAuthToken{}).Where("id = ?", current.Id).
-			Update("revoked", true).Error; err != nil {
+		if current.ConsentId == "" || current.GrantId == "" {
+			return ErrOAuthConsentInvalid
+		}
+		if err := validate(tx, client, &current); err != nil {
 			return err
 		}
+		result := tx.Model(&OAuthToken{}).Where("id = ? AND revoked = ?", current.Id, false).Update("revoked", true)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return ErrOAuthRefreshNotCurrent
+		}
 		successor := &OAuthToken{
-			GrantId:          current.GrantId,
-			ClientId:         current.ClientId,
-			UserId:           current.UserId,
-			Scopes:           current.Scopes,
-			Nonce:            current.Nonce,
-			AuthTime:         current.AuthTime,
-			AccessExpiresAt:  next.AccessExpiresAt,
-			RefreshExpiresAt: next.RefreshExpiresAt,
+			GrantId: current.GrantId, ConsentId: current.ConsentId, ClientId: current.ClientId,
+			UserId: current.UserId, Scopes: next.Scopes, Nonce: current.Nonce, AuthTime: current.AuthTime,
+			AccessExpiresAt: next.AccessExpiresAt, RefreshExpiresAt: current.RefreshExpiresAt,
 		}
 		successor.SetAccessToken(next.AccessTokenPlain)
 		successor.SetRefreshToken(next.RefreshTokenPlain)
@@ -166,34 +163,39 @@ func RotateOAuthRefreshToken(refreshToken string, next OAuthTokenRotation) (*OAu
 	if err != nil {
 		return nil, err
 	}
+	if replayed {
+		return nil, ErrOAuthRefreshReused
+	}
 	return issued, nil
 }
 
-// RevokeOAuthTokenForClient revokes the token presented at the RFC 7009
-// revocation endpoint, matching it as either an access or a refresh token, but
-// only when it belongs to the authenticated client. The whole grant family is
-// revoked so neither half of a leaked pair remains usable. An unknown token is a
-// no-op, because RFC 7009 §2.2 requires the endpoint to succeed regardless.
+// RevokeOAuthTokenForClient 按客户端绑定撤销整个刷新族，未知凭证按 RFC 7009 成功返回。
 func RevokeOAuthTokenForClient(clientId, presented string) error {
 	if presented == "" || clientId == "" {
 		return nil
 	}
-	accessHash := hashOAuthSecret("access-token", presented)
-	refreshHash := hashOAuthSecret("refresh-token", presented)
-	var token OAuthToken
-	err := DB.Where("client_id = ? AND (access_token_hash = ? OR refresh_token_hash = ?)",
-		clientId, accessHash, refreshHash).First(&token).Error
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil
+	return DB.Transaction(func(tx *gorm.DB) error {
+		if _, err := GetOAuthClientByClientIdWithTx(tx, clientId, true); err != nil {
+			if errors.Is(err, ErrOAuthClientNotFound) {
+				return nil
+			}
+			return err
 		}
-		return err
-	}
-	return DB.Model(&OAuthToken{}).Where("grant_id = ?", token.GrantId).Update("revoked", true).Error
+		var token OAuthToken
+		err := tx.Where("client_id = ? AND (access_token_hash = ? OR refresh_token_hash = ?)", clientId,
+			hashOAuthSecret("access-token", presented), hashOAuthSecret("refresh-token", presented)).First(&token).Error
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			return err
+		}
+		return tx.Model(&OAuthToken{}).Where("grant_id = ? AND client_id = ?", token.GrantId, clientId).
+			Update("revoked", true).Error
+	})
 }
 
 func DeleteExpiredOAuthTokens(now time.Time) error {
 	cutoff := now.Add(-24 * time.Hour).Unix()
-	return DB.Where("refresh_expires_at < ? AND access_expires_at < ?", cutoff, cutoff).
-		Delete(&OAuthToken{}).Error
+	return DB.Where("refresh_expires_at < ? AND access_expires_at < ?", cutoff, cutoff).Delete(&OAuthToken{}).Error
 }

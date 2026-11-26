@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -19,6 +21,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/oauthserver"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -898,8 +901,97 @@ func verifyAPITokenAudit(t *testing.T) {
 func setupOAuthKeyTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := openTokenControllerTestDB(t)
-	require.NoError(t, db.AutoMigrate(&model.Token{}, &model.User{}, &model.OAuthClient{}, &model.OAuthUserGrant{}, &model.OAuthToken{}))
+	require.NoError(t, db.AutoMigrate(&model.Token{}, &model.User{}, &model.AuthFlow{}, &model.OAuthClient{}, &model.OAuthUserGrant{}, &model.OAuthToken{}))
 	return db
+}
+
+func TestOAuthTokenRefreshFormScopeAndErrors(t *testing.T) {
+	previousDB, previousLogDB := model.DB, model.LOG_DB
+	previousMainType, previousLogType := common.MainDatabaseType(), common.LogDatabaseType()
+	previousRedis, previousOptions := common.RedisEnabled, common.OptionMap
+	settings := system_setting.GetOAuthServerSettings()
+	previousSettings := *settings
+	t.Cleanup(func() {
+		model.DB, model.LOG_DB = previousDB, previousLogDB
+		common.SetDatabaseTypes(previousMainType, previousLogType)
+		common.RedisEnabled, common.OptionMap = previousRedis, previousOptions
+		*settings = previousSettings
+	})
+	db := setupOAuthKeyTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.Option{}))
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	common.OptionMap = make(map[string]string)
+	*settings = system_setting.OAuthServerSettings{Enabled: true, Issuer: "https://issuer.example.test", AccessTokenTTL: 600, RefreshTokenTTL: 3600}
+	_, _, err = oauthserver.EnsureSigningKey()
+	require.NoError(t, err)
+	require.NoError(t, db.Create(&model.User{Id: 1, Username: "refresh-owner", AffCode: "refresh-owner", Status: common.UserStatusEnabled}).Error)
+	client := &model.OAuthClient{ClientId: "cli_refresh_form", Name: "Refresh form", OwnerUserId: 1, IsPublic: true,
+		Status: model.OAuthClientStatusEnabled, Scopes: "account.read wallet.read", RedirectUris: `["https://client.example.test/callback"]`}
+	require.NoError(t, client.Insert())
+	grant := &model.OAuthUserGrant{UserId: 1, ClientId: client.ClientId, ConsentId: "refresh-form-consent", Scopes: client.Scopes}
+	require.NoError(t, db.Create(grant).Error)
+	token := &model.OAuthToken{GrantId: "refresh-form-family", ConsentId: grant.ConsentId, ClientId: client.ClientId, UserId: 1,
+		Scopes: grant.Scopes, AccessExpiresAt: time.Now().Add(time.Hour).Unix(), RefreshExpiresAt: time.Now().Add(2 * time.Hour).Unix()}
+	token.SetAccessToken("at_form_original")
+	token.SetRefreshToken("rt_form_original")
+	require.NoError(t, token.Insert())
+	router := gin.New()
+	router.POST("/oauth2/token", OAuthToken)
+	request := func(scope *string) *httptest.ResponseRecorder {
+		form := url.Values{"client_id": {client.ClientId}, "grant_type": {"refresh_token"}, "refresh_token": {"rt_form_original"}}
+		if scope != nil {
+			form.Set("scope", *scope)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/oauth2/token", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+	for _, scope := range []string{"", "   "} {
+		rec := request(&scope)
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+		var body struct {
+			Error string `json:"error"`
+		}
+		require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &body))
+		assert.Equal(t, "invalid_scope", body.Error, "显式空 scope 不能按省略处理")
+		_, err = oauthserver.ResolveAccessToken("at_form_original")
+		require.NoError(t, err, "无效 scope 不得消费原授权")
+	}
+
+	const callback = "test:oauth_refresh_http_insert_failure"
+	require.NoError(t, db.Callback().Create().Before("gorm:create").Register(callback, func(tx *gorm.DB) {
+		if tx.Statement.Table == "oauth_tokens" {
+			tx.AddError(errors.New("injected refresh token insert failure"))
+		}
+	}))
+	t.Cleanup(func() { _ = db.Callback().Create().Remove(callback) })
+	rec := request(nil)
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	var failure struct {
+		Error string `json:"error"`
+	}
+	require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &failure))
+	assert.Equal(t, "server_error", failure.Error, "数据库错误不能伪装成 invalid_grant")
+	require.NoError(t, db.Callback().Create().Remove(callback))
+
+	rec = request(nil)
+	require.Equal(t, http.StatusOK, rec.Code, "内部失败必须回滚刷新消费，省略 scope 后仍可重试")
+	var issued struct {
+		Scope        string `json:"scope"`
+		AccessToken  string `json:"access_token"`
+		RefreshToken string `json:"refresh_token"`
+	}
+	require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &issued))
+	assert.Equal(t, grant.Scopes, issued.Scope)
+	assert.NotEmpty(t, issued.AccessToken)
+	assert.NotEmpty(t, issued.RefreshToken)
+	assert.NotEqual(t, "rt_form_original", issued.RefreshToken)
+	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+	assert.Equal(t, "no-cache", rec.Header().Get("Pragma"))
 }
 
 // seedAppToken creates a relay key carrying an oauth_client_id, as minted by the
@@ -970,6 +1062,11 @@ func TestDeleteOAuthUserGrantDeletesOnlyScopedAppKeys(t *testing.T) {
 	keepDirect := seedToken(t, db, 1, "u1-direct", "d1d1d1d1d1d1d1d1")
 	keepOtherUser := seedAppToken(t, db, 2, "u2-clientA", "a2a2a2a2a2a2a2a2", "cli_A")
 
+	require.NoError(t, db.Create(&model.User{Id: 1, Username: "grant-owner", AffCode: "grant-owner", Status: common.UserStatusEnabled}).Error)
+	require.NoError(t, db.Create(&model.OAuthClient{
+		ClientId: "cli_A", Name: "Grant App", Scopes: "openid apikeys.manage",
+		Trusted: true, Status: model.OAuthClientStatusEnabled,
+	}).Error)
 	require.NoError(t, model.UpsertOAuthUserGrant(1, "cli_A", []string{"openid", "apikeys.manage"}))
 	require.NoError(t, model.DeleteOAuthUserGrant(1, "cli_A"))
 
@@ -1098,6 +1195,69 @@ func TestOAuthClientAccessIsOwnerScoped(t *testing.T) {
 	assert.True(t, getAs(adminID, common.RoleAdminUser).Success)
 }
 
+type oauthClientRaceBody struct {
+	io.Reader
+	beforeRead func()
+}
+
+func (body *oauthClientRaceBody) Read(p []byte) (int, error) {
+	if body.beforeRead != nil {
+		beforeRead := body.beforeRead
+		body.beforeRead = nil
+		beforeRead()
+	}
+	return body.Reader.Read(p)
+}
+
+func TestOAuthClientMutationUsesCurrentPolicy(t *testing.T) {
+	for _, action := range []string{"restore sensitive scopes", "rename after demotion", "rotate secret after demotion"} {
+		t.Run(action, func(t *testing.T) {
+			db := setupOAuthKeyTestDB(t)
+			client := &model.OAuthClient{ClientId: "cli_race", Name: "Race", OwnerUserId: 11,
+				RedirectUris: `["https://app.example.com/callback"]`, Scopes: "openid apikeys.manage", Trusted: true,
+				Status: model.OAuthClientStatusEnabled}
+			client.SetSecret("old-secret")
+			require.NoError(t, client.Insert())
+			ctx, recorder := newAuthenticatedContext(t, http.MethodPut, "/api/oauth-server/clients/"+strconv.Itoa(client.Id), nil, 11)
+			ctx.Set("role", common.RoleCommonUser)
+			ctx.Params = gin.Params{{Key: "id", Value: strconv.Itoa(client.Id)}}
+			demote := func() {
+				require.NoError(t, db.Model(&model.OAuthClient{}).Where("id = ?", client.Id).
+					Updates(map[string]any{"trusted": false, "scopes": "openid"}).Error)
+			}
+			if action == "rotate secret after demotion" {
+				const callback = "test:oauth_rotation_demotion"
+				require.NoError(t, db.Callback().Query().After("gorm:query").Register(callback, func(tx *gorm.DB) {
+					if tx.Statement.Table == "oauth_clients" {
+						require.NoError(t, db.Callback().Query().Remove(callback))
+						demote()
+					}
+				}))
+				RotateOAuthClientSecret(ctx)
+			} else {
+				scopes := []string{"openid"}
+				if action == "restore sensitive scopes" {
+					scopes = append(scopes, "apikeys.manage")
+				}
+				payload, err := common.Marshal(oauthClientRequest{Name: "Renamed", RedirectUris: client.GetRedirectUris(), Scopes: scopes, Trusted: true})
+				require.NoError(t, err)
+				ctx.Request.Header.Set("Content-Type", "application/json")
+				ctx.Request.Body = io.NopCloser(&oauthClientRaceBody{Reader: bytes.NewReader(payload), beforeRead: demote})
+				UpdateOAuthClient(ctx)
+			}
+			response := decodeAPIResponse(t, recorder)
+			assert.Equal(t, action != "restore sensitive scopes", response.Success, response.Message)
+			saved, err := model.GetOAuthClientById(client.Id)
+			require.NoError(t, err)
+			assert.False(t, saved.Trusted, "普通 owner 的旧快照不能恢复管理员取消的 Trusted")
+			assert.Equal(t, "openid", saved.Scopes)
+			if action == "rotate secret after demotion" {
+				assert.False(t, saved.ValidateSecret("old-secret"))
+			}
+		})
+	}
+}
+
 // TestApplyOAuthClientRequestTrustedGate locks the two server-side access-control
 // invariants applyOAuthClientRequest enforces on the client payload (OWASP ASVS
 // V4: never trust the caller's claims). It is DB-free — the function only mutates
@@ -1118,7 +1278,7 @@ func TestApplyOAuthClientRequestTrustedGate(t *testing.T) {
 			Trusted:      trusted,
 		}
 	}
-	sensitiveScopes := []string{oauthserver.ScopeWalletTopUp, oauthserver.ScopeAPIKeysManage}
+	sensitiveScopes := []string{oauthserver.ScopeWalletWrite, oauthserver.ScopeAssetsManage, oauthserver.ScopeAPIKeysManage}
 
 	t.Run("a common caller's trusted=true is ignored", func(t *testing.T) {
 		client := &model.OAuthClient{}

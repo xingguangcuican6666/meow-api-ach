@@ -123,7 +123,7 @@ export function OAuthAppsMutateDrawer(props: OAuthAppsMutateDrawerProps) {
           // Flag sensitive scopes both visually (amber shield) and in the
           // accessible hint, so an admin sees the elevated request before granting.
           hint: scope.sensitive
-            ? `${description} · ${t('Sensitive')}`
+            ? `${description} · ${t('Sensitive')} · ${t('Requires a Trusted application')}`
             : description,
           icon: scope.sensitive ? (
             <ShieldAlert className='size-3 text-amber-500' aria-hidden='true' />
@@ -410,7 +410,7 @@ export function OAuthAppsMutateDrawer(props: OAuthAppsMutateDrawerProps) {
                         </FormLabel>
                         <FormDescription className='text-xs'>
                           {t(
-                            'Administrator only. Required before this application may request sensitive scopes such as wallet top-up or API key management.'
+                            'Administrator only. Required for wallet.write, assets.manage and apikeys.manage. Trusted does not grant administrator privileges.'
                           )}
                         </FormDescription>
                       </div>

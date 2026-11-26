@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"errors"
@@ -108,6 +109,59 @@ func TestUserAuthAllowsOpaqueDottedPAT(t *testing.T) {
 	}
 	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &body))
 	assert.Equal(t, user.Id, body.ID)
+}
+
+func TestOAuthConsentRequiresAuthorizationHeader(t *testing.T) {
+	setupDashboardAuthMiddlewareTest(t)
+	user := createMiddlewarePATUser(t, "consent-cookie-user", "consent-header-pat")
+	router := gin.New()
+	for _, action := range []string{"approve", "deny"} {
+		router.POST("/api/oauth-server/authorize/"+action, UserAuth(), func(c *gin.Context) {
+			assert.Equal(t, user.Id, c.GetInt("id"))
+			c.Status(http.StatusNoContent)
+		})
+	}
+	for _, action := range []string{"approve", "deny"} {
+		for _, withHeader := range []bool{false, true} {
+			request := httptest.NewRequest(http.MethodPost, "/api/oauth-server/authorize/"+action, nil)
+			request.Header.Set("Origin", "https://untrusted.example")
+			request.AddCookie(&http.Cookie{Name: service.RefreshCookieName, Value: "consent-header-pat"})
+			request.AddCookie(&http.Cookie{Name: "session", Value: "consent-header-pat"})
+			if withHeader {
+				request.Header.Set("Authorization", "Bearer consent-header-pat")
+			}
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if withHeader {
+				assert.Equal(t, http.StatusNoContent, response.Code)
+			} else {
+				assert.Equal(t, http.StatusUnauthorized, response.Code, "Cookie 不得替代同意操作的显式凭证")
+			}
+		}
+	}
+}
+
+func TestOAuthRequestLogsExcludeCredentials(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	previousWriter := gin.DefaultWriter
+	var output bytes.Buffer
+	gin.DefaultWriter = &output
+	t.Cleanup(func() { gin.DefaultWriter = previousWriter })
+	router := gin.New()
+	SetUpLogger(router)
+	for _, path := range []string{"/api/oauth/github", "/oauth/callback", "/oauth-consent", "/api/oauth-server/authorize/context", "/oauth2/userinfo"} {
+		router.GET(path, func(c *gin.Context) {
+			assert.Equal(t, "never-log-credential", c.Query("request"), "脱敏不得修改 handler 的原始请求")
+			c.Status(http.StatusNoContent)
+		})
+		request := httptest.NewRequest(http.MethodGet, path+"?request=never-log-credential&access_token=never-log-access&state=never-log-state", nil)
+		request.Header.Set("Authorization", "Bearer never-log-header")
+		router.ServeHTTP(httptest.NewRecorder(), request)
+	}
+	for _, secret := range []string{"never-log-credential", "never-log-access", "never-log-state", "never-log-header"} {
+		assert.NotContains(t, output.String(), secret)
+	}
+	assert.Contains(t, output.String(), "/oauth-consent")
 }
 
 func TestUserAuthNeverFallsBackForRecognizedInvalidInternalJWT(t *testing.T) {
@@ -347,7 +401,7 @@ func setupOAuthRelayMiddlewareTest(t *testing.T) {
 	previousSecret := common.SessionSecret
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&model.User{}, &model.OAuthClient{}, &model.OAuthToken{}))
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.Token{}, &model.OAuthClient{}, &model.OAuthUserGrant{}, &model.OAuthToken{}))
 	model.DB = db
 	common.RedisEnabled = false
 	common.SessionSecret = "oauth-relay-test-secret"
@@ -374,8 +428,11 @@ func seedRelayToken(t *testing.T, plain string, userId int, scopes string) {
 
 func seedRelayTokenWithClient(t *testing.T, plain string, userId int, scopes string, clientId string) {
 	t.Helper()
+	consentId := fmt.Sprintf("consent-%s-%d", clientId, userId)
+	require.NoError(t, model.DB.Where("user_id = ? AND client_id = ?", userId, clientId).
+		FirstOrCreate(&model.OAuthUserGrant{UserId: userId, ClientId: clientId, ConsentId: consentId, Scopes: "openid models.read models.invoke account.read"}).Error)
 	rec := &model.OAuthToken{
-		GrantId: "grant-" + plain, ClientId: clientId, UserId: userId, Scopes: scopes,
+		GrantId: "grant-" + plain, ConsentId: consentId, ClientId: clientId, UserId: userId, Scopes: scopes,
 		AccessExpiresAt: time.Now().Add(time.Hour).Unix(), RefreshExpiresAt: time.Now().Add(time.Hour).Unix(),
 	}
 	rec.SetAccessToken(plain)
@@ -385,7 +442,7 @@ func seedRelayTokenWithClient(t *testing.T, plain string, userId int, scopes str
 func seedRelayClient(t *testing.T, clientId, name string) {
 	t.Helper()
 	require.NoError(t, model.DB.Create(&model.OAuthClient{
-		ClientId: clientId, Name: name, Scopes: oauthserver.ScopeModelsInvoke,
+		ClientId: clientId, Name: name, Scopes: "openid models.read models.invoke account.read",
 		RedirectUris: `["https://example.com/cb"]`, Status: model.OAuthClientStatusEnabled,
 	}).Error)
 }
@@ -419,21 +476,23 @@ func TestOAuthRelayAuthDrawsUserWallet(t *testing.T) {
 	assert.Equal(t, "Relay App", c.GetString("token_name"), "oauth relay must carry the app name for logs")
 }
 
-func TestOAuthRelayAuthTokenNameFallback(t *testing.T) {
+func TestOAuthRelayAuthRejectsMissingClient(t *testing.T) {
 	setupOAuthRelayMiddlewareTest(t)
 	seedRelayUser(t, 7, common.UserStatusEnabled)
-	// Token points at a client id that has no OAuthClient row (or blank name).
 	seedRelayTokenWithClient(t, "at_missing_client", 7, "openid "+oauthserver.ScopeModelsInvoke, "cli_missing")
 
-	c, _ := newRelayContext()
-	require.True(t, oauthRelayAuth(c, "at_missing_client"))
-	assert.Equal(t, "", c.GetString("token_name"), "missing/blank client name must not set token_name")
+	c, response := newRelayContext()
+	require.False(t, oauthRelayAuth(c, "at_missing_client"))
+	assert.Equal(t, http.StatusUnauthorized, response.Code)
+	assert.Contains(t, response.Header().Get("WWW-Authenticate"), `error="invalid_token"`)
+	assert.Zero(t, c.GetInt("id"))
 }
 
 func TestOAuthRelayAuthRejections(t *testing.T) {
 	setupOAuthRelayMiddlewareTest(t)
 	seedRelayUser(t, 7, common.UserStatusEnabled)
 	seedRelayUser(t, 8, common.UserStatusDisabled)
+	seedRelayClient(t, "cli_relay", "Relay App")
 	seedRelayToken(t, "at_no_invoke", 7, "openid models.read")
 	seedRelayToken(t, "at_disabled_owner", 8, "openid "+oauthserver.ScopeModelsInvoke)
 

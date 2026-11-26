@@ -29,10 +29,10 @@ New API 授权服务器有两套响应封装，取决于端点：
 
 <CardGroup cols={2}>
   <Card title="OAuth 线格式" icon="plug">
-    所有公开端点（`/oauth2/*`、`/.well-known/*`）使用 RFC 6749 §5.2 的错误体，配合正确的 4xx/401/404 状态码与 `Cache-Control: no-store`。**这是第三方应用会遇到的格式。**
+    公开协议端点（`/oauth2/authorize`、`token`、`userinfo`、`revoke`、`jwks` 及 `/.well-known/*`）使用 RFC 6749 §5.2 的错误体，配合正确的 4xx/401/404 状态码与 `Cache-Control: no-store`。**这是第三方应用会遇到的格式。**
   </Card>
   <Card title="面板封装" icon="table-columns">
-    New API 内部同意页接口（`/api/oauth-server/*`）使用 `{success, message, data}` 封装。第三方应用不直接调用。
+    内部同意页接口（`/api/oauth-server/*`）和业务 API（`/oauth2/api/*`）使用 `{success, message, data}` 封装。第三方应用只调用获授 scope 对应的业务 API，不直接调用内部同意页接口。
   </Card>
 </CardGroup>
 
@@ -66,9 +66,10 @@ New API 授权服务器有两套响应封装，取决于端点：
   <Accordion title="令牌端点 /oauth2/token" icon="key">
     | HTTP | `error` | 场景 |
     | --- | --- | --- |
-    | 400 | `invalid_request` | 服务器未启用；缺 `code`/`refresh_token`；PKCE 缺 `code_verifier` |
+    | 400 | `invalid_request` | 服务器未启用；缺 `code`/`refresh_token` |
     | 401 | `invalid_client` | 客户端认证失败/被禁用 |
-    | 400 | `invalid_grant` | 授权码无效/过期/已用/属他客户端；`redirect_uri` 不匹配；`code_verifier` 不匹配；Refresh Token 无效/过期/重放 |
+    | 400 | `invalid_scope` | 刷新时显式 scope 为空、仅空白或不是当前 Refresh Token 的权限子集 |
+    | 400 | `invalid_grant` | 授权码无效/过期/已用/属他客户端；`redirect_uri` 不匹配；缺 `code_verifier` 或不匹配；Refresh Token 无效/绝对期限到期/重放；当前客户端策略或用户同意不再有效；已用授权码被正确参数重放（先撤销该令牌族） |
     | 400 | `unsupported_grant_type` | `grant_type` 非法 |
     | 500 | `server_error` | 内部错误 |
   </Accordion>
@@ -93,8 +94,8 @@ New API 授权服务器有两套响应封装，取决于端点：
     | --- | --- | --- | --- |
     | 401 | `invalid_token` | 缺 Bearer 令牌；令牌无效/过期/撤销 | `WWW-Authenticate: Bearer error="invalid_token"` |
     | 403 | `insufficient_scope` | 令牌未被授予该端点所需 scope | `WWW-Authenticate: Bearer error="insufficient_scope", scope="<scope>"` |
-    | 403 | `insufficient_scope` | 敏感 scope（`wallet.topup`/`apikeys.manage`），但客户端未被标记 Trusted | `WWW-Authenticate: Bearer error="insufficient_scope", scope="<scope>"` |
-    | 403 | — | 令牌所属账号被禁用 | — |
+    | 401 | `invalid_token` | 客户端被禁用、敏感授权失去 Trusted、allowlist 收窄或当前同意已失效 | `WWW-Authenticate: Bearer error="invalid_token"` |
+    | 403 | `invalid_token` | 令牌所属账号被禁用（业务 API） | `WWW-Authenticate: Bearer error="invalid_token"` |
 
     `/oauth2/api/*` 返回面板封装 `{success:false, message}`，`/v1/*` relay 返回 OpenAI 风格错误体；两者都附带上述 `WWW-Authenticate` 挑战头。
   </Accordion>
@@ -108,6 +109,6 @@ New API 授权服务器有两套响应封装，取决于端点：
 
 ## 限流
 
-`/oauth2/authorize`、`/oauth2/token`、`/oauth2/revoke` 受"关键操作"限流保护，默认 **20 次 / 20 分钟**（可由 `CRITICAL_RATE_LIMIT` 与 `CRITICAL_RATE_LIMIT_DURATION` 环境变量调整）；`/oauth2/api/*` 中动用资金或取回密钥明文的接口（`wallet/topup`、`wallet/redeem`、`tokens/:id/key`、`tokens/batch/keys`）同样受此限流。发现、JWKS、userinfo 端点不限流（前两者可缓存，userinfo 已要求有效令牌）。
+`/oauth2/authorize`、`/oauth2/token`、`/oauth2/revoke` 受“关键操作”限流保护，默认 **20 次 / 20 分钟**（可由 `CRITICAL_RATE_LIMIT` 与 `CRITICAL_RATE_LIMIT_DURATION` 环境变量调整）。业务 API 中所有 `wallet.write` 写入、`assets.manage` 写入，以及 `tokens/:id/key`、`tokens/batch/keys` 明文读取同样受关键操作限流。钱包写入、返佣转入钱包和其他资产写入还按令牌所有者限流，不能靠增加访问令牌绕过；重置卡库存读取不属于写入限流组。签到继续校验 Turnstile，支付接口继续校验合规与供应商配置。发现、JWKS、userinfo 端点不限流（前两者可缓存，userinfo 已要求有效令牌）。
 
 超过限流阈值时会被限流中间件拦截。

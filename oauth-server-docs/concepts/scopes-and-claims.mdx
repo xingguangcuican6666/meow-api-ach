@@ -40,8 +40,10 @@ New API 授权服务器支持以下 scope。scope 决定用户同意页展示的
 
 | scope | 标题 | 授权内容 | 敏感 |
 | --- | --- | --- | --- |
-| `wallet.read` | Read your wallet | 读钱包余额（`quota`/`used_quota`）与充值档位 | — |
-| `wallet.topup` | Top up your wallet | 创建充值订单 / 支付链接、兑换码充值 | 🔒 |
+| `account.read` | Read your account | 查看本人账号摘要、用量、订阅与签到状态、用量日志；不包含邮箱或完整用户记录 | — |
+| `wallet.read` | Read your wallet | 查看钱包余额、充值选项与历史、可购买的订阅套餐 | — |
+| `wallet.write` | Write to your wallet | 创建充值订单、兑换钱包兑换码、签到、通过支持的支付平台购买订阅 | 🔒 |
+| `assets.manage` | Manage your account assets | 返佣转入本人钱包、余额购买订阅、修改扣费偏好、查看和使用本人订阅重置卡 | 🔒 |
 | `apikeys.manage` | Manage your API keys | 对用户 API 密钥的全量 CRUD | 🔒 |
 | `models.read` | View available models | 列出可用分组、模型与定价 | — |
 | `models.invoke` | Call models on your behalf | 直接调用 `/v1/*` 推理，扣用户钱包额度 | — |
@@ -49,10 +51,18 @@ New API 授权服务器支持以下 scope。scope 决定用户同意页展示的
 <Note>
 `openid` 是任何 OpenID Connect 流程的必要 scope：**只有授予了 `openid`，令牌端点才会返回 `id_token`**。
 
-🔒 **敏感 scope** 授予"代表用户动用资金 / 管理密钥"这类特权动作。它默认**不在**客户端允许范围内，且仅当管理员把该客户端标记为 **Trusted** 后，才可被申请或持有；服务端在每次调用时二次校验 Trusted（不信任配置期结论）。
+🔒 **敏感 scope** 为 `wallet.write`、`assets.manage`、`apikeys.manage`。它们默认**不在**客户端允许范围内，且仅当管理员把该客户端标记为 **Trusted** 后，才可被申请或持有；服务端在授权、换码、刷新和每次调用时校验当前客户端允许范围、用户授权及 Trusted。**Trusted 只开放敏感 scope 的申请门禁，不提升用户或应用角色**，也不开放管理员接口、跨用户操作、资产赠送、转移或续费。
 </Note>
 
 Scope 字符串以空格分隔（如 `openid profile email`），解析时去重并保序。
+
+## 升级与重新授权
+
+本次 scope 迁移会**统一使旧授权失效**：旧用户授权记录、待处理授权请求、授权码与 Access/Refresh Token 不可继续使用，用户需要重新完成同意流程。客户端注册记录、`client_id` 与现有 `client_secret` 保留，不需要重新注册或轮换密钥。
+
+迁移仅将客户端允许列表中的**完整 scope token** `wallet.topup` 替换为 `wallet.write`（并去重），不会做子串替换。**不会自动补入** `account.read`、`assets.manage` 或其他 scope；也不会把旧用户同意直接升级为新的授权。应用若需要新能力，须先显式更新客户端允许列表，再让用户授权。
+
+客户端更新授权请求中的 `wallet.topup` 为 `wallet.write`；旧名称不再受支持。`account.read` 不暗含 `email`，`wallet.write` 不暗含 `assets.manage`，各 scope 独立检查。
 
 ## Claims 映射
 
@@ -77,7 +87,7 @@ Scope 字符串以空格分隔（如 `openid profile email`），解析时去重
 </AccordionGroup>
 
 <Info>
-分组与角色信息**仅在授予 `groups` scope 时**暴露，与同意页展示保持一致。业务 scope（`wallet.*`、`apikeys.manage`、`models.*`）不注入任何 claim，其作用见 [业务 API](/endpoints/scoped-api)。
+分组与角色信息**仅在授予 `groups` scope 时**暴露，与同意页展示保持一致。`groups` 只是读取角色声明，不授予该角色权限。业务 scope（`account.read`、`wallet.*`、`assets.manage`、`apikeys.manage`、`models.*`）不注入任何 claim，其作用见 [业务 API](/endpoints/scoped-api)。
 </Info>
 
 ## claims_supported

@@ -30,6 +30,8 @@ const (
 	AuthFlowPurposeTwoFASetup        = "2fa_setup"
 	AuthFlowPurposeSecurityProof     = "security_proof"
 	AuthFlowPurposeEmailBinding      = "email_binding"
+	AuthFlowPurposeOAuthAuthorizeV2  = "oauth_srv_authorize_v2"
+	AuthFlowPurposeOAuthCodeV2       = "oauth_srv_code_v2"
 	AuthFlowTokenBytes               = 32
 	AuthFlowDefaultCleanupRetention  = 24 * time.Hour
 )
@@ -144,6 +146,14 @@ func CreateAuthFlow(input AuthFlowCreate) (string, *AuthFlow, error) {
 	return createAuthFlowWithTx(DB, input)
 }
 
+// CreateAuthFlowWithTx creates an auth flow in the caller's transaction.
+func CreateAuthFlowWithTx(tx *gorm.DB, input AuthFlowCreate) (string, *AuthFlow, error) {
+	if tx == nil {
+		return "", nil, ErrAuthFlowInvalid
+	}
+	return createAuthFlowWithTx(tx, input)
+}
+
 func createAuthFlowWithTx(tx *gorm.DB, input AuthFlowCreate) (string, *AuthFlow, error) {
 	if strings.TrimSpace(input.Purpose) == "" || input.ExpiresAt.IsZero() || !input.ExpiresAt.After(time.Now()) {
 		return "", nil, ErrAuthFlowInvalid
@@ -229,6 +239,75 @@ func GetAuthFlow(token string, match AuthFlowMatch) (*AuthFlow, error) {
 	return &flow, nil
 }
 
+// BindOAuthAuthorizeFlowUser binds a pending authorization request to the first
+// authenticated user who opens its consent context. Repeated reads by that user
+// are allowed; another user cannot take over the request.
+func BindOAuthAuthorizeFlowUser(token, clientId string, userId int) error {
+	if token == "" || clientId == "" || userId <= 0 {
+		return ErrAuthFlowInvalid
+	}
+	return DB.Transaction(func(tx *gorm.DB) error {
+		flow, err := GetAuthFlowWithTx(tx, token, AuthFlowMatch{
+			Purpose:  AuthFlowPurposeOAuthAuthorizeV2,
+			Provider: clientId,
+		})
+		if err != nil {
+			return err
+		}
+		if flow.UserId == userId {
+			return nil
+		}
+		if flow.UserId != 0 {
+			return ErrAuthFlowInvalid
+		}
+		result := applyAuthFlowMatch(tx.Model(&AuthFlow{}), token, AuthFlowMatch{
+			Purpose:  AuthFlowPurposeOAuthAuthorizeV2,
+			Provider: clientId,
+		}).Where("user_id = 0 AND consumed_at IS NULL AND expires_at > ?", time.Now()).
+			Update("user_id", userId)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return ErrAuthFlowInvalid
+		}
+		return nil
+	})
+}
+
+// GetAuthFlowWithTx validates a flow using the caller's transaction.
+func GetAuthFlowWithTx(tx *gorm.DB, token string, match AuthFlowMatch) (*AuthFlow, error) {
+	if tx == nil || token == "" || match.Purpose == "" {
+		return nil, ErrAuthFlowInvalid
+	}
+	var flow AuthFlow
+	if err := applyAuthFlowMatch(tx, token, match).First(&flow).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrAuthFlowInvalid
+		}
+		return nil, err
+	}
+	if flow.ConsumedAt != nil {
+		return nil, ErrAuthFlowConsumed
+	}
+	if !flow.ExpiresAt.After(time.Now()) {
+		return nil, ErrAuthFlowExpired
+	}
+	return &flow, nil
+}
+
+// RevokeOAuthServerFlows removes only authorization-server flows for a client.
+func RevokeOAuthServerFlows(tx *gorm.DB, clientId string, userId *int) error {
+	query := tx.Where("provider = ? AND purpose IN ?", clientId, []string{
+		AuthFlowPurposeOAuthAuthorizeV2,
+		AuthFlowPurposeOAuthCodeV2,
+	})
+	if userId != nil {
+		query = query.Where("user_id = ?", *userId)
+	}
+	return query.Delete(&AuthFlow{}).Error
+}
+
 // ConsumeAuthFlow atomically validates and consumes a flow. Optional match
 // fields are enforced when non-zero so tokens cannot cross purposes or users.
 func ConsumeAuthFlow(token string, match AuthFlowMatch) (*AuthFlow, error) {
@@ -238,45 +317,54 @@ func ConsumeAuthFlow(token string, match AuthFlowMatch) (*AuthFlow, error) {
 // ConsumeAuthFlowWithAction consumes a flow and runs action in the same
 // database transaction. An action failure rolls the consumption back.
 func ConsumeAuthFlowWithAction(token string, match AuthFlowMatch, action func(tx *gorm.DB, flow *AuthFlow) error) (*AuthFlow, error) {
-	if token == "" || match.Purpose == "" {
-		return nil, ErrAuthFlowInvalid
-	}
-	var consumed AuthFlow
+	var consumed *AuthFlow
 	err := DB.Transaction(func(tx *gorm.DB) error {
-		// Claim with the first write, rather than upgrading a prior read lock.
-		// SQLite cannot reliably upgrade two concurrent deferred read transactions.
-		now := time.Now()
-		result := applyAuthFlowMatch(tx.Model(&AuthFlow{}), token, match).
-			Where("consumed_at IS NULL AND expires_at > ?", now).
-			Update("consumed_at", now)
-		if result.Error != nil {
-			return result.Error
-		}
-		query := applyAuthFlowMatch(tx, token, match)
-		if err := query.First(&consumed).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrAuthFlowInvalid
-			}
-			return err
-		}
-		if result.RowsAffected != 1 && consumed.ConsumedAt != nil {
-			return ErrAuthFlowConsumed
-		}
-		if !consumed.ExpiresAt.After(time.Now()) {
-			return ErrAuthFlowExpired
-		}
-		if result.RowsAffected != 1 {
-			return ErrAuthFlowInvalid
-		}
-		if action != nil {
-			if err := action(tx, &consumed); err != nil {
-				return err
-			}
-		}
-		return nil
+		var err error
+		consumed, err = ConsumeAuthFlowWithTx(tx, token, match, action)
+		return err
 	})
 	if err != nil {
 		return nil, err
+	}
+	return consumed, nil
+}
+
+// ConsumeAuthFlowWithTx consumes a flow using a caller-owned transaction.
+// 已消费时同时返回 flow，供调用方校验绑定后处理凭证重放；其他错误不返回 flow。
+func ConsumeAuthFlowWithTx(tx *gorm.DB, token string, match AuthFlowMatch, action func(tx *gorm.DB, flow *AuthFlow) error) (*AuthFlow, error) {
+	if tx == nil || token == "" || match.Purpose == "" {
+		return nil, ErrAuthFlowInvalid
+	}
+	var consumed AuthFlow
+	// Claim with the first write, rather than upgrading a prior read lock.
+	// SQLite cannot reliably upgrade two concurrent deferred read transactions.
+	now := time.Now()
+	result := applyAuthFlowMatch(tx.Model(&AuthFlow{}), token, match).
+		Where("consumed_at IS NULL AND expires_at > ?", now).
+		Update("consumed_at", now)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	query := applyAuthFlowMatch(tx, token, match)
+	if err := query.First(&consumed).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrAuthFlowInvalid
+		}
+		return nil, err
+	}
+	if result.RowsAffected != 1 && consumed.ConsumedAt != nil {
+		return &consumed, ErrAuthFlowConsumed
+	}
+	if !consumed.ExpiresAt.After(time.Now()) {
+		return nil, ErrAuthFlowExpired
+	}
+	if result.RowsAffected != 1 {
+		return nil, ErrAuthFlowInvalid
+	}
+	if action != nil {
+		if err := action(tx, &consumed); err != nil {
+			return nil, err
+		}
 	}
 	return &consumed, nil
 }

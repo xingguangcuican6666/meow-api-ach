@@ -21,6 +21,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 package model
 
 import (
+	"crypto/subtle"
 	"errors"
 	"net/url"
 	"strings"
@@ -60,9 +61,9 @@ type OAuthClient struct {
 	Scopes string `json:"scopes" gorm:"type:varchar(512);default:'openid profile email'"`
 	// IsPublic marks a public (non-confidential) client that authenticates with
 	// PKCE instead of a client secret.
-	IsPublic bool `json:"is_public" gorm:"default:false"`
+	IsPublic bool `json:"is_public"`
 	// Trusted marks a client an administrator has vetted to hold sensitive
-	// scopes (wallet.topup, apikeys.manage). Only an admin may set it, and a
+	// scopes (wallet.write, assets.manage, apikeys.manage). Only an admin may set it, and a
 	// client may request or hold a sensitive scope only while it is true. The
 	// zero value (false) is deliberately the safe default, so no gorm default
 	// tag is set (a bool default:true/false tag causes AutoMigrate churn).
@@ -97,7 +98,7 @@ func (c *OAuthClient) ValidateSecret(secret string) bool {
 	if c.SecretHash == "" || secret == "" {
 		return false
 	}
-	return hashOAuthSecret("client-secret", secret) == c.SecretHash
+	return subtle.ConstantTimeCompare([]byte(hashOAuthSecret("client-secret", secret)), []byte(c.SecretHash)) == 1
 }
 
 // GetRedirectUris decodes the stored JSON array of registered redirect URIs.
@@ -169,6 +170,33 @@ func GetOAuthClientByClientId(clientId string) (*OAuthClient, error) {
 	return &client, nil
 }
 
+// GetOAuthClientByClientIdWithTx loads a client within a caller transaction and
+// optionally holds its row lock for the remainder of that transaction.
+func GetOAuthClientByClientIdWithTx(tx *gorm.DB, clientId string, lock bool) (*OAuthClient, error) {
+	if tx == nil || strings.TrimSpace(clientId) == "" {
+		return nil, ErrOAuthClientNotFound
+	}
+	var client OAuthClient
+	if lock {
+		// 在读取前锁定客户端；SQLite 也先取得写锁，避免延迟事务升级竞争。
+		if err := tx.Model(&OAuthClient{}).Where("client_id = ?", clientId).
+			UpdateColumn("id", gorm.Expr("id")).Error; err != nil {
+			return nil, err
+		}
+	}
+	query := tx.Where("client_id = ?", clientId)
+	if lock {
+		query = lockForUpdate(query)
+	}
+	if err := query.First(&client).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrOAuthClientNotFound
+		}
+		return nil, err
+	}
+	return &client, nil
+}
+
 func (c *OAuthClient) Insert() error {
 	if err := c.validate(); err != nil {
 		return err
@@ -176,13 +204,35 @@ func (c *OAuthClient) Insert() error {
 	return DB.Create(c).Error
 }
 
-func (c *OAuthClient) Update() error {
-	if err := c.validate(); err != nil {
-		return err
+func (c *OAuthClient) Update(apply func(*OAuthClient) error) error {
+	return UpdateOAuthClientPolicy(c, apply)
+}
+
+// RotateSecret 只更新锁内最新客户端的密钥，不回写调用方的策略快照。
+func (c *OAuthClient) RotateSecret(secret string) error {
+	var updated *OAuthClient
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		current, err := GetOAuthClientByClientIdWithTx(tx, c.ClientId, true)
+		if err != nil {
+			return err
+		}
+		if current.Id != c.Id {
+			return ErrOAuthClientNotFound
+		}
+		if current.IsPublic {
+			return errors.New("public clients do not use a client secret")
+		}
+		current.SetSecret(secret)
+		if err := tx.Model(current).Update("secret_hash", current.SecretHash).Error; err != nil {
+			return err
+		}
+		updated = current
+		return nil
+	})
+	if err == nil {
+		*c = *updated
 	}
-	// Persist all columns except the primary key so clearing a field (e.g. logo)
-	// takes effect, while never overwriting the secret hash with a blank value.
-	return DB.Model(c).Omit("id", "created_at", "owner_user_id").Save(c).Error
+	return err
 }
 
 // DeleteOAuthClient removes a client together with all OAuth tokens, consent
@@ -190,11 +240,19 @@ func (c *OAuthClient) Update() error {
 // application leaves no usable credential behind.
 func DeleteOAuthClient(id int) error {
 	return DB.Transaction(func(tx *gorm.DB) error {
-		client, err := GetOAuthClientById(id)
+		var row OAuthClient
+		if err := tx.First(&row, id).Error; err != nil {
+			return err
+		}
+		client, err := GetOAuthClientByClientIdWithTx(tx, row.ClientId, true)
 		if err != nil {
 			return err
 		}
-		if err := tx.Where("client_id = ?", client.ClientId).Delete(&OAuthToken{}).Error; err != nil {
+		if err := RevokeOAuthServerFlows(tx, client.ClientId, nil); err != nil {
+			return err
+		}
+		if err := tx.Model(&OAuthToken{}).Where("client_id = ?", client.ClientId).
+			Update("revoked", true).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("client_id = ?", client.ClientId).Delete(&OAuthUserGrant{}).Error; err != nil {

@@ -109,7 +109,11 @@ export function AuthorizedApplicationsCard() {
         <div className='flex flex-col'>
           {authorizations.map((authorization, index) => {
             const scopeSummary = authorization.scope_details
-              .map((scope) => scope.title || scope.name)
+              .map((scope) =>
+                t(scope.title || scope.name, {
+                  defaultValue: scope.title || scope.name,
+                })
+              )
               .join(', ')
             return (
               <div key={authorization.client_id}>

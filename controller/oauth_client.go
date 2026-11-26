@@ -99,7 +99,7 @@ func newOAuthClientResponse(client *model.OAuthClient) oauthClientResponse {
 // the client payload, OWASP ASVS V4):
 //   - Trusted is an administrator-only attribute; a non-admin caller's value is
 //     ignored, leaving the stored value unchanged (false for a new client).
-//   - A sensitive scope (wallet.topup / apikeys.manage) may be held only while
+//   - A sensitive scope (wallet.write / assets.manage / apikeys.manage) may be held only while
 //     the client is Trusted, re-checked at write time (defense in depth), not
 //     only when a token is later issued.
 func applyOAuthClientRequest(c *gin.Context, client *model.OAuthClient, req *oauthClientRequest) error {
@@ -262,15 +262,9 @@ func UpdateOAuthClient(c *gin.Context) {
 		common.ApiErrorMsg(c, "invalid request body")
 		return
 	}
-	wasPublic := client.IsPublic
-	if err := applyOAuthClientRequest(c, client, &req); err != nil {
-		common.ApiErrorMsg(c, err.Error())
-		return
-	}
-	if client.IsPublic && !wasPublic {
-		client.SecretHash = ""
-	}
-	if err := client.Update(); err != nil {
+	if err := client.Update(func(current *model.OAuthClient) error {
+		return applyOAuthClientRequest(c, current, &req)
+	}); err != nil {
 		common.ApiError(c, err)
 		return
 	}
@@ -301,8 +295,7 @@ func RotateOAuthClientSecret(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	client.SetSecret(secret)
-	if err := client.Update(); err != nil {
+	if err := client.RotateSecret(secret); err != nil {
 		common.ApiError(c, err)
 		return
 	}

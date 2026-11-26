@@ -44,6 +44,7 @@ import (
 func setupOAuthScopeTestDB(t *testing.T) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
+	previousRedis := common.RedisEnabled
 	common.RedisEnabled = false
 
 	previousDB := model.DB
@@ -53,10 +54,11 @@ func setupOAuthScopeTestDB(t *testing.T) {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&model.User{}, &model.OAuthClient{}, &model.OAuthToken{}))
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.OAuthClient{}, &model.OAuthToken{}, &model.OAuthUserGrant{}))
 	model.DB = db
 	t.Cleanup(func() {
 		model.DB = previousDB
+		common.RedisEnabled = previousRedis
 		_ = sqlDB.Close()
 	})
 }
@@ -76,10 +78,14 @@ func seedScopeUser(t *testing.T, id, status int) {
 
 func seedScopeClient(t *testing.T, clientId string, trusted bool) {
 	t.Helper()
+	scopes := "openid profile wallet.read models.read models.invoke account.read"
+	if trusted {
+		scopes += " wallet.write assets.manage apikeys.manage"
+	}
 	require.NoError(t, model.DB.Create(&model.OAuthClient{
 		ClientId:    clientId,
 		Name:        "Test App",
-		Scopes:      "openid profile",
+		Scopes:      scopes,
 		Status:      model.OAuthClientStatusEnabled,
 		OwnerUserId: 1,
 		Trusted:     trusted,
@@ -88,8 +94,12 @@ func seedScopeClient(t *testing.T, clientId string, trusted bool) {
 
 func seedScopeToken(t *testing.T, plain, clientId string, userId int, scopes string, expiresAt int64, revoked bool) {
 	t.Helper()
+	consentId := "consent-" + clientId
+	require.NoError(t, model.DB.Where("user_id = ? AND client_id = ?", userId, clientId).
+		FirstOrCreate(&model.OAuthUserGrant{UserId: userId, ClientId: clientId, ConsentId: consentId, Scopes: strings.Join(oauthserver.SupportedScopeNames(), " ")}).Error)
 	rec := &model.OAuthToken{
 		GrantId:          "grant-" + plain,
+		ConsentId:        consentId,
 		ClientId:         clientId,
 		UserId:           userId,
 		Scopes:           scopes,
@@ -140,31 +150,59 @@ func TestBearerAccessToken(t *testing.T) {
 func TestResolve(t *testing.T) {
 	setupOAuthScopeTestDB(t)
 	seedScopeUser(t, 1, common.UserStatusEnabled)
-	future := time.Now().Add(time.Hour).Unix()
-	past := time.Now().Add(-time.Hour).Unix()
-	seedScopeToken(t, "at_ok", "cli_a", 1, "openid wallet.read", future, false)
-	seedScopeToken(t, "at_revoked", "cli_a", 1, "openid", future, true)
-	seedScopeToken(t, "at_expired", "cli_a", 1, "openid", past, false)
-
+	seedScopeClient(t, "cli_a", false)
+	seedScopeToken(t, "at_ok", "cli_a", 1, "openid wallet.read", time.Now().Add(time.Hour).Unix(), false)
 	grant, err := Resolve("at_ok")
 	require.NoError(t, err)
 	assert.Equal(t, 1, grant.UserId)
 	assert.Equal(t, "cli_a", grant.ClientId)
 	assert.Equal(t, []string{"openid", "wallet.read"}, grant.Scopes)
 
-	// Empty/whitespace tokens never touch the database.
 	_, err = Resolve("")
 	assert.ErrorIs(t, err, ErrNoToken)
 	_, err = Resolve("   ")
 	assert.ErrorIs(t, err, ErrNoToken)
-
-	// Unknown, revoked and expired tokens are all indistinguishable "invalid".
 	_, err = Resolve("at_unknown")
 	assert.ErrorIs(t, err, ErrInvalidToken)
+	seedScopeToken(t, "at_revoked", "cli_a", 1, "openid wallet.read", time.Now().Add(time.Hour).Unix(), true)
 	_, err = Resolve("at_revoked")
 	assert.ErrorIs(t, err, ErrInvalidToken)
+	seedScopeToken(t, "at_expired", "cli_a", 1, "openid wallet.read", time.Now().Add(-time.Minute).Unix(), false)
 	_, err = Resolve("at_expired")
 	assert.ErrorIs(t, err, ErrInvalidToken)
+}
+
+func TestResolveRejectsStaleAuthorization(t *testing.T) {
+	setupOAuthScopeTestDB(t)
+	seedScopeUser(t, 1, common.UserStatusEnabled)
+	seedScopeClient(t, "cli_a", false)
+	future := time.Now().Add(time.Hour).Unix()
+	for _, test := range []struct {
+		name, clientScopes, grantScopes, tokenScopes string
+		trusted                                      bool
+	}{
+		{name: "removed from client allowlist", clientScopes: "openid", grantScopes: "openid wallet.read", tokenScopes: "openid wallet.read", trusted: false},
+		{name: "removed from consent scopes", clientScopes: "openid wallet.read", grantScopes: "openid", tokenScopes: "openid wallet.read", trusted: false},
+		{name: "client no longer trusted", clientScopes: "apikeys.manage", grantScopes: "apikeys.manage", tokenScopes: "apikeys.manage", trusted: false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			clientId := "cli_" + strings.ReplaceAll(test.name, " ", "_")
+			require.NoError(t, model.DB.Create(&model.OAuthClient{ClientId: clientId, Name: test.name, Scopes: test.clientScopes, Trusted: test.trusted,
+				Status: model.OAuthClientStatusEnabled, RedirectUris: `["https://example.com/cb"]`}).Error)
+			require.NoError(t, model.DB.Create(&model.OAuthUserGrant{UserId: 1, ClientId: clientId, ConsentId: "consent-" + test.name, Scopes: test.grantScopes}).Error)
+			rec := &model.OAuthToken{GrantId: "grant-" + test.name, ConsentId: "consent-" + test.name, ClientId: clientId, UserId: 1,
+				Scopes: test.tokenScopes, AccessExpiresAt: future, RefreshExpiresAt: future}
+			rec.SetAccessToken("at_" + test.name)
+			require.NoError(t, rec.Insert())
+			_, err := Resolve("at_" + test.name)
+			assert.ErrorIs(t, err, ErrInvalidToken)
+		})
+	}
+	seedScopeToken(t, "at_old_consent", "cli_a", 1, "openid wallet.read", future, false)
+	require.NoError(t, model.DB.Model(&model.OAuthUserGrant{}).
+		Where("user_id = ? AND client_id = ?", 1, "cli_a").Update("consent_id", "new-consent-generation").Error)
+	_, err := Resolve("at_old_consent")
+	assert.ErrorIs(t, err, ErrInvalidToken, "相同 scope 的新同意代际也不得复活旧令牌")
 }
 
 func TestRequireScope(t *testing.T) {
@@ -191,12 +229,13 @@ func TestRequireScope(t *testing.T) {
 	assert.ErrorIs(t, RequireScope(&Grant{UserId: 1, ClientId: "cli_gone", Scopes: sensitive}, oauthserver.ScopeAPIKeysManage), ErrClientNotTrusted)
 
 	// Missing the scope short-circuits before the trust check.
-	assert.ErrorIs(t, RequireScope(&Grant{UserId: 1, ClientId: "cli_trusted", Scopes: sensitive}, oauthserver.ScopeWalletTopUp), ErrInsufficientScope)
+	assert.ErrorIs(t, RequireScope(&Grant{UserId: 1, ClientId: "cli_trusted", Scopes: sensitive}, oauthserver.ScopeWalletWrite), ErrInsufficientScope)
 }
 
 func TestAuthorizeRelay(t *testing.T) {
 	setupOAuthScopeTestDB(t)
 	seedScopeUser(t, 1, common.UserStatusEnabled)
+	seedScopeClient(t, "cli_a", false)
 	future := time.Now().Add(time.Hour).Unix()
 	seedScopeToken(t, "at_invoke", "cli_a", 1, "openid models.invoke", future, false)
 	seedScopeToken(t, "at_readonly", "cli_a", 1, "openid models.read", future, false)
@@ -222,6 +261,8 @@ func TestDashboardScopeAuth(t *testing.T) {
 	seedScopeToken(t, "at_read", "cli_untrusted", 1, "openid wallet.read", future, false)
 	seedScopeToken(t, "at_sensitive_ok", "cli_trusted", 1, "apikeys.manage", future, false)
 	seedScopeToken(t, "at_sensitive_bad", "cli_untrusted", 1, "apikeys.manage", future, false)
+	seedScopeToken(t, "at_removed_scope", "cli_untrusted", 1, "wallet.topup", future, false)
+	seedScopeToken(t, "at_unlisted_scope", "cli_untrusted", 1, "groups", future, false)
 
 	// The terminal handler echoes the identity the middleware established, so a
 	// 200 proves the token resolved to its owner and the context keys were set.
@@ -268,16 +309,24 @@ func TestDashboardScopeAuth(t *testing.T) {
 	t.Run("sensitive scope from a Trusted client is allowed", func(t *testing.T) {
 		assert.Equal(t, http.StatusOK, do(oauthserver.ScopeAPIKeysManage, "at_sensitive_ok").Code)
 	})
-	t.Run("sensitive scope from a non-Trusted client is 403", func(t *testing.T) {
+	t.Run("non-Trusted sensitive authorization is invalid", func(t *testing.T) {
 		rec := do(oauthserver.ScopeAPIKeysManage, "at_sensitive_bad")
-		assert.Equal(t, http.StatusForbidden, rec.Code)
-		assert.Contains(t, rec.Header().Get("WWW-Authenticate"), `error="insufficient_scope"`)
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+		assert.Contains(t, rec.Header().Get("WWW-Authenticate"), `error="invalid_token"`)
 	})
+	for _, token := range []string{"at_removed_scope", "at_unlisted_scope"} {
+		t.Run(token, func(t *testing.T) {
+			rec := do(oauthserver.ScopeWalletRead, token)
+			assert.Equal(t, http.StatusUnauthorized, rec.Code)
+			assert.Contains(t, rec.Header().Get("WWW-Authenticate"), `error="invalid_token"`)
+		})
+	}
 }
 
 func TestDashboardScopeAuthRejectsDisabledUser(t *testing.T) {
 	setupOAuthScopeTestDB(t)
 	seedScopeUser(t, 1, common.UserStatusDisabled)
+	seedScopeClient(t, "cli_a", false)
 	future := time.Now().Add(time.Hour).Unix()
 	// wallet.read is non-sensitive, so the disabled-account check is the only gate
 	// left after the scope passes.

@@ -25,6 +25,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { handleServerError } from '@/lib/handle-server-error'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
@@ -47,8 +48,10 @@ function isHttpUrl(value: string): boolean {
 
 function ConsentShell({ children }: { children: ReactNode }) {
   return (
-    <div className='flex min-h-full items-center justify-center p-4'>
-      <Card className='w-full max-w-md gap-5 p-6 sm:p-8'>{children}</Card>
+    <div className='flex min-h-0 flex-1 flex-col items-center overflow-y-auto p-4'>
+      <Card className='my-auto w-full max-w-md shrink-0 gap-5 p-6 sm:p-8'>
+        {children}
+      </Card>
     </div>
   )
 }
@@ -250,42 +253,48 @@ export function OAuthConsent({ request }: { request: string }) {
             </p>
           </div>
         ) : null}
-        <ul className='space-y-2.5'>
-          {context.scopes.map((scope) => {
-            const ScopeIcon = scope.sensitive ? AlertTriangle : Check
-            return (
-              <li key={scope.name} className='flex items-start gap-2.5'>
-                <ScopeIcon
-                  className={cn(
-                    'mt-0.5 size-4 shrink-0',
-                    scope.sensitive
-                      ? 'text-amber-600 dark:text-amber-400'
-                      : 'text-primary'
-                  )}
-                />
-                <div className='min-w-0 space-y-0.5'>
-                  <p
+        <ScrollArea
+          role='region'
+          aria-label={t('Requested permissions')}
+          className='max-sm:max-h-[40dvh] sm:[&_[data-slot=scroll-area-scrollbar]]:hidden max-sm:[&_[data-slot=scroll-area-viewport]]:max-h-[40dvh] max-sm:[&_[data-slot=scroll-area-viewport]]:overscroll-contain max-sm:[&_[data-slot=scroll-area-viewport]]:pr-3 sm:[&_[data-slot=scroll-area-viewport]]:!overflow-visible'
+        >
+          <ul className='space-y-2.5'>
+            {context.scopes.map((scope) => {
+              const ScopeIcon = scope.sensitive ? AlertTriangle : Check
+              return (
+                <li key={scope.name} className='flex items-start gap-2.5'>
+                  <ScopeIcon
                     className={cn(
-                      'text-sm font-medium',
-                      scope.sensitive && 'text-amber-700 dark:text-amber-400'
+                      'mt-0.5 size-4 shrink-0',
+                      scope.sensitive
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-primary'
                     )}
-                  >
-                    {t(scope.title || scope.name, {
-                      defaultValue: scope.title || scope.name,
-                    })}
-                  </p>
-                  {scope.description ? (
-                    <p className='text-muted-foreground text-xs'>
-                      {t(scope.description, {
-                        defaultValue: scope.description,
+                  />
+                  <div className='min-w-0 space-y-0.5'>
+                    <p
+                      className={cn(
+                        'text-sm font-medium',
+                        scope.sensitive && 'text-amber-700 dark:text-amber-400'
+                      )}
+                    >
+                      {t(scope.title || scope.name, {
+                        defaultValue: scope.title || scope.name,
                       })}
                     </p>
-                  ) : null}
-                </div>
-              </li>
-            )
-          })}
-        </ul>
+                    {scope.description ? (
+                      <p className='text-muted-foreground text-xs'>
+                        {t(scope.description, {
+                          defaultValue: scope.description,
+                        })}
+                      </p>
+                    ) : null}
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        </ScrollArea>
       </div>
 
       {showHomepage ? (

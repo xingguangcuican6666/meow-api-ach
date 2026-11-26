@@ -38,7 +38,7 @@ export const oauthClientSchema = z.object({
   redirect_uris: z.array(z.string()).nullish().default([]),
   scopes: z.array(z.string()).nullish().default([]),
   is_public: z.boolean(),
-  // Admin-vetted flag gating the sensitive scopes (wallet.topup, apikeys.manage).
+  // Admin-vetted flag gating wallet.write, assets.manage and apikeys.manage.
   trusted: z.boolean().nullish().default(false),
   status: z.number(), // 1: enabled, 2: disabled
   owner_user_id: z.number(),
