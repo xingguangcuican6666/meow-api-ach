@@ -168,7 +168,8 @@ func TestSharedPluginKeysFilterBothChannelSources(t *testing.T) {
 		matches, _ := ChannelSatisfiesFilters(&channel, "shared", filters)
 		assert.Equal(t, index < 2, matches)
 	}
-	assert.Equal(t, abilities[:2], filterAbilitiesByConstraints(abilities, "shared", filters))
+	filtered, _ := filterAbilitiesByConstraints(abilities, "shared", filters)
+	assert.Equal(t, abilities[:2], filtered)
 	InitChannelCache()
 	channelSyncLock.RLock()
 	kept, emptied := filterCandidateIDs([]int{910001, 910002, 910003}, "shared", filters)
@@ -212,4 +213,86 @@ func TestNewAPIChannelServesExtendedTaskPlugins(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, selected)
 	assert.Equal(t, "gateway", selected.Name, "requests without a pinned plugin keep using the gateway")
+}
+
+func TestCandidateSourcesAgreeAcrossGroupsTiersAndFilters(t *testing.T) {
+	truncateTables(t)
+	high, low := int64(10), int64(-5)
+	smallWeight, largeWeight := uint(1), uint(50)
+	channels := []Channel{
+		{Id: 940001, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Name: "default-high", Models: "pool-model,only-default", Group: "default", Priority: &high, Weight: &smallWeight},
+		{Id: 940002, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Name: "vip-low", Models: "pool-model,only-vip", Group: "vip", Priority: &low, Weight: &largeWeight},
+		{Id: 940003, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusManuallyDisabled, Name: "vip-disabled", Models: "pool-model", Group: "vip", Priority: &high, Weight: &largeWeight},
+	}
+	for i := range channels {
+		require.NoError(t, channels[i].Insert())
+	}
+	pool := []string{"default", "vip"}
+	excludeDefault := []dto.ChannelFilter{{Kind: dto.FilterExcludeChannelIds, ExcludeChannelIds: []int{940001}}}
+
+	previousMemoryCache := common.MemoryCacheEnabled
+	t.Cleanup(func() {
+		common.MemoryCacheEnabled = previousMemoryCache
+		InitChannelCache()
+	})
+
+	type source struct {
+		name string
+		call func(groups []string, model string, retry int, filters []dto.ChannelFilter) (*Channel, error)
+	}
+	sources := []source{
+		{name: "abilities", call: GetChannel},
+		{name: "memory", call: GetRandomSatisfiedChannel},
+	}
+	cases := []struct {
+		name    string
+		groups  []string
+		model   string
+		retry   int
+		filters []dto.ChannelFilter
+		want    string
+		wantErr error
+	}{
+		{name: "highest tier wins across the pool", groups: pool, model: "pool-model", want: "default-high"},
+		{name: "retry walks down to the lower tier", groups: pool, model: "pool-model", retry: 1, want: "vip-low"},
+		{name: "retry past the last tier keeps the lowest", groups: pool, model: "pool-model", retry: 5, want: "vip-low"},
+		{name: "model only in an extra group", groups: pool, model: "only-vip", want: "vip-low"},
+		{name: "single group with a disabled top tier", groups: []string{"vip"}, model: "pool-model", retry: 1, want: "vip-low"},
+		{name: "single group ignores the other group", groups: []string{"default"}, model: "pool-model", want: "default-high"},
+		{name: "breaker exclusion removes the only candidate", groups: []string{"default"}, model: "pool-model", retry: 1, filters: excludeDefault, wantErr: ErrUserChannelsExhausted},
+	}
+
+	for _, tc := range cases {
+		for _, src := range sources {
+			t.Run(tc.name+"/"+src.name, func(t *testing.T) {
+				common.MemoryCacheEnabled = src.name == "memory"
+				InitChannelCache()
+				selected, err := src.call(tc.groups, tc.model, tc.retry, tc.filters)
+				if tc.wantErr != nil {
+					require.ErrorIs(t, err, tc.wantErr)
+					return
+				}
+				require.NoError(t, err)
+				if tc.want == "" {
+					assert.Nil(t, selected)
+					return
+				}
+				require.NotNil(t, selected)
+				assert.Equal(t, tc.want, selected.Name)
+			})
+		}
+	}
+
+	// Zero-weight tiers still select every candidate: a weight of 0 means "not
+	// configured", not "never route here".
+	common.MemoryCacheEnabled = true
+	InitChannelCache()
+	seen := make(map[string]bool)
+	for range 200 {
+		selected, err := GetRandomSatisfiedChannel([]string{"vip"}, "only-vip", 0, nil)
+		require.NoError(t, err)
+		require.NotNil(t, selected)
+		seen[selected.Name] = true
+	}
+	assert.Equal(t, map[string]bool{"vip-low": true}, seen)
 }

@@ -3,12 +3,11 @@ package model
 import (
 	"errors"
 	"fmt"
-	"slices"
-	"sort"
 	"sync"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/samber/lo"
 	"gorm.io/gorm"
@@ -60,154 +59,104 @@ func GetAllEnableAbilities() []Ability {
 	return abilities
 }
 
-func getPriority(group string, model string, retry int) (int, error) {
-
-	var priorities []int
+// candidatesFromAbilities is the database candidate source behind
+// CandidatesForModel. It applies the same structural filters and the same
+// exact-then-normalized model lookup as the memory index, joins channels so a
+// stale abilities row cannot keep a disabled channel schedulable, and keeps
+// only the first row of a channel seen across the group pool.
+func candidatesFromAbilities(groups []string, modelName string, filters []dto.ChannelFilter) ([]Candidate, string, error) {
+	var abilities []Ability
 	err := DB.Model(&Ability{}).
-		Select("DISTINCT(priority)").
-		Where(commonGroupCol+" = ? and model = ? and enabled = ?", group, model, true).
-		Order("priority DESC").              // 按优先级降序排序
-		Pluck("priority", &priorities).Error // Pluck用于将查询的结果直接扫描到一个切片中
-
+		Select("abilities.*").
+		Joins("JOIN channels ON channels.id = abilities.channel_id").
+		Where("abilities."+commonGroupCol+" IN ? AND abilities.model = ? AND abilities.enabled = ? AND channels.status = ?",
+			groups, modelName, true, common.ChannelStatusEnabled).
+		Find(&abilities).Error
 	if err != nil {
-		// 处理错误
-		return 0, err
+		return nil, modelName, err
+	}
+	if len(abilities) > 0 {
+		return candidatesFromAbilityRows(abilities, modelName, filters)
 	}
 
-	if len(priorities) == 0 {
-		// 如果没有查询到优先级，则返回错误
-		return 0, errors.New("数据库一致性被破坏")
+	normalizedModel := ratio_setting.RoutingMatchModelName(modelName)
+	if normalizedModel == modelName {
+		return nil, modelName, nil
 	}
-
-	// 确定要使用的优先级
-	var priorityToUse int
-	if retry >= len(priorities) {
-		// 如果重试次数大于优先级数，则使用最小的优先级
-		priorityToUse = priorities[len(priorities)-1]
-	} else {
-		priorityToUse = priorities[retry]
+	err = DB.Model(&Ability{}).
+		Select("abilities.*").
+		Joins("JOIN channels ON channels.id = abilities.channel_id").
+		Where("abilities."+commonGroupCol+" IN ? AND abilities.model = ? AND abilities.enabled = ? AND channels.status = ?",
+			groups, normalizedModel, true, common.ChannelStatusEnabled).
+		Find(&abilities).Error
+	if err != nil {
+		return nil, normalizedModel, err
 	}
-	return priorityToUse, nil
+	if len(abilities) == 0 {
+		return nil, normalizedModel, nil
+	}
+	return candidatesFromAbilityRows(abilities, modelName, filters)
 }
 
-func getChannelQuery(group string, model string, retry int) (*gorm.DB, error) {
-	maxPrioritySubQuery := DB.Model(&Ability{}).Select("MAX(priority)").Where(commonGroupCol+" = ? and model = ? and enabled = ?", group, model, true)
-	channelQuery := DB.Where(commonGroupCol+" = ? and model = ? and enabled = ? and priority = (?)", group, model, true, maxPrioritySubQuery)
-	if retry != 0 {
-		priority, err := getPriority(group, model, retry)
-		if err != nil {
-			return nil, err
-		} else {
-			channelQuery = DB.Where(commonGroupCol+" = ? and model = ? and enabled = ? and priority = ?", group, model, true, priority)
+// candidatesFromAbilityRows dedupes the ability rows of a channel across the
+// group pool. The per-user exclusions are applied here because the abilities
+// path is a candidate source of its own.
+func candidatesFromAbilityRows(abilities []Ability, modelName string, filters []dto.ChannelFilter) ([]Candidate, string, error) {
+	abilities, channels := filterAbilitiesByConstraints(abilities, modelName, filters)
+	candidates := make([]Candidate, 0, len(abilities))
+	seen := make(map[int]struct{}, len(abilities))
+	for _, ability := range abilities {
+		if _, dup := seen[ability.ChannelId]; dup {
+			continue
 		}
+		channel, ok := channels[ability.ChannelId]
+		if !ok {
+			continue
+		}
+		seen[ability.ChannelId] = struct{}{}
+		candidates = append(candidates, Candidate{
+			Channel:  channel,
+			Group:    ability.Group,
+			Priority: channel.GetPriority(),
+			Weight:   int(ability.Weight),
+		})
 	}
-
-	return channelQuery, nil
+	kept, exhausted := excludeCandidates(candidates, filters)
+	if exhausted {
+		return nil, modelName, ErrUserChannelsExhausted
+	}
+	return kept, modelName, nil
 }
 
+// GetChannel picks a channel for the first attempt of a request from the
+// abilities table.
 func GetChannel(
 	groups []string,
 	model string,
 	retry int,
 	filters []dto.ChannelFilter,
 ) (*Channel, error) {
-	var abilities []Ability
-	// Join the channels table so a stale abilities row (enabled=true on a
-	// channel whose status is disabled) cannot keep a disabled channel
-	// schedulable: with the memory cache off this DB path is the only
-	// selector, and abilities.enabled alone has no self-healing guarantee.
-	err := DB.Model(&Ability{}).
-		Select("abilities.*").
-		Joins("JOIN channels ON channels.id = abilities.channel_id").
-		Where("abilities."+commonGroupCol+" IN ? AND abilities.model = ? AND abilities.enabled = ? AND channels.status = ?",
-			groups, model, true, common.ChannelStatusEnabled).
-		Order("abilities.priority DESC, abilities.weight DESC").
-		Find(&abilities).Error
+	candidates, matchedModel, err := candidatesFromAbilities(groups, model, filters)
 	if err != nil {
 		return nil, err
 	}
-	abilities = filterAbilitiesByConstraints(abilities, model, filters)
-	// A channel may appear once per matched group; keep only its first entry
-	// so weighted selection cannot double-count it.
-	seenChannels := make(map[int]struct{}, len(abilities))
-	abilities = lo.Filter(abilities, func(ability Ability, _ int) bool {
-		if _, dup := seenChannels[ability.ChannelId]; dup {
-			return false
-		}
-		seenChannels[ability.ChannelId] = struct{}{}
-		return true
-	})
-	if excludedIds := breakerExcludedChannelIds(filters); excludedIds != nil && len(abilities) > 0 {
-		kept := make([]Ability, 0, len(abilities))
-		for _, ability := range abilities {
-			if !slices.Contains(excludedIds, ability.ChannelId) {
-				kept = append(kept, ability)
-			}
-		}
-		if len(kept) == 0 {
-			return nil, ErrUserChannelsExhausted
-		}
-		abilities = kept
-	}
-	if len(abilities) > 0 {
-		priorities := make([]int64, 0)
-		seen := make(map[int64]bool)
-		for _, ability := range abilities {
-			priority := int64(0)
-			if ability.Priority != nil {
-				priority = *ability.Priority
-			}
-			if !seen[priority] {
-				seen[priority] = true
-				priorities = append(priorities, priority)
-			}
-		}
-		sort.Slice(priorities, func(i, j int) bool { return priorities[i] > priorities[j] })
-		if retry >= len(priorities) {
-			retry = len(priorities) - 1
-		}
-		targetPriority := priorities[retry]
-		abilities = lo.Filter(abilities, func(ability Ability, _ int) bool {
-			return ability.Priority == nil && targetPriority == 0 || ability.Priority != nil && *ability.Priority == targetPriority
-		})
-	}
-	channel := Channel{}
-	if len(abilities) > 0 {
-		// Weighted random choice, demoting (to a floor of 1) pairs whose
-		// recent first-byte latency is slower than the model average so
-		// faster channels are preferred without excluding anyone.
-		effectiveWeights := make([]int, len(abilities))
-		weightSum := 0
-		for i, ability_ := range abilities {
-			weight := int(ability_.Weight) + 10
-			if latencyWeight := ChannelLatencyWeight(ability_.ChannelId, model); latencyWeight < 1 {
-				weight = max(int(float64(weight)*latencyWeight), 1)
-			}
-			effectiveWeights[i] = weight
-			weightSum += weight
-		}
-		// Randomly choose one
-		weight := common.GetRandomInt(weightSum)
-		for i, ability_ := range abilities {
-			weight -= effectiveWeights[i]
-			if weight <= 0 {
-				channel.Id = ability_.ChannelId
-				break
-			}
-		}
-	} else {
+	if len(candidates) == 0 {
 		return nil, nil
 	}
-	err = DB.First(&channel, "id = ?", channel.Id).Error
-	return &channel, err
+	candidate, ok := SelectCandidate(candidates, retry, matchedModel)
+	if !ok {
+		return nil, nil
+	}
+	return candidate.Channel, nil
 }
 
 // filterAbilitiesByConstraints applies the same ChannelSatisfiesFilters
 // predicate used by the memory-cache path. A failed channel lookup fails
 // closed when a task-plugin identity is required and fails open otherwise.
-func filterAbilitiesByConstraints(abilities []Ability, modelName string, filters []dto.ChannelFilter) []Ability {
+// Channels are returned by id; a missing channel is simply not filtered.
+func filterAbilitiesByConstraints(abilities []Ability, modelName string, filters []dto.ChannelFilter) ([]Ability, map[int]*Channel) {
 	if len(abilities) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	channelIds := make([]int, 0, len(abilities))
@@ -220,17 +169,12 @@ func filterAbilitiesByConstraints(abilities []Ability, modelName string, filters
 		channelIds = append(channelIds, ability.ChannelId)
 	}
 
-	var channels []*Channel
-	if err := DB.Where("id IN ?", channelIds).Find(&channels).Error; err != nil {
+	channelsByID, err := channelsByID(channelIds)
+	if err != nil {
 		if identityFilterRequiresKey(filters) {
-			return nil
+			return nil, nil
 		}
-		return abilities
-	}
-
-	channelsByID := make(map[int]*Channel, len(channels))
-	for _, channel := range channels {
-		channelsByID[channel.Id] = channel
+		return abilities, nil
 	}
 
 	filtered := make([]Ability, 0, len(abilities))
@@ -240,7 +184,20 @@ func filterAbilitiesByConstraints(abilities []Ability, modelName string, filters
 			filtered = append(filtered, ability)
 		}
 	}
-	return filtered
+	return filtered, channelsByID
+}
+
+// channelsByID loads channel rows for the given ids, keyed by id.
+func channelsByID(ids []int) (map[int]*Channel, error) {
+	var channels []*Channel
+	if err := DB.Where("id IN ?", ids).Find(&channels).Error; err != nil {
+		return nil, err
+	}
+	byID := make(map[int]*Channel, len(channels))
+	for _, channel := range channels {
+		byID[channel.Id] = channel
+	}
+	return byID, nil
 }
 
 func identityFilterRequiresKey(filters []dto.ChannelFilter) bool {

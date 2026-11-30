@@ -23,6 +23,22 @@ func breakerExcludedChannelIds(filters []dto.ChannelFilter) []int {
 	return nil
 }
 
+// excludeCandidates drops the channel ids the request excludes (the per-user
+// failure breaker) and reports whether the pool was emptied by that exclusion.
+func excludeCandidates(candidates []Candidate, filters []dto.ChannelFilter) ([]Candidate, bool) {
+	excludedIds := breakerExcludedChannelIds(filters)
+	if excludedIds == nil || len(candidates) == 0 {
+		return candidates, false
+	}
+	kept := make([]Candidate, 0, len(candidates))
+	for _, candidate := range candidates {
+		if !slices.Contains(excludedIds, candidate.Channel.Id) {
+			kept = append(kept, candidate)
+		}
+	}
+	return kept, len(kept) == 0
+}
+
 var filterEvalOrder = []dto.ChannelFilterKind{
 	dto.FilterRequestPath,
 	dto.FilterTaskPluginIdentity,

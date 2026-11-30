@@ -1,7 +1,7 @@
 package model
 
 import (
-	"errors"
+	"cmp"
 	"fmt"
 	"math/rand"
 	"slices"
@@ -122,148 +122,179 @@ func SyncChannelCache(frequency int) {
 	}
 }
 
+// Candidate is one channel that can serve a requested model in one of the
+// requested groups. Both candidate sources (memory index and abilities table)
+// produce the same type so one selector decides tiers and weights.
+type Candidate struct {
+	Channel  *Channel
+	Group    string
+	Priority int64
+	Weight   int
+}
+
+// CandidatesForModel resolves every enabled channel that serves model for any
+// of groups. It reads the memory index when common.MemoryCacheEnabled and the
+// abilities table otherwise, and both sources apply the same structural
+// filters and exact-then-normalized model lookup. The returned candidates are
+// ordered by the group pool, so the first candidate of a deduplicated channel
+// also names the group it will be billed in. matchedModel reports the model
+// name the candidates were resolved by.
+func CandidatesForModel(groups []string, modelName string, filters []dto.ChannelFilter) (candidates []Candidate, matchedModel string, err error) {
+	if !common.MemoryCacheEnabled {
+		return candidatesFromAbilities(groups, modelName, filters)
+	}
+	channelSyncLock.RLock()
+	defer channelSyncLock.RUnlock()
+
+	// Merge candidates across the requested groups, preserving pool order and
+	// dropping channels already contributed by an earlier group.
+	matchedModel = modelName
+	seen := make(map[int]struct{})
+	for _, group := range groups {
+		ids, _ := filterCandidateIDs(group2model2channels[group][modelName], modelName, filters)
+		for _, id := range ids {
+			if _, dup := seen[id]; dup {
+				continue
+			}
+			channel, ok := channelsIDM[id]
+			if !ok {
+				continue
+			}
+			seen[id] = struct{}{}
+			candidates = append(candidates, Candidate{
+				Channel:  channel,
+				Group:    group,
+				Priority: channel.GetPriority(),
+				Weight:   channel.GetWeight(),
+			})
+		}
+	}
+	if len(candidates) > 0 {
+		kept, exhausted := excludeCandidates(candidates, filters)
+		if exhausted {
+			return nil, matchedModel, ErrUserChannelsExhausted
+		}
+		return kept, matchedModel, nil
+	}
+
+	normalizedModel := ratio_setting.RoutingMatchModelName(modelName)
+	if normalizedModel == modelName {
+		return nil, matchedModel, nil
+	}
+	matchedModel = normalizedModel
+	for _, group := range groups {
+		ids, _ := filterCandidateIDs(group2model2channels[group][normalizedModel], modelName, filters)
+		for _, id := range ids {
+			if _, dup := seen[id]; dup {
+				continue
+			}
+			channel, ok := channelsIDM[id]
+			if !ok {
+				continue
+			}
+			seen[id] = struct{}{}
+			candidates = append(candidates, Candidate{
+				Channel:  channel,
+				Group:    group,
+				Priority: channel.GetPriority(),
+				Weight:   channel.GetWeight(),
+			})
+		}
+	}
+	kept, exhausted := excludeCandidates(candidates, filters)
+	if exhausted {
+		return nil, matchedModel, ErrUserChannelsExhausted
+	}
+	return kept, matchedModel, nil
+}
+
+// SelectCandidate returns the weighted random pick among candidates that share
+// the highest priority tier at priorityIndex, clamping the index to the last
+// tier so an exhausted retry budget keeps serving the lowest tier. Every
+// candidate must carry a channel. ok is false when candidates is empty.
+func SelectCandidate(candidates []Candidate, priorityIndex int, modelName string) (Candidate, bool) {
+	if len(candidates) == 0 {
+		return Candidate{}, false
+	}
+	tiers := SortedPriorities(candidates)
+	tier := tiers[min(max(priorityIndex, 0), len(tiers)-1)]
+	inTier := make([]Candidate, 0, len(candidates))
+	for _, candidate := range candidates {
+		if candidate.Priority == tier {
+			inTier = append(inTier, candidate)
+		}
+	}
+	// The admin weight is used as-is (zero means "not configured", not
+	// "never"). A pair whose recent first-byte latency is slower than the model
+	// average is demoted to a floor of 1, so faster channels are preferred
+	// without excluding anyone.
+	weights := make([]int, len(inTier))
+	for i, candidate := range inTier {
+		weight := candidate.Weight
+		if latencyWeight := ChannelLatencyWeight(candidate.Channel.Id, modelName); latencyWeight < 1 {
+			weight = max(int(float64(weight)*latencyWeight), 1)
+		}
+		weights[i] = weight
+	}
+	return inTier[WeightedIndex(weights)], true
+}
+
+// SortedPriorities lists the distinct priorities of candidates from highest to
+// lowest.
+func SortedPriorities(candidates []Candidate) []int64 {
+	tiers := make([]int64, 0, len(candidates))
+	for _, candidate := range candidates {
+		if !slices.Contains(tiers, candidate.Priority) {
+			tiers = append(tiers, candidate.Priority)
+		}
+	}
+	slices.SortFunc(tiers, func(a, b int64) int { return cmp.Compare(b, a) })
+	return tiers
+}
+
+// WeightedIndex picks an index from weights by a single random draw. A
+// non-positive total weight picks uniformly, so a caller that forgot to give
+// any candidate a weight still selects one.
+func WeightedIndex(weights []int) int {
+	total := 0
+	for _, weight := range weights {
+		total += weight
+	}
+	if total <= 0 {
+		return rand.Intn(len(weights))
+	}
+	draw := rand.Intn(total)
+	for i, weight := range weights {
+		draw -= weight
+		if draw < 0 {
+			return i
+		}
+	}
+	return len(weights) - 1
+}
+
+// GetRandomSatisfiedChannel picks a channel for the first attempt of a
+// request. Selection no longer consults the health layer here: the caller
+// passes the channels it is willing to use through filters, and the routing
+// engine is responsible for the health ladder.
 func GetRandomSatisfiedChannel(
 	groups []string,
 	model string,
 	retry int,
 	filters []dto.ChannelFilter,
 ) (*Channel, error) {
-	// if memory cache is disabled, get channel directly from database
-	if !common.MemoryCacheEnabled {
-		return GetChannel(groups, model, retry, filters)
+	candidates, matchedModel, err := CandidatesForModel(groups, model, filters)
+	if err != nil {
+		return nil, err
 	}
-
-	channelSyncLock.RLock()
-	defer channelSyncLock.RUnlock()
-
-	// Merge candidates across the requested groups, preserving pool order and
-	// dropping channels already contributed by an earlier group.
-	mergeGroupCandidates := func(modelName string) []int {
-		var merged []int
-		seen := make(map[int]struct{})
-		for _, group := range groups {
-			ids, _ := filterCandidateIDs(group2model2channels[group][modelName], model, filters)
-			for _, id := range ids {
-				if _, dup := seen[id]; !dup {
-					seen[id] = struct{}{}
-					merged = append(merged, id)
-				}
-			}
-		}
-		return merged
-	}
-
-	// First, try to find channels with the exact model name.
-	channels := mergeGroupCandidates(model)
-
-	// If no channels found, try to find channels with the normalized model name.
-	if len(channels) == 0 {
-		normalizedModel := ratio_setting.RoutingMatchModelName(model)
-		channels = mergeGroupCandidates(normalizedModel)
-	}
-
-	if excludedIds := breakerExcludedChannelIds(filters); excludedIds != nil && len(channels) > 0 {
-		kept := make([]int, 0, len(channels))
-		for _, channelId := range channels {
-			if !slices.Contains(excludedIds, channelId) {
-				kept = append(kept, channelId)
-			}
-		}
-		if len(kept) == 0 {
-			return nil, ErrUserChannelsExhausted
-		}
-		channels = kept
-	}
-
-	if len(channels) == 0 {
+	if len(candidates) == 0 {
 		return nil, nil
 	}
-
-	if len(channels) == 1 {
-		if channel, ok := channelsIDM[channels[0]]; ok {
-			return channel, nil
-		}
-		return nil, fmt.Errorf("数据库一致性错误，渠道# %d 不存在，请联系管理员修复", channels[0])
+	candidate, ok := SelectCandidate(candidates, retry, matchedModel)
+	if !ok {
+		return nil, fmt.Errorf("no channel found, groups: %v, model: %s, priority index: %d", groups, model, retry)
 	}
-
-	uniquePriorities := make(map[int]bool)
-	for _, channelId := range channels {
-		if channel, ok := channelsIDM[channelId]; ok {
-			uniquePriorities[int(channel.GetPriority())] = true
-		} else {
-			return nil, fmt.Errorf("数据库一致性错误，渠道# %d 不存在，请联系管理员修复", channelId)
-		}
-	}
-	var sortedUniquePriorities []int
-	for priority := range uniquePriorities {
-		sortedUniquePriorities = append(sortedUniquePriorities, priority)
-	}
-	sort.Sort(sort.Reverse(sort.IntSlice(sortedUniquePriorities)))
-
-	if retry >= len(uniquePriorities) {
-		retry = len(uniquePriorities) - 1
-	}
-	targetPriority := int64(sortedUniquePriorities[retry])
-
-	// get the priority for the given retry number
-	var sumWeight = 0
-	var targetChannels []*Channel
-	for _, channelId := range channels {
-		if channel, ok := channelsIDM[channelId]; ok {
-			if channel.GetPriority() == targetPriority {
-				sumWeight += channel.GetWeight()
-				targetChannels = append(targetChannels, channel)
-			}
-		} else {
-			return nil, fmt.Errorf("数据库一致性错误，渠道# %d 不存在，请联系管理员修复", channelId)
-		}
-	}
-
-	if len(targetChannels) == 0 {
-		return nil, errors.New(fmt.Sprintf("no channel found, groups: %v, model: %s, priority: %d", groups, model, targetPriority))
-	}
-
-	// smoothing factor and adjustment
-	smoothingFactor := 1
-	smoothingAdjustment := 0
-
-	if sumWeight == 0 {
-		// when all channels have weight 0, set sumWeight to the number of channels and set smoothing adjustment to 100
-		// each channel's effective weight = 100
-		sumWeight = len(targetChannels) * 100
-		smoothingAdjustment = 100
-	} else if sumWeight/len(targetChannels) < 10 {
-		// when the average weight is less than 10, set smoothing factor to 100
-		smoothingFactor = 100
-	}
-
-	// Effective per-channel weights: the admin weight after smoothing,
-	// demoted (to a floor of 1) for pairs whose recent first-byte latency is
-	// slower than the model average, so faster channels in the tier are
-	// preferred without excluding anyone.
-	effectiveWeights := make([]int, len(targetChannels))
-	totalWeight := 0
-	for i, channel := range targetChannels {
-		weight := channel.GetWeight()*smoothingFactor + smoothingAdjustment
-		if latencyWeight := ChannelLatencyWeight(channel.Id, model); latencyWeight < 1 {
-			weight = max(int(float64(weight)*latencyWeight), 1)
-		}
-		effectiveWeights[i] = weight
-		totalWeight += weight
-	}
-
-	// Generate a random value in the range [0, totalWeight)
-	randomWeight := rand.Intn(totalWeight)
-
-	// Find a channel based on its weight
-	for i, channel := range targetChannels {
-		randomWeight -= effectiveWeights[i]
-		if randomWeight < 0 {
-			return channel, nil
-		}
-	}
-	// return null if no channel is not found
-	return nil, errors.New("channel not found")
+	return candidate.Channel, nil
 }
 
 func CacheGetChannel(id int) (*Channel, error) {
