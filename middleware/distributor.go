@@ -124,6 +124,9 @@ func Distribute() func(c *gin.Context) {
 				abortWithOpenAiMessage(c, selectErr.StatusCode, message, selectErr.Code)
 				return
 			}
+			// The relay loop reuses this selection at attempt 0 instead of
+			// selecting a second time.
+			common.SetContextKey(c, constant.ContextKeySelectedChannel, channel)
 		}
 		common.SetContextKey(c, constant.ContextKeyRequestStartTime, time.Now())
 		SetupContextForSelectedChannel(c, channel, modelRequest.Model)

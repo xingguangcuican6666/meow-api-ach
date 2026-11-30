@@ -179,8 +179,7 @@ func TestCacheGetRandomSatisfiedChannelServesErrorRateCooldownChannelAsLastResor
 
 	// The cooled channel is the only candidate: skipping it would strand the
 	// request, so it still serves.
-	param := newParam()
-	channel, _, err := CacheGetRandomSatisfiedChannel(param)
+	channel, _, err := CacheGetRandomSatisfiedChannel(newParam())
 	require.NoError(t, err)
 	require.NotNil(t, channel)
 	assert.Equal(t, 2201, channel.Id)
@@ -192,7 +191,6 @@ func TestCacheGetRandomSatisfiedChannelServesErrorRateCooldownChannelAsLastResor
 	require.NoError(t, err)
 	require.NotNil(t, channel)
 	assert.Equal(t, 2202, channel.Id)
-	assert.Equal(t, model.FallbackNone, newParam().LastFallback())
 }
 
 func TestCacheGetRandomSatisfiedChannelServesSoonestCoolingPairAsLastResort(t *testing.T) {
@@ -236,12 +234,10 @@ func TestCacheGetRandomSatisfiedChannelServesSoonestCoolingPairAsLastResort(t *t
 	require.True(t, ChannelInErrorCooldown(2211, modelName))
 	require.True(t, ChannelInErrorCooldown(2212, modelName))
 
-	param := newParam()
-	channel, _, err := CacheGetRandomSatisfiedChannel(param)
+	channel, _, err := CacheGetRandomSatisfiedChannel(newParam())
 	require.NoError(t, err)
 	require.NotNil(t, channel)
 	assert.Equal(t, 2212, channel.Id)
-	assert.Equal(t, model.FallbackSoft, param.LastFallback())
 
 	// fail_fast keeps the 503 instead of degrading to a cooling pair.
 	setRoutingFieldForTest(t, func(s *operation_setting.RoutingSetting) { s.LastResortMode = "fail_fast" })

@@ -41,10 +41,13 @@ const (
 	ContextKeyChannelMultiKeyIndex     ContextKey = "channel_multi_key_index"
 	ContextKeyChannelKey               ContextKey = "channel_key"
 
-	ContextKeyAutoGroup           ContextKey = "auto_group"
-	ContextKeyAutoGroupIndex      ContextKey = "auto_group_index"
-	ContextKeyAutoGroupRetryIndex ContextKey = "auto_group_retry_index"
-	ContextKeyChannelFallback     ContextKey = "channel_fallback"
+	ContextKeyAutoGroup       ContextKey = "auto_group"
+	ContextKeyAutoGroupIndex  ContextKey = "auto_group_index"
+	ContextKeyChannelFallback ContextKey = "channel_fallback"
+	// ContextKeySelectedChannel caches the channel the request distributor
+	// selected so the relay retry loop reuses it at attempt 0 instead of
+	// selecting a second time.
+	ContextKeySelectedChannel ContextKey = "selected_channel"
 
 	/* user related keys */
 	ContextKeyUserId      ContextKey = "id"

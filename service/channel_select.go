@@ -79,12 +79,22 @@ func (p *RetryParam) ResetRetryNextTry() {
 	p.resetNextTry = true
 }
 
-// LastFallback reports how the latest selection left the health ladder. A
-// non-empty kind means the returned channel bypassed a health exclusion and
-// must be logged as such.
-func (p *RetryParam) LastFallback() model.FallbackKind {
-	kind, _ := common.GetContextKeyType[model.FallbackKind](p.Ctx, constant.ContextKeyChannelFallback)
-	return kind
+// RequestServedBySoftFallback reports whether the channel the request is
+// currently using was served despite a health exclusion.
+func RequestServedBySoftFallback(c *gin.Context) bool {
+	kind, _ := common.GetContextKeyType[model.FallbackKind](c, constant.ContextKeyChannelFallback)
+	return kind == model.FallbackSoft
+}
+
+// BeginChannelAttempt records that a channel was just selected and its context
+// is ready for the upstream call. The selection's health outcome is logged
+// here, so every transport reports a last-resort serve the same way, and a
+// stale outcome is never carried into a later attempt.
+func BeginChannelAttempt(c *gin.Context, channel *model.Channel, group string) {
+	if RequestServedBySoftFallback(c) {
+		logger.LogWarn(c, "cooldown channel served as last resort: model=%s channel=#%d", common.GetContextKeyString(c, constant.ContextKeyOriginalModel), channel.Id)
+	}
+	RequestPolicy(c).BeginAttempt(channel, group)
 }
 
 // structuralFilters returns the request's structural filters, which every
@@ -174,7 +184,6 @@ func selectAutoGroupChannel(param *RetryParam, filters []dto.ChannelFilter) (*mo
 		if selection == nil {
 			logger.LogDebug(param.Ctx, "No available channel in group %s for model %s at priorityRetry %d, trying next group", autoGroup, param.ModelName, priorityRetry)
 			common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, i+1)
-			common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupRetryIndex, 0)
 			param.SetRetry(0)
 			continue
 		}
@@ -247,7 +256,6 @@ func serveSoftFallback(param *RetryParam, candidates []model.Candidate, soft hea
 	if soonest == nil {
 		return pickCandidate(candidates, retry, matchedModel)
 	}
-	logger.LogWarn(param.Ctx, "cooldown channel served as last resort: model=%s channel=#%d", param.ModelName, soonest.Channel.Id)
 	common.SetContextKey(param.Ctx, constant.ContextKeyChannelFallback, model.FallbackSoft)
 	return soonest
 }

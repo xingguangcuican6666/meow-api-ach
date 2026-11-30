@@ -8,6 +8,7 @@ import (
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
@@ -358,4 +359,37 @@ func TestRequestPolicyRoutingDatabaseMatrix(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestDistributeCachesSelectionForRelayAttemptZero pins the entry contract:
+// the distributor selects once, and the relay loop's first attempt reuses that
+// selection instead of selecting a second time (which would drop affinity and
+// pins on the retry loop's own random draw).
+func TestDistributeCachesSelectionForRelayAttemptZero(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	db := modelManagementDB(t, "sqlite", "")
+	previousGroups := setting.UserUsableGroups2JSONString()
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default"}`))
+	t.Cleanup(func() { require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(previousGroups)) })
+	channel := model.Channel{Name: "distribute-cache", Type: 1, Key: "test-only", Status: common.ChannelStatusEnabled, Models: "distribute-cache-model", Group: "default"}
+	require.NoError(t, db.Create(&channel).Error)
+	require.NoError(t, channel.AddAbilities(db))
+	common.MemoryCacheEnabled = false
+	model.InitChannelCache()
+
+	request := newPinRetryContext()
+	request.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"distribute-cache-model"}`))
+	request.Request.Header.Set("Content-Type", "application/json")
+	common.SetContextKey(request, constant.ContextKeyUsingGroup, "default")
+	middleware.Distribute()(request)
+	require.False(t, request.IsAborted())
+	selected, ok := common.GetContextKeyType[*model.Channel](request, constant.ContextKeySelectedChannel)
+	require.True(t, ok, "the distributor caches its selection")
+	require.NotNil(t, selected)
+	assert.Equal(t, channel.Id, selected.Id)
+
+	info := &relaycommon.RelayInfo{OriginModelName: "distribute-cache-model", UsingGroup: "default"}
+	reused, apiErr := getChannel(request, info, &service.RetryParam{Ctx: request, TokenGroup: "default", ModelName: info.OriginModelName, RequestPath: request.Request.URL.Path, Retry: common.GetPointer(0)})
+	require.Nil(t, apiErr)
+	assert.Equal(t, selected, reused, "attempt 0 reuses the distributor's selection")
 }

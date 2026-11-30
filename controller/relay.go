@@ -394,6 +394,12 @@ var upgrader = websocket.Upgrader{
 
 func getChannel(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service.RetryParam) (*model.Channel, *types.NewAPIError) {
 	if info.ChannelMeta == nil {
+		// The distributor already selected the channel and setup its context;
+		// attempt 0 reuses that result instead of selecting a second time.
+		if selected, ok := common.GetContextKeyType[*model.Channel](c, constant.ContextKeySelectedChannel); ok && selected != nil {
+			service.BeginChannelAttempt(c, selected, common.GetContextKeyString(c, constant.ContextKeyUsingGroup))
+			return selected, nil
+		}
 		autoBan := c.GetBool("auto_ban")
 		autoBanInt := 1
 		if !autoBan {
@@ -405,7 +411,7 @@ func getChannel(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service
 			Name:    c.GetString("channel_name"),
 			AutoBan: &autoBanInt,
 		}
-		service.RequestPolicy(c).BeginAttempt(channel, info.UsingGroup)
+		service.BeginChannelAttempt(c, channel, info.UsingGroup)
 		return channel, nil
 	}
 	channel, selectGroup, err := service.CacheGetRandomSatisfiedChannel(retryParam)
@@ -438,7 +444,7 @@ func getChannel(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service
 
 	info.PriceData.GroupRatioInfo = helper.HandleGroupRatio(c, info)
 
-	service.RequestPolicy(c).BeginAttempt(channel, selectGroup)
+	service.BeginChannelAttempt(c, channel, selectGroup)
 	newAPIError := middleware.SetupContextForSelectedChannel(c, channel, info.OriginModelName)
 	if newAPIError != nil {
 		return nil, newAPIError
@@ -1061,43 +1067,30 @@ func taskSubmissionAPIError(taskErr *taskdto.TaskError) *types.NewAPIError {
 	return types.NewOpenAIError(err, types.ErrorCodeBadResponseStatusCode, taskErr.StatusCode)
 }
 
-// decideTaskRetry is the single retry decision for task submissions. The
-// reason is recorded in the request policy decision events of the log details.
+// decideTaskRetry is the retry decision for task submissions. It maps a task
+// error onto the shared relay retry policy so HTTP, task and WebSocket paths
+// answer from one rule set; only task-specific states are decided here.
 func decideTaskRetry(c *gin.Context, taskErr *taskdto.TaskError, retryTimes int) service.PolicyDecision {
-	stop := service.PolicyDecision{Action: "stop", Source: "system"}
-	retry := service.PolicyDecision{Action: "retry", Reason: "retry_status_matched", Source: "system"}
-	switch {
-	case taskErr == nil:
-		stop.Reason = "request_completed"
-	case taskErr.NoRetry:
-		stop.Reason = "task_accepted"
-	case service.ShouldSkipRetryAfterChannelAffinityFailure(c):
-		stop.Reason, stop.Source = "strict_session", "session_rule"
-		if source := service.RequestPolicy(c).SessionModeSource; source != "" {
-			stop.Source = source
-		}
-	case retryTimes <= 0:
-		stop.Reason, stop.Source = "attempt_budget_exhausted", "global"
-	case service.GetChannelConstraints(c).SuppressesRetry():
-		stop.Reason, stop.Source = "pinned_channel", "channel_constraint"
-	case taskErr.StatusCode == http.StatusTooManyRequests, taskErr.StatusCode == 307:
-		return retry
-	case taskErr.StatusCode/100 == 5:
-		// 超时不重试
-		if operation_setting.IsAlwaysSkipRetryStatusCode(taskErr.StatusCode) {
-			stop.Reason = "system_retry_exclusion"
-			break
-		}
-		return retry
-	case taskErr.StatusCode == http.StatusBadRequest, taskErr.StatusCode == 408:
-		// azure处理超时不重试
-		stop.Reason = "status_not_retryable"
-	case taskErr.LocalError:
-		stop.Reason = "local_rejection"
-	case taskErr.StatusCode/100 == 2:
-		stop.Reason = "system_retry_exclusion"
-	default:
-		return retry
+	if taskErr == nil {
+		return service.PolicyDecision{Action: "stop", Reason: "request_completed", Source: "system"}
 	}
-	return stop
+	if taskErr.NoRetry {
+		return service.PolicyDecision{Action: "stop", Reason: "task_accepted", Source: "system"}
+	}
+	forcedRetry := taskErr.StatusCode == http.StatusTooManyRequests || taskErr.StatusCode == 307
+	decision := service.DecideRelayRetry(c, taskSubmissionAPIError(taskErr), retryTimes)
+	if !forcedRetry {
+		if decision.Action == "retry" && taskErr.LocalError {
+			return service.PolicyDecision{Action: "stop", Reason: "local_rejection", Source: "system"}
+		}
+		return decision
+	}
+	// The upstream answered but asked the client to come back later; the
+	// shared policy stops on 307 and on a 429 the operator excluded from
+	// retries, so honour that exclusion.
+	if decision.Reason == "system_retry_exclusion" ||
+		(taskErr.StatusCode == http.StatusTooManyRequests && operation_setting.IsAlwaysSkipRetryStatusCode(http.StatusTooManyRequests)) {
+		return decision
+	}
+	return service.PolicyDecision{Action: "retry", Reason: "retry_status_matched", Source: "system"}
 }

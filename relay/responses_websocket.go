@@ -225,7 +225,6 @@ func (s *responsesWSSession) runRequest(state *responsesWSCallState, message []b
 }
 
 func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState, create responsesWSCreateRequest) (apiErr *types.NewAPIError) {
-	policy := service.RequestPolicy(c)
 	modelName := create.Request.Model
 	started := time.Now()
 	var info *relaycommon.RelayInfo
@@ -285,7 +284,46 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			return types.NewError(err, types.ErrorCodeBadResponse, types.ErrOptionWithSkipRetry())
 		}
 	} else {
+		// lockContext describes the connection the serial worker is about to
+		// establish. It is filled from the channel that actually accepted
+		// the attempt, so a later request reuses that connection's model,
+		// key and route instead of whatever the newest selection produced.
+		lockContext := func(channel *appmodel.Channel, info *relaycommon.RelayInfo) {
+			if channel == nil || info == nil {
+				return
+			}
+			s.lockedModel, s.lockedChannelID = modelName, channel.Id
+			s.lockedGroup = info.UsingGroup
+			// ApiKey and ChannelMultiKeyIndex live on the embedded ChannelMeta,
+			// which the payload builder initialises; the context keys cover the
+			// window before that happens.
+			if info.ChannelMeta != nil {
+				s.lockedKey, s.lockedKeyIndex = info.ApiKey, info.ChannelMultiKeyIndex
+			} else {
+				s.lockedKey = common.GetContextKeyString(c, appconstant.ContextKeyChannelKey)
+				s.lockedKeyIndex = common.GetContextKeyInt(c, appconstant.ContextKeyChannelMultiKeyIndex)
+			}
+			// MatchPathForModel is a value method on a value field, so reading
+			// the settings is safe even for a bare channel.
+			settings := channel.GetOtherSettings()
+			if c.Request != nil {
+				s.lockedRoute, _ = settings.AdvancedCustom.MatchPathForModel(c.Request.URL.Path, modelName)
+			}
+			s.lockedContext = make(map[appconstant.ContextKey]any)
+			for _, key := range []appconstant.ContextKey{
+				appconstant.ContextKeyChannelId, appconstant.ContextKeyChannelName, appconstant.ContextKeyChannelType,
+				appconstant.ContextKeyChannelCreateTime, appconstant.ContextKeyChannelSetting, appconstant.ContextKeyChannelOtherSetting,
+				appconstant.ContextKeyChannelParamOverride, appconstant.ContextKeyChannelHeaderOverride, appconstant.ContextKeyChannelOrganization,
+				appconstant.ContextKeyChannelAutoBan, appconstant.ContextKeyChannelModelMapping, appconstant.ContextKeyChannelStatusCodeMapping,
+				appconstant.ContextKeyChannelIsMultiKey, appconstant.ContextKeyChannelMultiKeyIndex, appconstant.ContextKeyChannelKey, appconstant.ContextKeyChannelBaseUrl,
+			} {
+				if value, ok := c.Get(string(key)); ok {
+					s.lockedContext[key] = value
+				}
+			}
+		}
 		retry := &service.RetryParam{Ctx: c, TokenGroup: common.GetContextKeyString(c, appconstant.ContextKeyUsingGroup), ModelName: modelName, RequestPath: c.Request.URL.Path, Retry: common.GetPointer(0)}
+		attemptedOnce := false
 		for ; retry.GetRetry() <= appmodel.CurrentRequestPolicy().Routing.RetryTimes; retry.IncreaseRetry() {
 			var channel *appmodel.Channel
 			channel, apiErr = selectResponsesWSChannel(c, modelName, retry)
@@ -294,9 +332,12 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			}
 			service.AppendUsedChannel(c, channel.Id)
 			if info == nil {
+				// Billing is settled against the first channel that actually
+				// gets an attempt, so it starts there too.
 				info = relaycommon.GenRelayInfoResponses(c, &create.Request)
 				info.IsStream = true
 				common.SetContextKey(c, appconstant.ContextKeyIsStream, true)
+				lockContext(channel, info)
 				if apiErr = PrepareRequestBilling(c, info); apiErr != nil {
 					return apiErr
 				}
@@ -308,7 +349,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				}
 			}
 			info.RetryIndex = retry.GetRetry()
-			policy.BeginAttempt(channel, info.UsingGroup)
+			service.BeginChannelAttempt(c, channel, info.UsingGroup)
 			var payload []byte
 			payload, apiErr = buildResponsesWSCreatePayload(c, info, create.Request, create.Generate, create.StreamID)
 			if apiErr != nil {
@@ -322,6 +363,15 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				service.ResetStatusCode(apiErr, c.GetString("status_code_mapping"))
 				info.LastError = apiErr
 				channelSettings := channel.GetOtherSettings()
+				// The dial never reached the upstream model, so it feeds the
+				// (channel, model) cooldown like an HTTP attempt failure would.
+				service.RecordChannelAttemptOutcome(channel.Id, info.OriginModelName, true)
+				if !attemptedOnce {
+					attemptedOnce = true
+					if userId := c.GetInt("id"); userId > 0 {
+						service.RecordUserChannelFailure(userId, channel.Id, string(apiErr.GetErrorCode()), apiErr.Error())
+					}
+				}
 				decision := service.DecideRelayRetry(c, apiErr, appmodel.CurrentRequestPolicy().Routing.RetryTimes-retry.GetRetry())
 				service.RecordPolicyFailure(c, channel.Id, apiErr, decision)
 				service.ProcessChannelError(c, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, info.ApiKey, channel.GetAutoBan()), apiErr, &channelSettings, true, info)
@@ -337,23 +387,18 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				state.closeAfter = true
 				return types.NewError(err, types.ErrorCodeBadResponse, types.ErrOptionWithSkipRetry())
 			}
-			s.lockedModel, s.lockedChannelID, s.lockedGroup = modelName, channel.Id, info.UsingGroup
-			s.lockedKey, s.lockedKeyIndex = info.ApiKey, info.ChannelMultiKeyIndex
-			s.lockedRoute, _ = channel.GetOtherSettings().AdvancedCustom.MatchPathForModel(c.Request.URL.Path, modelName)
-			s.lockedContext = make(map[appconstant.ContextKey]any)
-			for _, key := range []appconstant.ContextKey{
-				appconstant.ContextKeyChannelId, appconstant.ContextKeyChannelName, appconstant.ContextKeyChannelType,
-				appconstant.ContextKeyChannelCreateTime, appconstant.ContextKeyChannelSetting, appconstant.ContextKeyChannelOtherSetting,
-				appconstant.ContextKeyChannelParamOverride, appconstant.ContextKeyChannelHeaderOverride, appconstant.ContextKeyChannelOrganization,
-				appconstant.ContextKeyChannelAutoBan, appconstant.ContextKeyChannelModelMapping, appconstant.ContextKeyChannelStatusCodeMapping,
-				appconstant.ContextKeyChannelIsMultiKey, appconstant.ContextKeyChannelMultiKeyIndex, appconstant.ContextKeyChannelKey, appconstant.ContextKeyChannelBaseUrl,
-			} {
-				if value, ok := c.Get(string(key)); ok {
-					s.lockedContext[key] = value
-				}
-			}
+			lockContext(channel, info)
 			s.registerChannelClose(channel.Id)
 			s.startTargetReader(target)
+			// The upstream accepted this channel: a healthy attempt ends the
+			// failure streak for the requested model and the user breaker.
+			service.RecordChannelAttemptOutcome(channel.Id, info.OriginModelName, false)
+			if !attemptedOnce {
+				attemptedOnce = true
+				if userId := c.GetInt("id"); userId > 0 {
+					service.ResetUserChannelFailures(userId, channel.Id)
+				}
+			}
 			apiErr = nil
 			break
 		}
