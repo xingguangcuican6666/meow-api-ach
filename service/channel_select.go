@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 
@@ -78,166 +79,234 @@ func (p *RetryParam) ResetRetryNextTry() {
 	p.resetNextTry = true
 }
 
-// CacheGetRandomSatisfiedChannel tries to get a random channel that satisfies the requirements.
-// 尝试获取一个满足要求的随机渠道。
-//
-// For "auto" tokenGroup with cross-group Retry enabled:
-// 对于启用了跨分组重试的 "auto" tokenGroup：
-//
-//   - Each group will exhaust all its priorities before moving to the next group.
-//     每个分组会用完所有优先级后才会切换到下一个分组。
-//
-//   - Uses ContextKeyAutoGroupIndex to track current group index.
-//     使用 ContextKeyAutoGroupIndex 跟踪当前分组索引。
-//
-//   - Uses ContextKeyAutoGroupRetryIndex to track the global Retry count when current group started.
-//     使用 ContextKeyAutoGroupRetryIndex 跟踪当前分组开始时的全局重试次数。
-//
-//   - priorityRetry = Retry - startRetryIndex, represents the priority level within current group.
-//     priorityRetry = Retry - startRetryIndex，表示当前分组内的优先级级别。
-//
-//   - When GetRandomSatisfiedChannel returns nil (priorities exhausted), moves to next group.
-//     当 GetRandomSatisfiedChannel 返回 nil（优先级用完）时，切换到下一个分组。
-//
-// Example flow (2 groups, each with 2 priorities, RetryTimes=3):
-// 示例流程（2个分组，每个有2个优先级，RetryTimes=3）：
-//
-//	Retry=0: GroupA, priority0 (startRetryIndex=0, priorityRetry=0)
-//	         分组A, 优先级0
-//
-//	Retry=1: GroupA, priority1 (startRetryIndex=0, priorityRetry=1)
-//	         分组A, 优先级1
-//
-//	Retry=2: GroupA exhausted → GroupB, priority0 (startRetryIndex=2, priorityRetry=0)
-//	         分组A用完 → 分组B, 优先级0
-//
-//	Retry=3: GroupB, priority1 (startRetryIndex=2, priorityRetry=1)
-//	         分组B, 优先级1
-//
-// channelExclusionFilters builds the channel-id exclusion filter applied to
-// selection: the per-user failure breaker is a hard exclusion, the per-model
-// cooldown a soft one that the caller may drop as a last resort.
-func channelExclusionFilters(param *RetryParam, includeCooldown bool) []dto.ChannelFilter {
-	filters := GetChannelConstraints(param.Ctx).Filters
-	excluded := UserExcludedChannelIDs(param.Ctx.GetInt("id"))
-	if includeCooldown {
-		excluded = append(excluded, CooldownExcludedChannelIds(param.ModelName)...)
-	}
-	if len(excluded) > 0 {
-		filters = append(slices.Clone(filters), dto.ChannelFilter{
-			Kind:              dto.FilterExcludeChannelIds,
-			ExcludeChannelIds: excluded,
-		})
-	}
-	return filters
+// LastFallback reports how the latest selection left the health ladder. A
+// non-empty kind means the returned channel bypassed a health exclusion and
+// must be logged as such.
+func (p *RetryParam) LastFallback() model.FallbackKind {
+	kind, _ := common.GetContextKeyType[model.FallbackKind](p.Ctx, constant.ContextKeyChannelFallback)
+	return kind
 }
 
-func selectChannelWithFilters(param *RetryParam, filters []dto.ChannelFilter) (*model.Channel, string, error) {
-	var channel *model.Channel
-	var err error
-	selectGroup := param.TokenGroup
-	userGroup := common.GetContextKeyString(param.Ctx, constant.ContextKeyUserGroup)
+// structuralFilters returns the request's structural filters, which every
+// candidate must satisfy before it can be selected.
+func structuralFilters(param *RetryParam) []dto.ChannelFilter {
+	return slices.Clone(GetChannelConstraints(param.Ctx).Filters)
+}
 
-	if param.TokenGroup == "auto" {
-		autoGroups := GetRequestAutoGroups(param.Ctx, userGroup)
-		if len(autoGroups) == 0 {
-			return nil, selectGroup, errors.New("auto groups is not enabled")
-		}
-
-		// startGroupIndex: the group index to start searching from
-		// startGroupIndex: 开始搜索的分组索引
-		startGroupIndex := 0
-		crossGroupRetry := common.GetContextKeyBool(param.Ctx, constant.ContextKeyTokenCrossGroupRetry)
-		exhaustedByBreaker := false
-
-		if lastGroupIndex, exists := common.GetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex); exists {
-			if idx, ok := lastGroupIndex.(int); ok {
-				startGroupIndex = idx
-			}
-		}
-
-		for i := startGroupIndex; i < len(autoGroups); i++ {
-			autoGroup := autoGroups[i]
-			// Calculate priorityRetry for current group
-			// 计算当前分组的 priorityRetry
-			priorityRetry := param.GetRetry()
-			// If moved to a new group, reset priorityRetry and update startRetryIndex
-			// 如果切换到新分组，重置 priorityRetry 并更新 startRetryIndex
-			if i > startGroupIndex {
-				priorityRetry = 0
-			}
-			logger.LogDebug(param.Ctx, "Auto selecting group: %s, priorityRetry: %d", autoGroup, priorityRetry)
-
-			var selectErr error
-			channel, selectErr = model.GetRandomSatisfiedChannel(
-				[]string{autoGroup},
-				param.ModelName,
-				priorityRetry,
-				filters,
-			)
-			if channel == nil {
-				// Current group has no available channel for this model, try next group
-				// 当前分组没有该模型的可用渠道，尝试下一个分组
-				logger.LogDebug(param.Ctx, "No available channel in group %s for model %s at priorityRetry %d, trying next group", autoGroup, param.ModelName, priorityRetry)
-				if errors.Is(selectErr, model.ErrUserChannelsExhausted) {
-					exhaustedByBreaker = true
-				}
-				// 重置状态以尝试下一个分组
-				common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, i+1)
-				common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupRetryIndex, 0)
-				// Reset retry counter so outer loop can continue for next group
-				// 重置重试计数器，以便外层循环可以为下一个分组继续
-				param.SetRetry(0)
-				continue
-			}
-			common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroup, autoGroup)
-			selectGroup = autoGroup
-			logger.LogDebug(param.Ctx, "Auto selected group: %s", autoGroup)
-
-			// Prepare state for next retry
-			// 为下一次重试准备状态
-			if retryTimes := model.CurrentRequestPolicy().Routing.RetryTimes; crossGroupRetry && priorityRetry >= retryTimes {
-				// Current group has exhausted all retries, prepare to switch to next group
-				// This request still uses current group, but next retry will use next group
-				// 当前分组已用完所有重试次数，准备切换到下一个分组
-				// 本次请求仍使用当前分组，但下次重试将使用下一个分组
-				logger.LogDebug(param.Ctx, "Current group %s retries exhausted (priorityRetry=%d >= RetryTimes=%d), preparing switch to next group for next retry", autoGroup, priorityRetry, retryTimes)
-				common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, i+1)
-				// Reset retry counter so outer loop can continue for next group
-				// 重置重试计数器，以便外层循环可以为下一个分组继续
-				param.SetRetry(0)
-				param.ResetRetryNextTry()
-			} else {
-				// Stay in current group, save current state
-				// 保持在当前分组，保存当前状态
-				common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, i)
-			}
-			break
-		}
-		if channel == nil && exhaustedByBreaker {
-			return nil, selectGroup, model.ErrUserChannelsExhausted
-		}
-	} else {
-		// When the request does not pin a token group, the user's own group
-		// pool (primary + admin-assigned extras) is the selection pool.
-		groups := []string{param.TokenGroup}
-		if param.TokenGroup == userGroup {
-			if userGroups, ok := common.GetContextKeyType[[]string](param.Ctx, constant.ContextKeyUserGroups); ok && len(userGroups) > 1 {
-				groups = userGroups
-			}
-		}
-		channel, err = model.GetRandomSatisfiedChannel(
-			groups,
-			param.ModelName,
-			param.GetRetry(),
-			filters,
-		)
-		if err != nil {
-			return nil, param.TokenGroup, err
-		}
-		selectGroup = alignSelectedGroup(param, groups, channel, selectGroup)
+// CacheGetRandomSatisfiedChannel selects the channel for one attempt of a
+// request. Operator pinning (first attempt only) and the health ladder come
+// first, then the group walk:
+//
+// For "auto" tokenGroup with cross-group Retry enabled, each group exhausts its
+// priorities before the retry loop moves on to the next group; the current
+// group index lives in ContextKeyAutoGroupIndex. For any other group, the
+// request selects from its group pool (the user's own group plus the groups the
+// admin assigned) and the priority tier comes straight from the retry counter.
+//
+// The health ladder serves a skipped pair only when it is the last thing that
+// can answer: a single healthy candidate is always served, a pool where only
+// cooldown-skipped pairs remain is served from the pair that recovers soonest
+// (recorded as model.FallbackSoft) unless routing_setting.last_resort_mode is
+// "fail_fast", and a pool where every candidate is hard-broken for this user is
+// reported as model.ErrUserChannelsExhausted.
+func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, error) {
+	common.SetContextKey(param.Ctx, constant.ContextKeyChannelFallback, model.FallbackNone)
+	if operator := tryModelOperatorChannel(param, structuralFilters(param)); operator != nil {
+		logger.LogDebug(param.Ctx, "model %s routed to sole operator channel #%d", param.ModelName, operator.Id)
+		return operator, alignSelectedGroup(param, selectionGroups(param), operator, param.TokenGroup), nil
 	}
-	return channel, selectGroup, nil
+	return selectChannelWithFilters(param, structuralFilters(param))
+}
+
+// selectChannelWithFilters walks the candidate pool and applies the health
+// ladder. Structural filters always apply; health exclusions only narrow the
+// pool while something healthy or softly skipped remains.
+func selectChannelWithFilters(param *RetryParam, filters []dto.ChannelFilter) (*model.Channel, string, error) {
+	if param.TokenGroup == "auto" {
+		return selectAutoGroupChannel(param, filters)
+	}
+	// When the request does not pin a token group, the user's own group pool
+	// (primary + admin-assigned extras) is the selection pool.
+	groups := []string{param.TokenGroup}
+	userGroup := common.GetContextKeyString(param.Ctx, constant.ContextKeyUserGroup)
+	if param.TokenGroup == userGroup {
+		if userGroups, ok := common.GetContextKeyType[[]string](param.Ctx, constant.ContextKeyUserGroups); ok && len(userGroups) > 1 {
+			groups = userGroups
+		}
+	}
+	selection, err := selectCandidates(param, groups, param.GetRetry(), filters)
+	if err != nil {
+		return nil, param.TokenGroup, err
+	}
+	if selection == nil {
+		return nil, param.TokenGroup, nil
+	}
+	return selection.Channel, alignSelectedGroup(param, groups, selection.Channel, param.TokenGroup), nil
+}
+
+// selectAutoGroupChannel crawls the token's auto-group list, giving each group
+// its own priority tier before moving on.
+func selectAutoGroupChannel(param *RetryParam, filters []dto.ChannelFilter) (*model.Channel, string, error) {
+	userGroup := common.GetContextKeyString(param.Ctx, constant.ContextKeyUserGroup)
+	autoGroups := GetRequestAutoGroups(param.Ctx, userGroup)
+	if len(autoGroups) == 0 {
+		return nil, param.TokenGroup, errors.New("auto groups is not enabled")
+	}
+	startGroupIndex := 0
+	if lastGroupIndex, exists := common.GetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex); exists {
+		if idx, ok := lastGroupIndex.(int); ok {
+			startGroupIndex = idx
+		}
+	}
+	crossGroupRetry := common.GetContextKeyBool(param.Ctx, constant.ContextKeyTokenCrossGroupRetry)
+	for i := startGroupIndex; i < len(autoGroups); i++ {
+		autoGroup := autoGroups[i]
+		// A group reached later in the walk starts from its own highest tier.
+		priorityRetry := param.GetRetry()
+		if i > startGroupIndex {
+			priorityRetry = 0
+		}
+		logger.LogDebug(param.Ctx, "Auto selecting group: %s, priorityRetry: %d", autoGroup, priorityRetry)
+		selection, selectErr := selectCandidates(param, []string{autoGroup}, priorityRetry, filters)
+		if selectErr != nil {
+			return nil, autoGroup, selectErr
+		}
+		if selection == nil {
+			logger.LogDebug(param.Ctx, "No available channel in group %s for model %s at priorityRetry %d, trying next group", autoGroup, param.ModelName, priorityRetry)
+			common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, i+1)
+			common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupRetryIndex, 0)
+			param.SetRetry(0)
+			continue
+		}
+		common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroup, autoGroup)
+		logger.LogDebug(param.Ctx, "Auto selected group: %s", autoGroup)
+		if retryTimes := model.CurrentRequestPolicy().Routing.RetryTimes; crossGroupRetry && priorityRetry >= retryTimes {
+			// The current group used its whole retry window; the next attempt
+			// starts in the next group.
+			logger.LogDebug(param.Ctx, "Current group %s retries exhausted (priorityRetry=%d >= RetryTimes=%d), preparing switch to next group for next retry", autoGroup, priorityRetry, retryTimes)
+			common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, i+1)
+			param.SetRetry(0)
+			param.ResetRetryNextTry()
+		} else {
+			common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, i)
+		}
+		return selection.Channel, autoGroup, nil
+	}
+	return nil, param.TokenGroup, nil
+}
+
+// selectCandidates runs the health ladder over the candidates of groups and
+// returns nil without an error when the pool is empty after the structural
+// filters. The ladder serves, in order: the candidates outside every health
+// exclusion; when only cooled pairs remain, the pair that recovers soonest
+// (unless last_resort_mode is fail_fast); and when every candidate is
+// hard-broken for this user, nothing and ErrUserChannelsExhausted.
+func selectCandidates(param *RetryParam, groups []string, retry int, filters []dto.ChannelFilter) (*model.Candidate, error) {
+	candidates, matchedModel, err := model.CandidatesForModel(groups, param.ModelName, filters)
+	if err != nil {
+		return nil, err
+	}
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+	soft := channelSoftExclusions(param, matchedModel)
+	healthy := soft.healthy(candidates)
+	if len(healthy) > 0 {
+		return pickCandidate(healthy, retry, matchedModel), nil
+	}
+	if len(soft.entries) > 0 {
+		unblocked := soft.withoutBreaker(candidates)
+		if len(unblocked) > 0 {
+			if model.CurrentRequestPolicy().Routing.LastResortMode == "fail_fast" {
+				return nil, nil
+			}
+			return serveSoftFallback(param, unblocked, soft, retry, matchedModel), nil
+		}
+	}
+	if len(soft.breaker) > 0 {
+		// Every candidate is failing for this user. The breaker pauses until a
+		// channel recovers instead of stranding the request on one channel.
+		return nil, model.ErrUserChannelsExhausted
+	}
+	return nil, nil
+}
+
+// serveSoftFallback serves the cooled pair that recovers soonest when nothing
+// else can answer, so the longest-lived failure does not absorb every request.
+func serveSoftFallback(param *RetryParam, candidates []model.Candidate, soft healthExclusions, retry int, matchedModel string) *model.Candidate {
+	var soonest *model.Candidate
+	for i, candidate := range candidates {
+		until, skipped := soft.entries[candidate.Channel.Id]
+		if !skipped {
+			continue
+		}
+		if soonest == nil || until < soft.entries[soonest.Channel.Id] {
+			soonest = &candidates[i]
+		}
+	}
+	if soonest == nil {
+		return pickCandidate(candidates, retry, matchedModel)
+	}
+	logger.LogWarn(param.Ctx, "cooldown channel served as last resort: model=%s channel=#%d", param.ModelName, soonest.Channel.Id)
+	common.SetContextKey(param.Ctx, constant.ContextKeyChannelFallback, model.FallbackSoft)
+	return soonest
+}
+
+// pickCandidate returns the weighted pick among eligibility-filtered
+// candidates, or nil when none survive the structural filters.
+func pickCandidate(eligible []model.Candidate, retry int, matchedModel string) *model.Candidate {
+	candidate, ok := model.SelectCandidate(eligible, retry, matchedModel)
+	if !ok {
+		return nil
+	}
+	return &candidate
+}
+
+// healthExclusions is the health view of one selection: the channels the user
+// breaker hard-excludes and the (channel, model) pairs in cooldown, mapped to
+// the unix second they recover.
+type healthExclusions struct {
+	breaker []int
+	entries map[int]int64
+}
+
+// channelSoftExclusions resolves the cooldown state of the requested model and
+// the requesting user's breaker into the health view. The breaker is a hard
+// exclusion: a channel that keeps failing for this user is skipped for that
+// user only. The cooldown is soft because it is per (channel, model) and a
+// last-resort attempt is better than a 503.
+func channelSoftExclusions(param *RetryParam, requestModel string) healthExclusions {
+	return healthExclusions{
+		breaker: UserExcludedChannelIDs(param.Ctx.GetInt("id")),
+		entries: CooldownExcludedChannelStates(requestModel),
+	}
+}
+
+// healthy drops both breaker-excluded channels and cooled pairs.
+func (exclusions healthExclusions) healthy(candidates []model.Candidate) []model.Candidate {
+	return withoutChannelIds(candidates, exclusions.breaker, slices.Collect(maps.Keys(exclusions.entries)))
+}
+
+// withoutBreaker drops only the breaker-excluded channels, keeping cooled pairs.
+func (exclusions healthExclusions) withoutBreaker(candidates []model.Candidate) []model.Candidate {
+	return withoutChannelIds(candidates, exclusions.breaker)
+}
+
+func withoutChannelIds(candidates []model.Candidate, idSets ...[]int) []model.Candidate {
+	var excluded []int
+	for _, ids := range idSets {
+		excluded = append(excluded, ids...)
+	}
+	if len(excluded) == 0 {
+		return candidates
+	}
+	kept := make([]model.Candidate, 0, len(candidates))
+	for _, candidate := range candidates {
+		if !slices.Contains(excluded, candidate.Channel.Id) {
+			kept = append(kept, candidate)
+		}
+	}
+	return kept
 }
 
 // alignSelectedGroup points billing and logging at the group the selected
@@ -303,38 +372,6 @@ func selectionGroups(param *RetryParam) []string {
 		}
 	}
 	return []string{param.TokenGroup}
-}
-
-func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, error) {
-	filters := channelExclusionFilters(param, true)
-	if operator := tryModelOperatorChannel(param, filters); operator != nil {
-		logger.LogDebug(param.Ctx, "model %s routed to sole operator channel #%d", param.ModelName, operator.Id)
-		return operator, alignSelectedGroup(param, selectionGroups(param), operator, param.TokenGroup), nil
-	}
-	channel, selectGroup, err := selectChannelWithFilters(param, filters)
-	if err == nil || !errors.Is(err, model.ErrUserChannelsExhausted) {
-		return channel, selectGroup, err
-	}
-
-	// The candidate pool was emptied by exclusions. The cooldown is advisory
-	// and must not strand the request when the skipped channels are the only
-	// ones able to serve it: retry while ignoring the cooldown, so a skipped
-	// channel is only bypassed while other channels remain available. The
-	// per-user breaker keeps its hard semantics. The auto-group state mutated
-	// by the first pass is restored before retrying.
-	entryRetry := param.GetRetry()
-	entryAutoGroupIndex, hadAutoGroupIndex := common.GetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex)
-	param.SetRetry(entryRetry)
-	if hadAutoGroupIndex {
-		common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, entryAutoGroupIndex)
-	} else {
-		common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, 0)
-	}
-	channel, selectGroup, err = selectChannelWithFilters(param, channelExclusionFilters(param, false))
-	if err == nil && channel != nil {
-		logger.LogWarn(param.Ctx, "cooldown channel served as last resort: model=%s channel=#%d", param.ModelName, channel.Id)
-	}
-	return channel, selectGroup, err
 }
 
 func pinnedTaskPluginIdentities(c *gin.Context, expected string) ([]int, []string) {
@@ -410,10 +447,10 @@ type ChannelSelectError struct {
 
 // SelectChannelForRequest resolves the channel for one attempt with the rules
 // shared by the HTTP distributor and the Responses WebSocket relay: a pinned
-// channel wins, then session affinity (first attempt only), then a random
-// eligible channel; every candidate must satisfy the request's channel
-// filters. The group the channel was chosen from is returned for auto-group
-// callers. The caller still applies SetupContextForSelectedChannel.
+// channel wins, then session affinity (first attempt only), then the health
+// ladder over the eligible candidates; every candidate must satisfy the
+// request's channel filters. The group the channel was chosen from is returned
+// for auto-group callers. The caller still applies SetupContextForSelectedChannel.
 func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam) (*model.Channel, string, *ChannelSelectError) {
 	constraints := GetChannelConstraints(c)
 	if pin, found, overridden := constraints.ResolvedPin(); found {
@@ -494,6 +531,13 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 			}
 		}
 		if channel == nil {
+			// The pool has candidates but every one of them is in cooldown and
+			// the operator asked for fail_fast: serve nothing rather than a
+			// known-bad pair. Mark it so the retry loop can tell this apart from
+			// "this group never served the model".
+			if len(channelSoftExclusions(retry, modelName).entries) > 0 {
+				common.SetContextKey(c, constant.ContextKeyChannelFallback, model.FallbackSoft)
+			}
 			return nil, selectGroup, &ChannelSelectError{
 				StatusCode: http.StatusServiceUnavailable, Code: types.ErrorCodeModelNotFound, MessageID: i18n.MsgDistributorNoAvailableChannel,
 				Params: map[string]any{"Group": usingGroup, "Model": modelName}, NoAvailableChannel: true,

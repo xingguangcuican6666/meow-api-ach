@@ -28,10 +28,12 @@ import (
 )
 
 // Per-(channel, model) cooldown breaker. Every real upstream attempt (retries
-// included) feeds its outcome into the (channel, model) pair it used — when a
-// channel's model mapping resolves one requested name to an ordered queue of
-// upstream models, that is the upstream model the attempt actually used, so
-// each mapped model cools down independently; after
+// included) feeds its outcome into the (channel, requested model) pair it used,
+// so channel selection can look the pair up directly. When a channel's model
+// mapping resolves the requested name to an ordered queue of upstream models,
+// the extension continues to report cooldown state under the upstream model
+// actually attempted, and the routing outcome translates that key back to the
+// requested model before it reaches this breaker. After
 // routing_setting.cooldown_failure_threshold consecutive bad outcomes the pair
 // is skipped for an escalating cooldown that starts at
 // routing_setting.cooldown_base_seconds and doubles per extra bad outcome up to
@@ -53,8 +55,8 @@ import (
 // with retired channel/model combinations.
 
 type channelModelKey struct {
-	channelId int
-	model     string
+	channelId    int
+	requestModel string
 }
 
 type channelModelState struct {
@@ -63,6 +65,9 @@ type channelModelState struct {
 	cooldownUntil int64 // unix seconds
 	missingStreak int
 	missingUntil  int64 // unix seconds
+	// until is the furthest skip either way; it stays meaningful after the
+	// skip expires so last-resort selection can order pairs by recovery.
+	until int64
 }
 
 var (
@@ -94,34 +99,37 @@ func cleanupChannelCooldownStates() {
 }
 
 // RecordChannelAttemptOutcome feeds one real upstream attempt outcome into the
-// (channel, model) cooldown breaker.
-func RecordChannelAttemptOutcome(channelId int, modelName string, failed bool) {
+// (channel, requested model) cooldown breaker.
+func RecordChannelAttemptOutcome(channelId int, requestModel string, failed bool) {
 	if channelId <= 0 {
 		return
 	}
 	if failed {
-		recordChannelBadOutcome(channelId, modelName, false)
+		recordChannelBadOutcome(channelId, requestModel, false)
 		return
 	}
-	resetChannelCooldown(channelId, modelName)
+	resetChannelCooldown(channelId, requestModel)
 }
 
 // RecordChannelSlowFirstByte arms the cooldown when a measured streaming
 // first-byte latency exceeds routing_setting.slow_first_byte_seconds; slow bytes
 // count toward the same escalation streak as failures and arm the base
 // cooldown immediately, without waiting for the failure threshold.
-func RecordChannelSlowFirstByte(channelId int, modelName string, ttft time.Duration) {
+func RecordChannelSlowFirstByte(channelId int, requestModel string, ttft time.Duration) {
 	limit := model.CurrentRequestPolicy().Routing.SlowFirstByteSeconds
 	if channelId <= 0 || limit <= 0 || ttft <= time.Duration(limit)*time.Second {
 		return
 	}
-	recordChannelBadOutcome(channelId, modelName, true)
+	recordChannelBadOutcome(channelId, requestModel, true)
 }
 
-func recordChannelBadOutcome(channelId int, modelName string, immediate bool) {
+func recordChannelBadOutcome(channelId int, requestModel string, immediate bool) {
+	if !model.CurrentRequestPolicy().Routing.CooldownEnabled {
+		return
+	}
 	channelCooldownStatesMu.Lock()
 	defer channelCooldownStatesMu.Unlock()
-	key := channelModelKey{channelId: channelId, model: modelName}
+	key := channelModelKey{channelId: channelId, requestModel: requestModel}
 	state := channelCooldownStates[key]
 	if state == nil {
 		state = &channelModelState{}
@@ -131,8 +139,14 @@ func recordChannelBadOutcome(channelId int, modelName string, immediate bool) {
 	now := channelCooldownClock()
 	if cooldown := channelCooldownDuration(state.badStreak, immediate); cooldown > 0 {
 		state.cooldownUntil = now + int64(cooldown.Seconds())
+		state.promoteUntil()
 	}
 	state.lastBadAt = now
+}
+
+// promoteUntil records the furthest skip the pair currently owes.
+func (state *channelModelState) promoteUntil() {
+	state.until = max(state.until, state.cooldownUntil, state.missingUntil)
 }
 
 // channelCooldownDuration returns the cooldown owed by a streak of bad
@@ -159,10 +173,10 @@ func channelCooldownDuration(streak int, immediate bool) time.Duration {
 	return duration
 }
 
-func resetChannelCooldown(channelId int, modelName string) {
+func resetChannelCooldown(channelId int, requestModel string) {
 	channelCooldownStatesMu.Lock()
 	defer channelCooldownStatesMu.Unlock()
-	state := channelCooldownStates[channelModelKey{channelId: channelId, model: modelName}]
+	state := channelCooldownStates[channelModelKey{channelId: channelId, requestModel: requestModel}]
 	if state == nil {
 		return
 	}
@@ -170,6 +184,7 @@ func resetChannelCooldown(channelId int, modelName string) {
 	state.cooldownUntil = 0
 	state.missingStreak = 0
 	state.missingUntil = 0
+	state.until = 0
 }
 
 // RecordChannelFirstByteStall arms the base cooldown immediately after an
@@ -177,13 +192,13 @@ func resetChannelCooldown(channelId int, modelName string) {
 // streak is already counted by RecordChannelAttemptOutcome, so this only moves
 // the cooldown forward — a hung upstream must not absorb more requests while
 // the streak is still below the failure threshold.
-func RecordChannelFirstByteStall(channelId int, modelName string) {
-	if channelId <= 0 {
+func RecordChannelFirstByteStall(channelId int, requestModel string) {
+	if channelId <= 0 || !model.CurrentRequestPolicy().Routing.CooldownEnabled {
 		return
 	}
 	channelCooldownStatesMu.Lock()
 	defer channelCooldownStatesMu.Unlock()
-	key := channelModelKey{channelId: channelId, model: modelName}
+	key := channelModelKey{channelId: channelId, requestModel: requestModel}
 	state := channelCooldownStates[key]
 	if state == nil {
 		state = &channelModelState{}
@@ -195,6 +210,7 @@ func RecordChannelFirstByteStall(channelId int, modelName string) {
 			state.cooldownUntil = until
 		}
 	}
+	state.promoteUntil()
 	state.lastBadAt = now
 }
 
@@ -210,23 +226,23 @@ const channelModelMissingThreshold = 2
 // the upstream model actually used; callers pass additional keys (e.g. the
 // origin model of a single-entry mapping) when selection-time exclusion should
 // cover them too.
-func RecordChannelModelMissing(channelId int, modelNames ...string) {
-	if channelId <= 0 {
+func RecordChannelModelMissing(channelId int, requestModels ...string) {
+	if channelId <= 0 || !model.CurrentRequestPolicy().Routing.CooldownEnabled {
 		return
 	}
-	seen := make(map[string]struct{}, len(modelNames))
+	seen := make(map[string]struct{}, len(requestModels))
 	channelCooldownStatesMu.Lock()
 	defer channelCooldownStatesMu.Unlock()
 	now := channelCooldownClock()
-	for _, modelName := range modelNames {
-		if modelName == "" {
+	for _, requestModel := range requestModels {
+		if requestModel == "" {
 			continue
 		}
-		if _, dup := seen[modelName]; dup {
+		if _, dup := seen[requestModel]; dup {
 			continue
 		}
-		seen[modelName] = struct{}{}
-		key := channelModelKey{channelId: channelId, model: modelName}
+		seen[requestModel] = struct{}{}
+		key := channelModelKey{channelId: channelId, requestModel: requestModel}
 		state := channelCooldownStates[key]
 		if state == nil {
 			state = &channelModelState{}
@@ -240,6 +256,7 @@ func RecordChannelModelMissing(channelId int, modelNames ...string) {
 		if cooldown := time.Duration(model.CurrentRequestPolicy().Routing.ModelMissingCooldown) * time.Second; cooldown > 0 {
 			if until := now + int64(cooldown.Seconds()); until > state.missingUntil {
 				state.missingUntil = until
+				state.promoteUntil()
 			}
 		}
 	}
@@ -248,13 +265,13 @@ func RecordChannelModelMissing(channelId int, modelNames ...string) {
 // ChannelInErrorCooldown reports whether the channel is temporarily skipped
 // for the given model, either by the failure cooldown or the long
 // model-missing skip.
-func ChannelInErrorCooldown(channelId int, modelName string) bool {
+func ChannelInErrorCooldown(channelId int, requestModel string) bool {
 	if channelId <= 0 {
 		return false
 	}
 	channelCooldownStatesMu.Lock()
 	defer channelCooldownStatesMu.Unlock()
-	state := channelCooldownStates[channelModelKey{channelId: channelId, model: modelName}]
+	state := channelCooldownStates[channelModelKey{channelId: channelId, requestModel: requestModel}]
 	if state == nil {
 		return false
 	}
@@ -262,17 +279,21 @@ func ChannelInErrorCooldown(channelId int, modelName string) bool {
 	return now < state.cooldownUntil || now < state.missingUntil
 }
 
-// CooldownExcludedChannelIds lists the channels currently skipped for the
-// given model by the cooldown breaker.
-func CooldownExcludedChannelIds(modelName string) []int {
+// CooldownExcludedChannelStates lists the channels currently skipped for the
+// requested model, mapped to the unix second their skip ends.
+func CooldownExcludedChannelStates(requestModel string) map[int]int64 {
 	channelCooldownStatesMu.Lock()
 	defer channelCooldownStatesMu.Unlock()
 	now := channelCooldownClock()
-	var excluded []int
+	var excluded map[int]int64
 	for key, state := range channelCooldownStates {
-		if key.model == modelName && (now < state.cooldownUntil || now < state.missingUntil) {
-			excluded = append(excluded, key.channelId)
+		if key.requestModel != requestModel || (now >= state.cooldownUntil && now >= state.missingUntil) {
+			continue
 		}
+		if excluded == nil {
+			excluded = make(map[int]int64)
+		}
+		excluded[key.channelId] = max(state.cooldownUntil, state.missingUntil)
 	}
 	return excluded
 }

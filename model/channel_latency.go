@@ -23,7 +23,6 @@ package model
 import (
 	"sync"
 	"time"
-
 )
 
 // Per-(channel, model) first-byte latency tracker for weighted routing. Each
@@ -123,26 +122,34 @@ func RecordChannelTtft(channelId int, modelName string, ttft time.Duration) {
 	updateEWMA(aggregate, ttftMs)
 }
 
-// ChannelLatencyWeight returns the selection weight multiplier for the pair:
-// 1.0 when weighting is disabled or there is not enough data yet, otherwise
-// clamp(modelAverage / channelAverage, channelLatencyMinWeight, 1) so slower
-// than average pairs are demoted without ever being excluded.
-func ChannelLatencyWeight(channelId int, modelName string) float64 {
-	if channelId <= 0 || modelName == "" || !CurrentRequestPolicy().Routing.LatencyWeightingEnabled {
-		return 1
+// ChannelLatencyMultiplier returns the selection weight multiplier for the
+// pairs of one selection tier, keyed by channel id. Every pair gets 1.0 unless
+// its recent first-byte latency is slower than the model average, in which case
+// it gets clamp(modelAverage / channelAverage, channelLatencyMinWeight, 1) and
+// is demoted without ever being excluded. Weighting is disabled, or a pair has
+// too few samples, returns the neutral 1 as well. Both candidate sources use
+// this entry point so the latency demotion cannot drift apart.
+func ChannelLatencyMultiplier(channelIds []int, modelName string) map[int]float64 {
+	multipliers := make(map[int]float64, len(channelIds))
+	if modelName == "" || !CurrentRequestPolicy().Routing.LatencyWeightingEnabled {
+		return multipliers
 	}
 	channelLatencyStatesMu.Lock()
 	defer channelLatencyStatesMu.Unlock()
-	channelState := channelLatencyStates[channelLatencyKey{channelId: channelId, model: modelName}]
 	modelState := modelLatencyStates[modelName]
-	if channelState == nil || modelState == nil ||
-		channelState.samples < channelLatencyMinSamples || modelState.samples < modelLatencyMinSamples ||
-		channelState.ewmaMs <= 0 || modelState.ewmaMs <= 0 {
-		return 1
+	if modelState == nil || modelState.samples < modelLatencyMinSamples || modelState.ewmaMs <= 0 {
+		return multipliers
 	}
-	weight := modelState.ewmaMs / channelState.ewmaMs
-	if weight > 1 {
-		return 1
+	for _, channelId := range channelIds {
+		channelState := channelLatencyStates[channelLatencyKey{channelId: channelId, model: modelName}]
+		if channelState == nil || channelState.samples < channelLatencyMinSamples || channelState.ewmaMs <= 0 {
+			continue
+		}
+		weight := modelState.ewmaMs / channelState.ewmaMs
+		if weight > 1 {
+			continue
+		}
+		multipliers[channelId] = max(weight, channelLatencyMinWeight)
 	}
-	return max(weight, channelLatencyMinWeight)
+	return multipliers
 }

@@ -125,6 +125,21 @@ func SyncChannelCache(frequency int) {
 // Candidate is one channel that can serve a requested model in one of the
 // requested groups. Both candidate sources (memory index and abilities table)
 // produce the same type so one selector decides tiers and weights.
+// FallbackKind reports how the health ladder of a selection ended.
+type FallbackKind string
+
+const (
+	// FallbackNone means the selected channel is outside every health
+	// exclusion.
+	FallbackNone FallbackKind = ""
+	// FallbackSoft means the selected channel is in a cooldown and was served
+	// only because nothing healthy was left.
+	FallbackSoft FallbackKind = "soft"
+)
+
+// Candidate is one schedulable channel of a selection pool. Group names the
+// group the candidate was found under and decides the billing group of the
+// request that selects it.
 type Candidate struct {
 	Channel  *Channel
 	Group    string
@@ -228,11 +243,16 @@ func SelectCandidate(candidates []Candidate, priorityIndex int, modelName string
 	// "never"). A pair whose recent first-byte latency is slower than the model
 	// average is demoted to a floor of 1, so faster channels are preferred
 	// without excluding anyone.
+	channelIds := make([]int, len(inTier))
+	for i, candidate := range inTier {
+		channelIds[i] = candidate.Channel.Id
+	}
+	multipliers := ChannelLatencyMultiplier(channelIds, modelName)
 	weights := make([]int, len(inTier))
 	for i, candidate := range inTier {
 		weight := candidate.Weight
-		if latencyWeight := ChannelLatencyWeight(candidate.Channel.Id, modelName); latencyWeight < 1 {
-			weight = max(int(float64(weight)*latencyWeight), 1)
+		if multiplier := multipliers[candidate.Channel.Id]; multiplier < 1 {
+			weight = max(int(float64(weight)*multiplier), 1)
 		}
 		weights[i] = weight
 	}

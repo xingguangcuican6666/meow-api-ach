@@ -192,6 +192,101 @@ func TestCacheGetRandomSatisfiedChannelServesErrorRateCooldownChannelAsLastResor
 	require.NoError(t, err)
 	require.NotNil(t, channel)
 	assert.Equal(t, 2202, channel.Id)
+	assert.Equal(t, model.FallbackNone, newParam().LastFallback())
+}
+
+func TestCacheGetRandomSatisfiedChannelServesSoonestCoolingPairAsLastResort(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	const modelName = "cooldown-soonest-model"
+	createChannelSelectAutoGroupsChannel(t, db, 2211, "default", modelName)
+	createChannelSelectAutoGroupsChannel(t, db, 2212, "default", modelName)
+	model.InitChannelCache()
+
+	channelCooldownStatesMu.Lock()
+	channelCooldownStates = make(map[channelModelKey]*channelModelState)
+	channelCooldownStatesMu.Unlock()
+	t.Cleanup(func() {
+		channelCooldownStatesMu.Lock()
+		channelCooldownStates = make(map[channelModelKey]*channelModelState)
+		channelCooldownStatesMu.Unlock()
+	})
+
+	gin.SetMode(gin.TestMode)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+	newParam := func() *RetryParam {
+		retry := 0
+		return &RetryParam{
+			Ctx:         ctx,
+			TokenGroup:  "default",
+			ModelName:   modelName,
+			RequestPath: "/v1/chat/completions",
+			Retry:       &retry,
+		}
+	}
+
+	// 2211 escalates to a long skip, 2212 only arms the base cooldown: both are
+	// skipped, and the request is served by the pair that recovers first.
+	for i := 0; i < 7; i++ {
+		RecordChannelAttemptOutcome(2211, modelName, true)
+	}
+	for i := 0; i < 5; i++ {
+		RecordChannelAttemptOutcome(2212, modelName, true)
+	}
+	require.True(t, ChannelInErrorCooldown(2211, modelName))
+	require.True(t, ChannelInErrorCooldown(2212, modelName))
+
+	param := newParam()
+	channel, _, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, 2212, channel.Id)
+	assert.Equal(t, model.FallbackSoft, param.LastFallback())
+
+	// fail_fast keeps the 503 instead of degrading to a cooling pair.
+	setRoutingFieldForTest(t, func(s *operation_setting.RoutingSetting) { s.LastResortMode = "fail_fast" })
+	channel, _, err = CacheGetRandomSatisfiedChannel(newParam())
+	require.NoError(t, err)
+	assert.Nil(t, channel)
+}
+
+func TestCacheGetRandomSatisfiedChannelRefusesWhenBreakerEmptiesThePool(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	const modelName = "breaker-only-model"
+	createChannelSelectAutoGroupsChannel(t, db, 2213, "default", modelName)
+	model.InitChannelCache()
+
+	userChannelFailuresMu.Lock()
+	userChannelFailures = make(map[int]map[int]*userChannelFailureState)
+	userChannelFailuresMu.Unlock()
+	t.Cleanup(func() {
+		userChannelFailuresMu.Lock()
+		userChannelFailures = make(map[int]map[int]*userChannelFailureState)
+		userChannelFailuresMu.Unlock()
+	})
+
+	gin.SetMode(gin.TestMode)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+	common.SetContextKey(ctx, constant.ContextKeyUserId, 8)
+	ctx.Set("id", 8)
+	for i := 0; i < 5; i++ {
+		RecordUserChannelFailure(8, 2213, "upstream_error", "failure")
+	}
+	require.Equal(t, []int{2213}, UserExcludedChannelIDs(8))
+
+	// The only candidate is hard-broken for this user: the per-user breaker
+	// pauses instead of pinning the request to one failing channel.
+	retry := 0
+	channel, _, err := CacheGetRandomSatisfiedChannel(&RetryParam{
+		Ctx:         ctx,
+		TokenGroup:  "default",
+		ModelName:   modelName,
+		RequestPath: "/v1/chat/completions",
+		Retry:       &retry,
+	})
+	require.ErrorIs(t, err, model.ErrUserChannelsExhausted)
+	assert.Nil(t, channel)
 }
 
 // setupModelOperatorSetting snapshots the model operator setting globals so a

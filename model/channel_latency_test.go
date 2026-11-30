@@ -58,11 +58,11 @@ func setupChannelLatencyTest(t *testing.T) {
 	})
 }
 
-func TestChannelLatencyWeight(t *testing.T) {
+func TestChannelLatencyMultiplier(t *testing.T) {
 	setupChannelLatencyTest(t)
 
-	// Without data every pair is neutral.
-	assert.Equal(t, 1.0, ChannelLatencyWeight(42, "gpt-4o"))
+	// Without data every pair is neutral: absent from the multiplier map.
+	assert.Empty(t, ChannelLatencyMultiplier([]int{42}, "gpt-4o"))
 
 	// Model-wide aggregate over ten channels at ~2000ms.
 	for id := 1; id <= 10; id++ {
@@ -77,13 +77,14 @@ func TestChannelLatencyWeight(t *testing.T) {
 		RecordChannelTtft(43, "gpt-4o", 2*time.Second)
 	}
 
-	weightSlow := ChannelLatencyWeight(42, "gpt-4o")
-	assert.Less(t, weightSlow, 0.5, "a 3x slower pair must be clearly demoted")
-	assert.GreaterOrEqual(t, weightSlow, 0.1, "the demotion floor keeps a share of traffic")
-	assert.Equal(t, 1.0, ChannelLatencyWeight(43, "gpt-4o"), "an average pair keeps its full weight")
-	assert.Equal(t, 1.0, ChannelLatencyWeight(44, "gpt-4o"), "a pair without its own samples stays neutral")
+	multipliers := ChannelLatencyMultiplier([]int{42, 43, 44}, "gpt-4o")
+	require.Contains(t, multipliers, 42)
+	assert.Less(t, multipliers[42], 0.5, "a 3x slower pair must be clearly demoted")
+	assert.GreaterOrEqual(t, multipliers[42], 0.1, "the demotion floor keeps a share of traffic")
+	assert.NotContains(t, multipliers, 43, "an average pair keeps its full weight")
+	assert.NotContains(t, multipliers, 44, "a pair without its own samples stays neutral")
 
 	// Disabling the switch restores neutral weights.
 	setLatencyWeightingForTest(t, false)
-	assert.Equal(t, 1.0, ChannelLatencyWeight(42, "gpt-4o"))
+	assert.Empty(t, ChannelLatencyMultiplier([]int{42}, "gpt-4o"))
 }

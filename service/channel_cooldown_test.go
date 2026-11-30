@@ -74,12 +74,12 @@ func TestChannelCooldownArmsAfterConsecutiveFailures(t *testing.T) {
 	// The fifth consecutive failure arms the base 30s skip.
 	RecordChannelAttemptOutcome(42, "gpt-4o", true)
 	assert.True(t, ChannelInErrorCooldown(42, "gpt-4o"))
-	assert.Equal(t, []int{42}, CooldownExcludedChannelIds("gpt-4o"))
+	assert.Equal(t, map[int]int64{42: *now + 30}, CooldownExcludedChannelStates("gpt-4o"))
 
 	// The skip expires on its own without changing any channel state.
 	*now += 31
 	assert.False(t, ChannelInErrorCooldown(42, "gpt-4o"))
-	assert.Empty(t, CooldownExcludedChannelIds("gpt-4o"))
+	assert.Empty(t, CooldownExcludedChannelStates("gpt-4o"))
 }
 
 func TestChannelCooldownEscalatesWithStreak(t *testing.T) {
@@ -160,8 +160,9 @@ func TestChannelCooldownIsolatesModelAndChannel(t *testing.T) {
 	assert.True(t, ChannelInErrorCooldown(42, "gpt-4o"))
 	assert.False(t, ChannelInErrorCooldown(42, "claude-3"), "other models of the same channel stay usable")
 	assert.False(t, ChannelInErrorCooldown(43, "gpt-4o"), "other channels stay usable")
-	assert.Empty(t, CooldownExcludedChannelIds("claude-3"))
-	assert.Equal(t, []int{42}, CooldownExcludedChannelIds("gpt-4o"))
+	assert.Empty(t, CooldownExcludedChannelStates("claude-3"))
+	assert.Contains(t, CooldownExcludedChannelStates("gpt-4o"), 42)
+	assert.NotContains(t, CooldownExcludedChannelStates("gpt-4o"), 43)
 }
 
 func TestChannelModelMissingArmsLongSkip(t *testing.T) {
@@ -174,7 +175,7 @@ func TestChannelModelMissingArmsLongSkip(t *testing.T) {
 	// The second consecutive miss skips the pair for the long duration.
 	RecordChannelModelMissing(42, "gpt-4o")
 	assert.True(t, ChannelInErrorCooldown(42, "gpt-4o"))
-	assert.Equal(t, []int{42}, CooldownExcludedChannelIds("gpt-4o"))
+	assert.Equal(t, map[int]int64{42: *now + 3600}, CooldownExcludedChannelStates("gpt-4o"))
 
 	// The missing skip outlasts even the capped failure cooldown.
 	*now += 1801
@@ -198,7 +199,7 @@ func TestChannelModelMissingClearedBySuccess(t *testing.T) {
 	// A success clears a misjudged missing skip and the miss streak.
 	RecordChannelAttemptOutcome(42, "gpt-4o", false)
 	assert.False(t, ChannelInErrorCooldown(42, "gpt-4o"))
-	assert.Empty(t, CooldownExcludedChannelIds("gpt-4o"))
+	assert.Empty(t, CooldownExcludedChannelStates("gpt-4o"))
 	RecordChannelModelMissing(42, "gpt-4o")
 	assert.False(t, ChannelInErrorCooldown(42, "gpt-4o"), "the miss streak must restart after a success")
 }
