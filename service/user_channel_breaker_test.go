@@ -24,8 +24,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+)
+
+// userChannelFailureThreshold and userChannelFailureWindow document the
+// breaker tuning the tests exercise; the live values come from routing_setting.
+const (
+	userChannelFailureThreshold int64 = 5
+	userChannelFailureWindow          = 5 * time.Minute
 )
 
 // setupUserChannelBreakerTest isolates the breaker state and replaces the
@@ -37,6 +45,20 @@ func setupUserChannelBreakerTest(t *testing.T) *int64 {
 	userChannelFailuresMu.Unlock()
 	now := int64(1_000_000)
 	userChannelBreakerNow = func() int64 { return now }
+	setRoutingSettingForTest(t, operation_setting.RoutingSetting{
+		LastResortMode:           "serve",
+		CooldownEnabled:          true,
+		CooldownFailureThreshold: 5,
+		CooldownBaseSeconds:      30,
+		CooldownMaxSeconds:       1800,
+		SlowFirstByteSeconds:     90,
+		ModelMissingCooldown:     3600,
+		LatencyWeightingEnabled:  true,
+		BreakerEnabled:           true,
+		BreakerFailureThreshold:  5,
+		BreakerWindowSeconds:     300,
+		RetryTimes:               3,
+	})
 	t.Cleanup(func() {
 		userChannelFailuresMu.Lock()
 		userChannelFailures = make(map[int]map[int]*userChannelFailureState)
@@ -49,12 +71,12 @@ func setupUserChannelBreakerTest(t *testing.T) *int64 {
 func TestUserChannelBreakerExcludesOnlyAfterThresholdWithinWindow(t *testing.T) {
 	now := setupUserChannelBreakerTest(t)
 
-	for i := 0; i < userChannelFailureThreshold; i++ {
+	for i := int64(0); i < userChannelFailureThreshold-1; i++ {
 		RecordUserChannelFailure(7, 42, "upstream_error", "failure")
-		assert.Empty(t, UserExcludedChannelIDs(7), "failures within the threshold must not exclude the channel")
+		assert.Empty(t, UserExcludedChannelIDs(7), "failures below the threshold must not exclude the channel")
 	}
-	RecordUserChannelFailure(7, 42, "upstream_error", "sixth failure")
-	assert.Equal(t, []int{42}, UserExcludedChannelIDs(7))
+	RecordUserChannelFailure(7, 42, "upstream_error", "threshold failure")
+	assert.Equal(t, []int{42}, UserExcludedChannelIDs(7), "the threshold-th consecutive failure excludes the channel")
 	assert.True(t, IsUserChannelExcluded(7, 42))
 	assert.False(t, IsUserChannelExcluded(7, 43))
 	assert.False(t, IsUserChannelExcluded(8, 42), "the breaker must stay per user")
@@ -68,7 +90,7 @@ func TestUserChannelBreakerExcludesOnlyAfterThresholdWithinWindow(t *testing.T) 
 func TestUserChannelBreakerSuccessResetsTheStreak(t *testing.T) {
 	now := setupUserChannelBreakerTest(t)
 
-	for i := 0; i <= userChannelFailureThreshold; i++ {
+	for i := int64(0); i < userChannelFailureThreshold; i++ {
 		RecordUserChannelFailure(7, 42, "upstream_error", "failure")
 	}
 	require.Equal(t, []int{42}, UserExcludedChannelIDs(7))
@@ -76,7 +98,7 @@ func TestUserChannelBreakerSuccessResetsTheStreak(t *testing.T) {
 	ResetUserChannelFailures(7, 42)
 	assert.Empty(t, UserExcludedChannelIDs(7), "a real success on the channel must clear the streak")
 
-	for i := 0; i <= userChannelFailureThreshold; i++ {
+	for i := int64(0); i < userChannelFailureThreshold; i++ {
 		RecordUserChannelFailure(7, 42, "upstream_error", "failure")
 	}
 	assert.Equal(t, []int{42}, UserExcludedChannelIDs(7))
@@ -91,7 +113,7 @@ func TestUserChannelBreakerSuccessResetsTheStreak(t *testing.T) {
 func TestUserChannelBreakerWindowOnlyCountsRecentFailures(t *testing.T) {
 	now := setupUserChannelBreakerTest(t)
 
-	for i := 0; i < userChannelFailureThreshold; i++ {
+	for i := int64(0); i < userChannelFailureThreshold; i++ {
 		RecordUserChannelFailure(7, 42, "upstream_error", "failure")
 	}
 	// Continuing the streak after the window: the older failures no longer

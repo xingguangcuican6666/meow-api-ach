@@ -41,9 +41,23 @@ export type FilteringSettings = Pick<
   SecuritySettings,
   'CheckSensitiveEnabled' | 'CheckSensitiveOnPromptEnabled' | 'SensitiveWords'
 >
+export type RoutingHealthSettings = {
+  'routing_setting.last_resort_mode': 'serve' | 'fail_fast'
+  'routing_setting.cooldown_enabled': boolean
+  'routing_setting.cooldown_failure_threshold': number
+  'routing_setting.cooldown_base_seconds': number
+  'routing_setting.cooldown_max_seconds': number
+  'routing_setting.slow_first_byte_seconds': number
+  'routing_setting.model_missing_cooldown_seconds': number
+  'routing_setting.latency_weighting_enabled': boolean
+  'routing_setting.breaker_enabled': boolean
+  'routing_setting.breaker_failure_threshold': number
+  'routing_setting.breaker_window_seconds': number
+}
 export type RequestPolicySettings = RetrySettings &
   HealthSettings &
   FilteringSettings &
+  RoutingHealthSettings &
   Pick<ChannelAffinitySettings, keyof ChannelAffinitySettings> &
   ModelOperatorSettings
 
@@ -69,6 +83,17 @@ export const defaultRequestPolicySettings: RequestPolicySettings = {
   'channel_affinity_setting.rules': '[]',
   'model_operator_setting.enabled': false,
   'model_operator_setting.model_channel_map': '{}',
+  'routing_setting.last_resort_mode': 'serve',
+  'routing_setting.cooldown_enabled': true,
+  'routing_setting.cooldown_failure_threshold': 5,
+  'routing_setting.cooldown_base_seconds': 30,
+  'routing_setting.cooldown_max_seconds': 1800,
+  'routing_setting.slow_first_byte_seconds': 90,
+  'routing_setting.model_missing_cooldown_seconds': 3600,
+  'routing_setting.latency_weighting_enabled': true,
+  'routing_setting.breaker_enabled': true,
+  'routing_setting.breaker_failure_threshold': 5,
+  'routing_setting.breaker_window_seconds': 300,
   CheckSensitiveEnabled: false,
   CheckSensitiveOnPromptEnabled: false,
   SensitiveWords: '',

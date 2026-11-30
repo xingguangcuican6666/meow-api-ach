@@ -139,15 +139,9 @@ var QuotaRemindThreshold = 1000
 // use quota_setting.pre_consume_multiplier and the estimated input cost.
 var PreConsumedQuota = 500
 
-var RetryTimes = 3
-
-// Per-(channel, model) cooldown breaker tuning (service/channel_cooldown.go).
-var ChannelCooldownFailureThreshold = 5       // consecutive bad outcomes before the skip arms
-var ChannelCooldownBaseSeconds = 30           // initial skip duration
-var ChannelCooldownMaxSeconds = 1800          // escalation cap
-var ChannelSlowFirstByteSeconds = 90          // streaming first-byte limit (1min30s); 0 disables the slow skip
-var ChannelModelMissingCooldownSeconds = 3600 // model-missing (404) skip duration; 0 disables the missing skip
-var ChannelLatencyWeightingEnabled = true     // demote slow channels within a priority tier by recent TTFT
+// Routing tuning (retry budget, cooldown, breaker, latency demotion) lives in
+// setting/operation_setting.RoutingSetting and is read through
+// model.CurrentRequestPolicy().Routing.
 
 //var RootUserEmail = ""
 

@@ -27,7 +27,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 )
 
 func setupChannelCooldownTest(t *testing.T) *int64 {
@@ -37,11 +39,20 @@ func setupChannelCooldownTest(t *testing.T) *int64 {
 	channelCooldownStatesMu.Unlock()
 	now := int64(1_000_000)
 	channelCooldownClock = func() int64 { return now }
-	common.ChannelCooldownFailureThreshold = 5
-	common.ChannelCooldownBaseSeconds = 30
-	common.ChannelCooldownMaxSeconds = 1800
-	common.ChannelSlowFirstByteSeconds = 120
-	common.ChannelModelMissingCooldownSeconds = 3600
+	setRoutingSettingForTest(t, operation_setting.RoutingSetting{
+		LastResortMode:           "serve",
+		CooldownEnabled:          true,
+		CooldownFailureThreshold: 5,
+		CooldownBaseSeconds:      30,
+		CooldownMaxSeconds:       1800,
+		SlowFirstByteSeconds:     120,
+		ModelMissingCooldown:     3600,
+		LatencyWeightingEnabled:  true,
+		BreakerEnabled:           true,
+		BreakerFailureThreshold:  5,
+		BreakerWindowSeconds:     300,
+		RetryTimes:               3,
+	})
 	t.Cleanup(func() {
 		channelCooldownStatesMu.Lock()
 		channelCooldownStates = make(map[channelModelKey]*channelModelState)
@@ -135,7 +146,7 @@ func TestChannelSlowFirstByteArmsImmediately(t *testing.T) {
 	assert.False(t, ChannelInErrorCooldown(42, "gpt-4o"))
 
 	// Disabled slow detection (0) never skips.
-	common.ChannelSlowFirstByteSeconds = 0
+	setRoutingFieldForTest(t, func(s *operation_setting.RoutingSetting) { s.SlowFirstByteSeconds = 0 })
 	RecordChannelSlowFirstByte(42, "gpt-4o", 10*time.Minute)
 	assert.False(t, ChannelInErrorCooldown(42, "gpt-4o"))
 }
@@ -231,4 +242,33 @@ func TestChannelCooldownDurationTable(t *testing.T) {
 	// Long streaks cap at the configured maximum.
 	assert.Equal(t, 1800*time.Second, channelCooldownDuration(100, false))
 	assert.Equal(t, 1800*time.Second, channelCooldownDuration(100, true))
+}
+
+// setRoutingSettingForTest installs a routing setting for the duration of the
+// test and restores the previous one afterwards.
+func setRoutingSettingForTest(t *testing.T, setting operation_setting.RoutingSetting) {
+	t.Helper()
+	previous := *operation_setting.GetRoutingSetting()
+	operation_setting.SetRoutingSetting(setting)
+	refreshRequestPolicyForTest(t)
+	t.Cleanup(func() {
+		operation_setting.SetRoutingSetting(previous)
+		refreshRequestPolicyForTest(t)
+	})
+}
+
+// setRoutingFieldForTest mutates the live routing setting for one test.
+func setRoutingFieldForTest(t *testing.T, mutate func(*operation_setting.RoutingSetting)) {
+	t.Helper()
+	setting := *operation_setting.GetRoutingSetting()
+	mutate(&setting)
+	operation_setting.SetRoutingSetting(setting)
+	refreshRequestPolicyForTest(t)
+}
+
+func refreshRequestPolicyForTest(t *testing.T) {
+	t.Helper()
+	snapshot, err := model.BuildRequestPolicy(config.GlobalConfig.ExportAllConfigs())
+	require.NoError(t, err)
+	model.StoreRequestPolicySnapshot(snapshot)
 }

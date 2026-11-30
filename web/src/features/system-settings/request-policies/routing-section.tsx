@@ -40,8 +40,10 @@ import {
   createRoutingPolicySchema,
   routingPolicyFormValues,
   routingPolicyOptions,
+  withRoutingBaseCap,
   type RoutingPolicyFormValues,
 } from './routing-form'
+import { RoutingHealthSection } from './routing-health-section'
 import { useSavePolicy } from './use-save-policy'
 
 export function RoutingPolicySection() {
@@ -66,7 +68,10 @@ export function RoutingPolicySection() {
 function RoutingPolicyEditor(props: { config: PolicyConfig }) {
   const { t } = useTranslation()
   const mutation = useSavePolicy()
-  const schema = useMemo(() => createRoutingPolicySchema(t), [t])
+  const schema = useMemo(
+    () => withRoutingBaseCap(createRoutingPolicySchema(t), t),
+    [t]
+  )
   const defaults = useMemo(
     () => routingPolicyFormValues(props.config.options),
     [props.config.options]
@@ -166,6 +171,7 @@ function RoutingPolicyEditor(props: { config: PolicyConfig }) {
             )}
           />
           <RetrySection />
+          <RoutingHealthSection />
           {mutation.isError ? (
             <p role='alert' className='text-destructive text-sm'>
               {mutation.error.message}

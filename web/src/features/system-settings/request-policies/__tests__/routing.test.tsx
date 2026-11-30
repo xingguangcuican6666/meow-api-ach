@@ -52,6 +52,17 @@ const options = {
   AutomaticRetryStatusCodes: '429,500-503',
   'model_operator_setting.enabled': 'true',
   'model_operator_setting.model_channel_map': '{}',
+  'routing_setting.last_resort_mode': 'serve',
+  'routing_setting.cooldown_enabled': 'true',
+  'routing_setting.cooldown_failure_threshold': '5',
+  'routing_setting.cooldown_base_seconds': '30',
+  'routing_setting.cooldown_max_seconds': '1800',
+  'routing_setting.slow_first_byte_seconds': '90',
+  'routing_setting.model_missing_cooldown_seconds': '3600',
+  'routing_setting.latency_weighting_enabled': 'true',
+  'routing_setting.breaker_enabled': 'true',
+  'routing_setting.breaker_failure_threshold': '5',
+  'routing_setting.breaker_window_seconds': '300',
 }
 // The sole operator picker offers every channel, so the fixture lists two
 // enabled channels plus a disabled one and leaves an id gap for unknown
@@ -1109,4 +1120,48 @@ it('reports unavailable channel and model lists without dropping the mapping', a
   )
   expect(within(section).getByText('#1')).toBeVisible()
   expect(screen.getByText('model pinned')).toBeVisible()
+})
+
+it('a routing health change saves only the routing option it edits', async () => {
+  show()
+  fireEvent.change(
+    await screen.findByRole('spinbutton', { name: 'Failures before pausing' }),
+    { target: { value: '7' } }
+  )
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Save Changes' })
+  )
+  await waitFor(() =>
+    expect(api.patch).toHaveBeenCalledExactlyOnceWith(
+      '/api/option/request_policy',
+      { options: { 'routing_setting.cooldown_failure_threshold': '7' } }
+    )
+  )
+})
+
+it('an initial pause above the maximum pause blocks saving and names the field', async () => {
+  show()
+  fireEvent.change(
+    await screen.findByRole('spinbutton', { name: 'Maximum pause (seconds)' }),
+    { target: { value: '10' } }
+  )
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Save Changes' })
+  )
+  expect(
+    await screen.findByText(
+      'The initial pause must not exceed the maximum pause'
+    )
+  ).toBeVisible()
+  expect(api.patch).not.toHaveBeenCalled()
+})
+
+it('turning off channel pausing disables the pause fields', async () => {
+  show()
+  await userEvent.click(
+    await screen.findByRole('switch', { name: 'Pause failing channels' })
+  )
+  expect(
+    screen.getByRole('spinbutton', { name: 'Failures before pausing' })
+  ).toHaveAttribute('disabled')
 })

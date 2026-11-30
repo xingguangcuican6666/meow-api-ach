@@ -27,6 +27,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis/v8"
@@ -1018,9 +1019,7 @@ func TestResponsesHTTPHealthCountsFinalResult(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fixture := newResponsesWSBillingTest(t, `tier("request", fixed(0.002))`, func(*websocket.Conn, *http.Request) {})
-			oldRetries := common.RetryTimes
-			common.RetryTimes = 1
-			t.Cleanup(func() { common.RetryTimes = oldRetries })
+			setRetryTimesForTest(t, 1)
 			var attempts atomic.Int64
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
@@ -1331,4 +1330,23 @@ func TestResponsesWebSocketPreRoutingRejectionsFollowHealthClassification(t *tes
 			assert.Zero(t, successes)
 		})
 	}
+}
+
+// setRetryTimesForTest installs routing_setting.retry_times and refreshes the
+// request-policy snapshot the relay loops read.
+func setRetryTimesForTest(t *testing.T, retries int) {
+	t.Helper()
+	routing := *operation_setting.GetRoutingSetting()
+	previous := routing
+	routing.RetryTimes = retries
+	operation_setting.SetRoutingSetting(routing)
+	snapshot, err := model.BuildRequestPolicy(config.GlobalConfig.ExportAllConfigs())
+	require.NoError(t, err)
+	model.StoreRequestPolicySnapshot(snapshot)
+	t.Cleanup(func() {
+		operation_setting.SetRoutingSetting(previous)
+		snapshot, err := model.BuildRequestPolicy(config.GlobalConfig.ExportAllConfigs())
+		require.NoError(t, err)
+		model.StoreRequestPolicySnapshot(snapshot)
+	})
 }

@@ -84,6 +84,39 @@ export function createRoutingPolicySchema(t: TFunction) {
         }
       }),
     }),
+    routing_setting: z.object({
+      last_resort_mode: z.enum(['serve', 'fail_fast']),
+      cooldown_enabled: z.boolean(),
+      cooldown_failure_threshold: z.number().int().min(1),
+      cooldown_base_seconds: z.number().int().min(0),
+      cooldown_max_seconds: z.number().int().min(0),
+      slow_first_byte_seconds: z.number().int().min(0),
+      model_missing_cooldown_seconds: z.number().int().min(0),
+      latency_weighting_enabled: z.boolean(),
+      breaker_enabled: z.boolean(),
+      breaker_failure_threshold: z.number().int().min(1),
+      breaker_window_seconds: z.number().int().min(1),
+    }),
+  })
+}
+
+export type RoutingPolicySchema = ReturnType<typeof createRoutingPolicySchema>
+
+// The pause cap only constrains the initial pause when it is above zero; zero
+// disables the cap, so the server accepts any base in that case.
+export function withRoutingBaseCap(
+  schema: RoutingPolicySchema,
+  t: TFunction
+): RoutingPolicySchema {
+  return schema.superRefine((values, context) => {
+    const routing = values.routing_setting
+    if (routing.cooldown_max_seconds === 0) return
+    if (routing.cooldown_base_seconds <= routing.cooldown_max_seconds) return
+    context.addIssue({
+      code: 'custom',
+      path: ['routing_setting', 'cooldown_base_seconds'],
+      message: t('The initial pause must not exceed the maximum pause'),
+    })
   })
 }
 
@@ -116,6 +149,36 @@ export function routingPolicyFormValues(
       model_channel_map:
         options['model_operator_setting.model_channel_map'] || '{}',
     },
+    routing_setting: {
+      last_resort_mode: (options['routing_setting.last_resort_mode'] ||
+        'serve') as RoutingPolicyFormValues['routing_setting']['last_resort_mode'],
+      cooldown_enabled:
+        options['routing_setting.cooldown_enabled'] !== 'false',
+      cooldown_failure_threshold: Number(
+        options['routing_setting.cooldown_failure_threshold']
+      ),
+      cooldown_base_seconds: Number(
+        options['routing_setting.cooldown_base_seconds']
+      ),
+      cooldown_max_seconds: Number(
+        options['routing_setting.cooldown_max_seconds']
+      ),
+      slow_first_byte_seconds: Number(
+        options['routing_setting.slow_first_byte_seconds']
+      ),
+      model_missing_cooldown_seconds: Number(
+        options['routing_setting.model_missing_cooldown_seconds']
+      ),
+      latency_weighting_enabled:
+        options['routing_setting.latency_weighting_enabled'] !== 'false',
+      breaker_enabled: options['routing_setting.breaker_enabled'] !== 'false',
+      breaker_failure_threshold: Number(
+        options['routing_setting.breaker_failure_threshold']
+      ),
+      breaker_window_seconds: Number(
+        options['routing_setting.breaker_window_seconds']
+      ),
+    },
   }
 }
 
@@ -134,6 +197,12 @@ export function routingPolicyOptions(
     ...Object.fromEntries(
       Object.entries(values.model_operator_setting).map(([key, value]) => [
         `model_operator_setting.${key}`,
+        String(value),
+      ])
+    ),
+    ...Object.fromEntries(
+      Object.entries(values.routing_setting).map(([key, value]) => [
+        `routing_setting.${key}`,
         String(value),
       ])
     ),

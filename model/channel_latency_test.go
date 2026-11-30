@@ -24,9 +24,23 @@ import (
 	"testing"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+// setLatencyWeightingForTest flips routing_setting.latency_weighting_enabled
+// and refreshes the snapshot the selector reads.
+func setLatencyWeightingForTest(t *testing.T, enabled bool) {
+	t.Helper()
+	routing := *operation_setting.GetRoutingSetting()
+	routing.LatencyWeightingEnabled = enabled
+	operation_setting.SetRoutingSetting(routing)
+	snapshot, err := BuildRequestPolicy(config.GlobalConfig.ExportAllConfigs())
+	require.NoError(t, err)
+	StoreRequestPolicySnapshot(snapshot)
+}
 
 func setupChannelLatencyTest(t *testing.T) {
 	t.Helper()
@@ -34,7 +48,7 @@ func setupChannelLatencyTest(t *testing.T) {
 	channelLatencyStates = make(map[channelLatencyKey]*channelLatencyState)
 	modelLatencyStates = make(map[string]*channelLatencyState)
 	channelLatencyStatesMu.Unlock()
-	common.ChannelLatencyWeightingEnabled = true
+	setLatencyWeightingForTest(t, true)
 	t.Cleanup(func() {
 		channelLatencyStatesMu.Lock()
 		channelLatencyStates = make(map[channelLatencyKey]*channelLatencyState)
@@ -70,6 +84,6 @@ func TestChannelLatencyWeight(t *testing.T) {
 	assert.Equal(t, 1.0, ChannelLatencyWeight(44, "gpt-4o"), "a pair without its own samples stays neutral")
 
 	// Disabling the switch restores neutral weights.
-	common.ChannelLatencyWeightingEnabled = false
+	setLatencyWeightingForTest(t, false)
 	assert.Equal(t, 1.0, ChannelLatencyWeight(42, "gpt-4o"))
 }

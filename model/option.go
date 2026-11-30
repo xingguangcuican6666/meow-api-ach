@@ -179,13 +179,9 @@ func InitOptionMap() {
 	//common.OptionMap["ChatLink"] = common.ChatLink
 	//common.OptionMap["ChatLink2"] = common.ChatLink2
 	common.OptionMap["QuotaPerUnit"] = strconv.FormatFloat(common.QuotaPerUnit, 'f', -1, 64)
-	common.OptionMap["RetryTimes"] = strconv.Itoa(common.RetryTimes)
-	common.OptionMap["ChannelCooldownFailureThreshold"] = strconv.Itoa(common.ChannelCooldownFailureThreshold)
-	common.OptionMap["ChannelCooldownBaseSeconds"] = strconv.Itoa(common.ChannelCooldownBaseSeconds)
-	common.OptionMap["ChannelCooldownMaxSeconds"] = strconv.Itoa(common.ChannelCooldownMaxSeconds)
-	common.OptionMap["ChannelSlowFirstByteSeconds"] = strconv.Itoa(common.ChannelSlowFirstByteSeconds)
-	common.OptionMap["ChannelModelMissingCooldownSeconds"] = strconv.Itoa(common.ChannelModelMissingCooldownSeconds)
-	common.OptionMap["ChannelLatencyWeightingEnabled"] = strconv.FormatBool(common.ChannelLatencyWeightingEnabled)
+	// The legacy flat keys stay published for older clients; routing_setting
+	// is the single source the relay actually reads.
+	writeLegacyRoutingOptions(common.OptionMap, operation_setting.DefaultRoutingSetting)
 	common.OptionMap["DataExportInterval"] = strconv.Itoa(common.DataExportInterval)
 	common.OptionMap["DataExportDefaultTime"] = common.DataExportDefaultTime
 	common.OptionMap["DefaultCollapseSidebar"] = strconv.FormatBool(common.DefaultCollapseSidebar)
@@ -239,6 +235,7 @@ func loadOptionsFromDatabase() {
 		return
 	}
 	loadRegistrationGroupOptions(options)
+	applyStoredRoutingOptions(options)
 	passkeyOptions := make(map[string]string)
 	for _, option := range options {
 		if isRegistrationGroupOption(option.Key) {
@@ -248,12 +245,109 @@ func loadOptionsFromDatabase() {
 			passkeyOptions[option.Key] = option.Value
 			continue
 		}
+		if IsLegacyRoutingOptionKey(option.Key) {
+			// Already folded into routing_setting above; the flat key is only
+			// kept in the option map for older admin pages.
+			continue
+		}
 		err := updateOptionMap(option.Key, option.Value)
 		if err != nil {
 			common.SysLog("failed to update option map: " + err.Error())
 		}
 	}
 	applyPasskeyDomainOptions(passkeyOptions)
+}
+
+// writeLegacyRoutingOptions publishes the pre-routing_setting flat keys from
+// the routing setting, so clients that still read them see the same values.
+func writeLegacyRoutingOptions(options map[string]string, routing operation_setting.RoutingSetting) {
+	for key, field := range operation_setting.LegacyRoutingOptionKeys {
+		options[key] = routingFieldString(routing, field)
+	}
+}
+
+func routingFieldString(routing operation_setting.RoutingSetting, field string) string {
+	switch field {
+	case "retry_times":
+		return strconv.Itoa(routing.RetryTimes)
+	case "cooldown_failure_threshold":
+		return strconv.Itoa(routing.CooldownFailureThreshold)
+	case "cooldown_base_seconds":
+		return strconv.Itoa(routing.CooldownBaseSeconds)
+	case "cooldown_max_seconds":
+		return strconv.Itoa(routing.CooldownMaxSeconds)
+	case "slow_first_byte_seconds":
+		return strconv.Itoa(routing.SlowFirstByteSeconds)
+	case "model_missing_cooldown_seconds":
+		return strconv.Itoa(routing.ModelMissingCooldown)
+	case "latency_weighting_enabled":
+		return strconv.FormatBool(routing.LatencyWeightingEnabled)
+	}
+	return ""
+}
+
+// IsLegacyRoutingOptionKey reports whether key is one of the migrated flat
+// routing option keys.
+func IsLegacyRoutingOptionKey(key string) bool {
+	_, ok := operation_setting.LegacyRoutingOptionKeys[key]
+	return ok
+}
+
+// legacyRoutingField resolves a flat key to its routing_setting sub-key.
+func legacyRoutingField(key string) (string, bool) {
+	field, ok := operation_setting.LegacyRoutingOptionKeys[key]
+	return field, ok
+}
+
+// applyLegacyRoutingOption forwards a flat routing key to its
+// routing_setting.field. Called with the option-map lock held, so the routing
+// setting changes under the same lock its readers take through the snapshot.
+func applyLegacyRoutingOption(key, value string) {
+	field, ok := legacyRoutingField(key)
+	if !ok {
+		return
+	}
+	if err := operation_setting.ApplyRoutingSettingFields(operation_setting.GetRoutingSetting(), map[string]string{field: value}); err != nil {
+		common.SysLog("invalid routing option " + key + ": " + err.Error())
+	}
+}
+
+// applyStoredRoutingOptions folds every stored routing value, whether it was
+// written as routing_setting.field or as a legacy flat key, into the routing
+// setting before the request-policy snapshot is rebuilt. A value that fails
+// validation is logged and ignored, exactly like every other option that is
+// silently skipped on load.
+func applyStoredRoutingOptions(options []*Option) {
+	fields := map[string]string{}
+	legacy := map[string]string{}
+	for _, option := range options {
+		if field, ok := strings.CutPrefix(option.Key, "routing_setting."); ok {
+			if operation_setting.IsRoutingSettingField(field) {
+				fields[field] = option.Value
+			}
+			continue
+		}
+		if field, ok := legacyRoutingField(option.Key); ok {
+			legacy[field] = option.Value
+		}
+	}
+	if len(fields) > 0 {
+		if err := operation_setting.ApplyRoutingSettingFields(operation_setting.GetRoutingSetting(), fields); err != nil {
+			common.SysError("invalid routing setting: " + err.Error())
+		}
+	}
+	// A legacy flat key that predates routing_setting supplies the value when
+	// the new key was never written, so upgrades keep the operator's tuning.
+	for field, value := range legacy {
+		if _, present := fields[field]; present {
+			continue
+		}
+		if err := operation_setting.ApplyRoutingSettingFields(operation_setting.GetRoutingSetting(), map[string]string{field: value}); err != nil {
+			// The stored legacy value may be stale or out of range; the
+			// routing setting keeps its default instead.
+			continue
+		}
+	}
 }
 
 func SyncOptions(frequency int) {
@@ -279,6 +373,9 @@ func validateOptionValue(key string, value string) error {
 	}
 	if key == operation_setting.ModelOperatorMapOptionKey {
 		return operation_setting.ValidateModelOperatorMap(value)
+	}
+	if field, ok := strings.CutPrefix(key, "routing_setting."); ok && operation_setting.IsRoutingSettingField(field) {
+		return operation_setting.ApplyRoutingSettingFields(new(operation_setting.RoutingSetting), map[string]string{field: value})
 	}
 	if key == "MaxTokenAutoGroups" {
 		return setting.ValidateMaxTokenAutoGroups(value)
@@ -525,7 +622,7 @@ func UpdateOptionsBulk(values map[string]string) error {
 		}
 	}
 	if policySnapshot != nil {
-		requestPolicySnapshot.Store(policySnapshot)
+		storeRequestPolicySnapshot(policySnapshot)
 	}
 	return nil
 }
@@ -601,7 +698,9 @@ func updateOptionMap(key string, value string) (err error) {
 		case "EmptyResponseRetryInPlaceEnabled":
 			common.EmptyResponseRetryInPlaceEnabled = boolValue
 		case "ChannelLatencyWeightingEnabled":
-			common.ChannelLatencyWeightingEnabled = boolValue
+			// Legacy flat key; routing_setting.latency_weighting_enabled is the
+			// live value and is applied through ApplyRoutingSettingFields.
+			applyLegacyRoutingOption(key, value)
 		case "LogConsumeEnabled":
 			common.LogConsumeEnabled = boolValue
 		case "SanitizeUpstreamErrorEnabled":
@@ -834,18 +933,8 @@ func updateOptionMap(key string, value string) (err error) {
 		setting.ModelRequestRateLimitSuccessCount, _ = strconv.Atoi(value)
 	case "ModelRequestRateLimitGroup":
 		err = setting.UpdateModelRequestRateLimitGroupByJSONString(value)
-	case "RetryTimes":
-		common.RetryTimes, _ = strconv.Atoi(value)
-	case "ChannelCooldownFailureThreshold":
-		common.ChannelCooldownFailureThreshold, _ = strconv.Atoi(value)
-	case "ChannelCooldownBaseSeconds":
-		common.ChannelCooldownBaseSeconds, _ = strconv.Atoi(value)
-	case "ChannelCooldownMaxSeconds":
-		common.ChannelCooldownMaxSeconds, _ = strconv.Atoi(value)
-	case "ChannelSlowFirstByteSeconds":
-		common.ChannelSlowFirstByteSeconds, _ = strconv.Atoi(value)
-	case "ChannelModelMissingCooldownSeconds":
-		common.ChannelModelMissingCooldownSeconds, _ = strconv.Atoi(value)
+	case "RetryTimes", "ChannelCooldownFailureThreshold", "ChannelCooldownBaseSeconds", "ChannelCooldownMaxSeconds", "ChannelSlowFirstByteSeconds", "ChannelModelMissingCooldownSeconds":
+		applyLegacyRoutingOption(key, value)
 	case "DataExportInterval":
 		common.DataExportInterval, _ = strconv.Atoi(value)
 	case "DataExportDefaultTime":

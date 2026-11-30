@@ -24,7 +24,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
 )
 
 // Per-(channel, model) cooldown breaker. Every real upstream attempt (retries
@@ -32,11 +32,11 @@ import (
 // channel's model mapping resolves one requested name to an ordered queue of
 // upstream models, that is the upstream model the attempt actually used, so
 // each mapped model cools down independently; after
-// common.ChannelCooldownFailureThreshold consecutive bad outcomes the pair is
-// skipped for an escalating cooldown that starts at
-// common.ChannelCooldownBaseSeconds and doubles per extra bad outcome up to
-// common.ChannelCooldownMaxSeconds. A measured streaming first-byte latency
-// above common.ChannelSlowFirstByteSeconds is a bad outcome too and arms the
+// routing_setting.cooldown_failure_threshold consecutive bad outcomes the pair
+// is skipped for an escalating cooldown that starts at
+// routing_setting.cooldown_base_seconds and doubles per extra bad outcome up to
+// routing_setting.cooldown_max_seconds. A measured streaming first-byte latency
+// above routing_setting.slow_first_byte_seconds is a bad outcome too and arms the
 // base cooldown immediately, even below the failure threshold. Any successful
 // attempt resets the streak and clears the cooldown. The channel status itself
 // is never changed — the skip is advisory and expires on its own.
@@ -44,7 +44,7 @@ import (
 // Model-missing errors (upstream 404 model_not_found and equivalents) are
 // deterministic for the pair, so after channelModelMissingThreshold of them in
 // a row the pair is skipped for the much longer
-// common.ChannelModelMissingCooldownSeconds instead of the escalating failure
+// routing_setting.model_missing_cooldown_seconds instead of the escalating failure
 // cooldown, keeping requests away from a model the channel no longer serves
 // without disabling the channel. A success clears it, so a misjudged pair
 // recovers on its next attempt.
@@ -107,11 +107,11 @@ func RecordChannelAttemptOutcome(channelId int, modelName string, failed bool) {
 }
 
 // RecordChannelSlowFirstByte arms the cooldown when a measured streaming
-// first-byte latency exceeds common.ChannelSlowFirstByteSeconds; slow bytes
+// first-byte latency exceeds routing_setting.slow_first_byte_seconds; slow bytes
 // count toward the same escalation streak as failures and arm the base
 // cooldown immediately, without waiting for the failure threshold.
 func RecordChannelSlowFirstByte(channelId int, modelName string, ttft time.Duration) {
-	limit := common.ChannelSlowFirstByteSeconds
+	limit := model.CurrentRequestPolicy().Routing.SlowFirstByteSeconds
 	if channelId <= 0 || limit <= 0 || ttft <= time.Duration(limit)*time.Second {
 		return
 	}
@@ -140,20 +140,21 @@ func recordChannelBadOutcome(channelId int, modelName string, immediate bool) {
 // immediate (slow first byte) never arms less than the base. The shift is
 // clamped so long streaks cannot overflow the duration.
 func channelCooldownDuration(streak int, immediate bool) time.Duration {
-	base := time.Duration(common.ChannelCooldownBaseSeconds) * time.Second
+	routing := model.CurrentRequestPolicy().Routing
+	base := time.Duration(routing.CooldownBaseSeconds) * time.Second
 	if base <= 0 {
 		return 0
 	}
-	if !immediate && streak < common.ChannelCooldownFailureThreshold {
+	if !immediate && streak < routing.CooldownFailureThreshold {
 		return 0
 	}
-	shift := max(streak-common.ChannelCooldownFailureThreshold, 0)
+	shift := max(streak-routing.CooldownFailureThreshold, 0)
 	if shift > 16 {
 		shift = 16
 	}
 	duration := base << uint(shift)
-	if max := time.Duration(common.ChannelCooldownMaxSeconds) * time.Second; max > 0 && duration > max {
-		duration = max
+	if cap := time.Duration(routing.CooldownMaxSeconds) * time.Second; cap > 0 && duration > cap {
+		duration = cap
 	}
 	return duration
 }
@@ -189,7 +190,7 @@ func RecordChannelFirstByteStall(channelId int, modelName string) {
 		channelCooldownStates[key] = state
 	}
 	now := channelCooldownClock()
-	if base := time.Duration(common.ChannelCooldownBaseSeconds) * time.Second; base > 0 {
+	if base := time.Duration(model.CurrentRequestPolicy().Routing.CooldownBaseSeconds) * time.Second; base > 0 {
 		if until := now + int64(base.Seconds()); until > state.cooldownUntil {
 			state.cooldownUntil = until
 		}
@@ -205,7 +206,7 @@ const channelModelMissingThreshold = 2
 // RecordChannelModelMissing feeds a model-missing upstream error (404
 // model_not_found and equivalents) into the (channel, model) pairs. Once a
 // pair accumulates channelModelMissingThreshold consecutive misses it is
-// skipped for common.ChannelModelMissingCooldownSeconds. Attempts are keyed by
+// skipped for routing_setting.model_missing_cooldown_seconds. Attempts are keyed by
 // the upstream model actually used; callers pass additional keys (e.g. the
 // origin model of a single-entry mapping) when selection-time exclusion should
 // cover them too.
@@ -236,7 +237,7 @@ func RecordChannelModelMissing(channelId int, modelNames ...string) {
 		if state.missingStreak < channelModelMissingThreshold {
 			continue
 		}
-		if cooldown := time.Duration(common.ChannelModelMissingCooldownSeconds) * time.Second; cooldown > 0 {
+		if cooldown := time.Duration(model.CurrentRequestPolicy().Routing.ModelMissingCooldown) * time.Second; cooldown > 0 {
 			if until := now + int64(cooldown.Seconds()); until > state.missingUntil {
 				state.missingUntil = until
 			}

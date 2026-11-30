@@ -24,7 +24,7 @@ func setupChannelSelectAutoGroupsTest(t *testing.T) *gorm.DB {
 
 	originalDB := model.DB
 	originalMemoryCacheEnabled := common.MemoryCacheEnabled
-	originalRetryTimes := common.RetryTimes
+	originalRouting := *operation_setting.GetRoutingSetting()
 	originalAutoGroups := setting.AutoGroups2JsonString()
 	originalUsableGroups := setting.UserUsableGroups2JSONString()
 	originalGroupRatios := ratio_setting.GroupRatio2JSONString()
@@ -36,7 +36,12 @@ func setupChannelSelectAutoGroupsTest(t *testing.T) *gorm.DB {
 	require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.Ability{}))
 	model.DB = db
 	common.MemoryCacheEnabled = true
-	common.RetryTimes = 0
+	routing := originalRouting
+	routing.RetryTimes = 0
+	operation_setting.SetRoutingSetting(routing)
+	// channel_select.go reads the retry budget from the request-policy snapshot,
+	// so the snapshot has to be rebuilt before the first selection.
+	refreshRequestPolicyForTest(t)
 
 	require.NoError(t, setting.UpdateAutoGroupsByJsonString(`[]`))
 	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","vip":"VIP"}`))
@@ -46,11 +51,15 @@ func setupChannelSelectAutoGroupsTest(t *testing.T) *gorm.DB {
 	t.Cleanup(func() {
 		model.DB = originalDB
 		common.MemoryCacheEnabled = originalMemoryCacheEnabled
-		common.RetryTimes = originalRetryTimes
+		operation_setting.SetRoutingSetting(originalRouting)
 		require.NoError(t, setting.UpdateAutoGroupsByJsonString(originalAutoGroups))
 		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(originalUsableGroups))
 		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(originalGroupRatios))
 		require.NoError(t, setting.UpdateMaxTokenAutoGroups(fmt.Sprintf("%d", originalMaxTokenAutoGroups)))
+
+		// The routing setting drives the request-policy snapshot the selectors
+		// read; rebuild it from the restored registered configs.
+		refreshRequestPolicyForTest(t)
 
 		if originalMemoryCacheEnabled && originalDB != nil &&
 			originalDB.Migrator().HasTable(&model.Channel{}) && originalDB.Migrator().HasTable(&model.Ability{}) {

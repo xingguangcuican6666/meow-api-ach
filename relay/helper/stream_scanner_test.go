@@ -13,9 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -613,12 +614,10 @@ func TestStreamStalledBeforeFirstByte(t *testing.T) {
 func TestStreamScannerHandler_PreFirstByteDeadline(t *testing.T) {
 	// Not parallel: modifies global knobs.
 	oldTimeout := constant.StreamingTimeout
-	oldSlow := common.ChannelSlowFirstByteSeconds
 	constant.StreamingTimeout = 30
-	common.ChannelSlowFirstByteSeconds = 1
+	setSlowFirstByteForTest(t, 1)
 	t.Cleanup(func() {
 		constant.StreamingTimeout = oldTimeout
-		common.ChannelSlowFirstByteSeconds = oldSlow
 	})
 
 	pr, pw := io.Pipe()
@@ -650,12 +649,10 @@ func TestStreamScannerHandler_PreFirstByteDeadline(t *testing.T) {
 func TestStreamScannerHandler_FirstByteRestoresFullIdleTimeout(t *testing.T) {
 	// Not parallel: modifies global knobs.
 	oldTimeout := constant.StreamingTimeout
-	oldSlow := common.ChannelSlowFirstByteSeconds
 	constant.StreamingTimeout = 30
-	common.ChannelSlowFirstByteSeconds = 1
+	setSlowFirstByteForTest(t, 1)
 	t.Cleanup(func() {
 		constant.StreamingTimeout = oldTimeout
-		common.ChannelSlowFirstByteSeconds = oldSlow
 	})
 
 	pr, pw := io.Pipe()
@@ -686,4 +683,23 @@ func TestStreamScannerHandler_FirstByteRestoresFullIdleTimeout(t *testing.T) {
 	assert.False(t, StreamStalledBeforeFirstByte(info), "a stream past its first byte is not a stall")
 	require.NotNil(t, info.StreamStatus)
 	assert.Equal(t, relaycommon.StreamEndReasonDone, info.StreamStatus.EndReason)
+}
+
+// setSlowFirstByteForTest installs routing_setting.slow_first_byte_seconds and
+// refreshes the request-policy snapshot the scanner reads.
+func setSlowFirstByteForTest(t *testing.T, seconds int) {
+	t.Helper()
+	routing := *operation_setting.GetRoutingSetting()
+	previous := routing
+	routing.SlowFirstByteSeconds = seconds
+	operation_setting.SetRoutingSetting(routing)
+	snapshot, err := model.BuildRequestPolicy(config.GlobalConfig.ExportAllConfigs())
+	require.NoError(t, err)
+	model.StoreRequestPolicySnapshot(snapshot)
+	t.Cleanup(func() {
+		operation_setting.SetRoutingSetting(previous)
+		snapshot, err := model.BuildRequestPolicy(config.GlobalConfig.ExportAllConfigs())
+		require.NoError(t, err)
+		model.StoreRequestPolicySnapshot(snapshot)
+	})
 }

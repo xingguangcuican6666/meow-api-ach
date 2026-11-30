@@ -24,6 +24,7 @@ import (
 type RequestPolicySnapshot struct {
 	Affinity        operation_setting.ChannelAffinitySetting
 	ModelOperator   operation_setting.ModelOperatorSetting
+	Routing         operation_setting.RoutingSetting
 	RetryTimes      int
 	RetryCodes      []operation_setting.StatusCodeRange
 	DisableCodes    []operation_setting.StatusCodeRange
@@ -43,6 +44,7 @@ func requestPolicyDefaultOptions() map[string]string {
 	for prefix, value := range map[string]any{
 		"channel_affinity_setting.": operation_setting.GetChannelAffinitySetting(),
 		"model_operator_setting.":   operation_setting.GetModelOperatorSetting(),
+		"routing_setting.":          operation_setting.GetRoutingSetting(),
 		"monitor_setting.":          operation_setting.GetMonitorSetting(),
 	} {
 		fields, err := config.ConfigToMap(value)
@@ -53,7 +55,7 @@ func requestPolicyDefaultOptions() map[string]string {
 			defaults[prefix+field] = value
 		}
 	}
-	defaults["RetryTimes"] = strconv.Itoa(common.RetryTimes)
+	defaults["RetryTimes"] = strconv.Itoa(operation_setting.DefaultRoutingSetting.RetryTimes)
 	defaults["AutomaticRetryStatusCodes"] = operation_setting.AutomaticRetryStatusCodesToString()
 	defaults["AutomaticDisableStatusCodes"] = operation_setting.AutomaticDisableStatusCodesToString()
 	defaults["AutomaticDisableKeywords"] = operation_setting.AutomaticDisableKeywordsToString()
@@ -71,6 +73,9 @@ func IsRequestPolicyOption(key string) bool {
 		return true
 	}
 	if strings.HasPrefix(key, "model_operator_setting.") {
+		return true
+	}
+	if strings.HasPrefix(key, "routing_setting.") {
 		return true
 	}
 	switch key {
@@ -105,6 +110,7 @@ func BuildRequestPolicy(options map[string]string) (*RequestPolicySnapshot, erro
 	snapshot := &RequestPolicySnapshot{Options: raw}
 	affinityFields := map[string]string{}
 	operatorFields := map[string]string{}
+	routingFields := map[string]string{}
 	for key, value := range raw {
 		if field, ok := strings.CutPrefix(key, "channel_affinity_setting."); ok {
 			switch field {
@@ -121,6 +127,12 @@ func BuildRequestPolicy(options map[string]string) (*RequestPolicySnapshot, erro
 				return nil, fmt.Errorf("unknown model operator option: %s", key)
 			}
 			operatorFields[field] = value
+		}
+		if field, ok := strings.CutPrefix(key, "routing_setting."); ok {
+			if !operation_setting.IsRoutingSettingField(field) {
+				return nil, fmt.Errorf("unknown routing option: %s", key)
+			}
+			routingFields[field] = value
 		}
 	}
 	// Decode through JSON so malformed scalar/array values cannot be silently ignored.
@@ -161,10 +173,23 @@ func BuildRequestPolicy(options map[string]string) (*RequestPolicySnapshot, erro
 			return nil, err
 		}
 	}
-	snapshot.RetryTimes, err = strconv.Atoi(raw["RetryTimes"])
-	if err != nil || snapshot.RetryTimes < 0 || snapshot.RetryTimes == math.MaxInt {
-		return nil, fmt.Errorf("retry times must be a non-negative integer with room for the initial attempt")
+	snapshot.Routing = operation_setting.DefaultRoutingSetting
+	if err := operation_setting.ApplyRoutingSettingFields(&snapshot.Routing, routingFields); err != nil {
+		return nil, err
 	}
+	// RetryTimes is the legacy flat key for routing_setting.retry_times. It is
+	// still accepted so existing clients and stored options keep working; when
+	// both are written explicitly the flat key wins, matching the admin UI it
+	// came from. Only an explicit value counts: the flat default must not
+	// outvote a configured routing_setting.retry_times.
+	if rawRetry, ok := options["RetryTimes"]; ok {
+		retryTimes, err := strconv.Atoi(rawRetry)
+		if err != nil || retryTimes < 0 || retryTimes == math.MaxInt {
+			return nil, fmt.Errorf("retry times must be a non-negative integer with room for the initial attempt")
+		}
+		snapshot.Routing.RetryTimes = retryTimes
+	}
+	snapshot.RetryTimes = snapshot.Routing.RetryTimes
 	snapshot.AutoDisable, err = strconv.ParseBool(raw["AutomaticDisableChannelEnabled"])
 	if err != nil {
 		return nil, err
@@ -237,6 +262,18 @@ func BuildRequestPolicy(options map[string]string) (*RequestPolicySnapshot, erro
 	return snapshot, nil
 }
 
+// storeRequestPolicySnapshot publishes a validated snapshot and mirrors its
+// routing setting into the registered config object, so ExportAllConfigs and
+// the flat legacy keys always agree with what the relay reads.
+func StoreRequestPolicySnapshot(snapshot *RequestPolicySnapshot) {
+	storeRequestPolicySnapshot(snapshot)
+}
+
+func storeRequestPolicySnapshot(snapshot *RequestPolicySnapshot) {
+	requestPolicySnapshot.Store(snapshot)
+	operation_setting.SetRoutingSetting(snapshot.Routing)
+}
+
 func refreshRequestPolicySnapshot() error {
 	common.OptionMapRWMutex.RLock()
 	options := make(map[string]string)
@@ -248,7 +285,7 @@ func refreshRequestPolicySnapshot() error {
 	common.OptionMapRWMutex.RUnlock()
 	snapshot, err := BuildRequestPolicy(options)
 	if err == nil {
-		requestPolicySnapshot.Store(snapshot)
+		storeRequestPolicySnapshot(snapshot)
 	}
 	return err
 }
@@ -259,11 +296,21 @@ func UpdateRequestPolicyOptions(values map[string]string) error {
 	requestPolicyOptionMutex.Lock()
 	defer requestPolicyOptionMutex.Unlock()
 	options := maps.Clone(CurrentRequestPolicy().Options)
+	// The flat retry key aliases routing_setting.retry_times; a write to one
+	// must not be silently overridden by a stale default of the other.
+	_, writesRetry := values["RetryTimes"]
+	_, writesRoutingRetry := values["routing_setting.retry_times"]
 	for key, value := range values {
 		if !IsRequestPolicyOption(key) {
 			return fmt.Errorf("not a request policy option: %s", key)
 		}
 		options[key] = value
+		if key == "routing_setting.retry_times" && !writesRetry {
+			delete(options, "RetryTimes")
+		}
+		if key == "RetryTimes" && !writesRoutingRetry {
+			delete(options, "routing_setting.retry_times")
+		}
 	}
 	snapshot, err := BuildRequestPolicy(options)
 	if err != nil {
@@ -288,6 +335,6 @@ func UpdateRequestPolicyOptions(values map[string]string) error {
 			return err
 		}
 	}
-	requestPolicySnapshot.Store(snapshot)
+	storeRequestPolicySnapshot(snapshot)
 	return nil
 }

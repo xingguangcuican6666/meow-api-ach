@@ -24,16 +24,17 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/QuantumNous/new-api/model"
 )
 
 // Per-user channel breaker. When a user's real requests keep failing on one
 // channel, later requests from that user skip the channel until the latest
 // failure falls outside the window. Only the first upstream attempt of a
 // request is recorded: gateway-side retries inside one request are not the
-// user's own requests and must not move the counter.
+// user's own requests and must not move the counter. The threshold, window
+// and on/off switch live in routing_setting (breaker_*).
 const (
-	userChannelFailureThreshold    = 5               // excluded once consecutive failures exceed 5
-	userChannelFailureWindow       = 5 * time.Minute // failures older than this no longer count
 	userChannelFailureSweepSeconds = 60
 	userChannelFailureMessageLimit = 512
 )
@@ -56,7 +57,11 @@ var (
 var userChannelBreakerNow = func() int64 { return time.Now().Unix() }
 
 func userChannelWindowSeconds() int64 {
-	return int64(userChannelFailureWindow / time.Second)
+	window := model.CurrentRequestPolicy().Routing.BreakerWindowSeconds
+	if window < 1 {
+		window = 1
+	}
+	return int64(window)
 }
 
 // RecordUserChannelFailure bumps the consecutive failure count of one channel
@@ -113,7 +118,8 @@ func ResetUserChannelFailures(userId, channelId int) {
 // UserExcludedChannelIDs lists the channels the user must skip because their
 // consecutive failure streak exceeds the threshold and is still in the window.
 func UserExcludedChannelIDs(userId int) []int {
-	if userId <= 0 {
+	routing := model.CurrentRequestPolicy().Routing
+	if userId <= 0 || !routing.BreakerEnabled {
 		return nil
 	}
 	userChannelFailuresMu.Lock()
@@ -135,7 +141,7 @@ func UserExcludedChannelIDs(userId int) []int {
 // IsUserChannelExcluded reports whether one channel is currently skipped for
 // the user, for callers that check a single candidate channel.
 func IsUserChannelExcluded(userId, channelId int) bool {
-	if userId <= 0 || channelId <= 0 {
+	if userId <= 0 || channelId <= 0 || !model.CurrentRequestPolicy().Routing.BreakerEnabled {
 		return false
 	}
 	userChannelFailuresMu.Lock()
@@ -177,7 +183,7 @@ func FirstUserChannelFailure(userId int) (errorCode, message string, ok bool) {
 }
 
 func userChannelFailureHot(state *userChannelFailureState, now int64) bool {
-	return state.streak > userChannelFailureThreshold && now-state.lastFailureAt < userChannelWindowSeconds()
+	return state.streak >= model.CurrentRequestPolicy().Routing.BreakerFailureThreshold && now-state.lastFailureAt < userChannelWindowSeconds()
 }
 
 func sweepUserChannelFailuresLocked(now int64) {

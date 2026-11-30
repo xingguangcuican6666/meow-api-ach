@@ -184,7 +184,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	// only one that feeds the per-user channel breaker.
 	attemptedOnce := false
 
-	for ; retryParam.GetRetry() <= common.RetryTimes; retryParam.IncreaseRetry() {
+	for ; retryParam.GetRetry() <= model.CurrentRequestPolicy().Routing.RetryTimes; retryParam.IncreaseRetry() {
 		relayInfo.StreamStatus = nil
 		relayInfo.PerformanceBusinessRejection = false
 		relayInfo.PerformanceOutputTokens = 0
@@ -304,7 +304,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		if disabledNow {
 			autoDisabledError = newAPIError
 		}
-		decision := service.DecideRelayRetry(c, newAPIError, common.RetryTimes-retryParam.GetRetry())
+		decision := service.DecideRelayRetry(c, newAPIError, model.CurrentRequestPolicy().Routing.RetryTimes-retryParam.GetRetry())
 		service.RecordPolicyFailure(c, channel.Id, newAPIError, decision)
 
 		// A failed mapping-queue entry moves to the next one on the same
@@ -333,7 +333,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 
 		retrySameChannel = types.IsEmptyResponseRetryError(newAPIError) && helper.EmptyResponseRetryInPlaceEnabled(relayInfo)
 
-		if !service.ShouldRetryRelayError(c, newAPIError, common.RetryTimes-retryParam.GetRetry(), &channelSettings) {
+		if !service.ShouldRetryRelayError(c, newAPIError, model.CurrentRequestPolicy().Routing.RetryTimes-retryParam.GetRetry(), &channelSettings) {
 			break
 		}
 	}
@@ -675,7 +675,7 @@ func executeTaskSubmissionWith(
 	// only one that feeds the per-user channel breaker.
 	attemptedOnce := false
 
-	for ; retryParam.GetRetry() <= common.RetryTimes; retryParam.IncreaseRetry() {
+	for ; retryParam.GetRetry() <= model.CurrentRequestPolicy().Routing.RetryTimes; retryParam.IncreaseRetry() {
 		stage = "select_channel"
 		if requestErr := c.Request.Context().Err(); requestErr != nil {
 			diagnostics.cancelled("before_attempt", retryParam.GetRetry()+1)
@@ -792,7 +792,7 @@ func executeTaskSubmissionWith(
 		disabledNow := false
 		taskAPIError := taskSubmissionAPIError(taskErr)
 		relayInfo.LastError = taskAPIError
-		decision := decideTaskRetry(c, taskErr, common.RetryTimes-retryParam.GetRetry())
+		decision := decideTaskRetry(c, taskErr, model.CurrentRequestPolicy().Routing.RetryTimes-retryParam.GetRetry())
 		service.RecordPolicyFailure(c, channel.Id, taskAPIError, decision)
 		if !taskErr.LocalError {
 			channelSettings := channel.GetOtherSettings()

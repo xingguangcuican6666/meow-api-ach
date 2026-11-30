@@ -24,7 +24,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
 )
 
 // Per-(channel, model) first-byte latency tracker for weighted routing. Each
@@ -103,7 +102,7 @@ func updateEWMA(state *channelLatencyState, ttftMs float64) {
 // RecordChannelTtft feeds one measured streaming time-to-first-byte into the
 // pair's EWMA and the model-wide aggregate.
 func RecordChannelTtft(channelId int, modelName string, ttft time.Duration) {
-	if channelId <= 0 || modelName == "" || !common.ChannelLatencyWeightingEnabled || ttft <= 0 {
+	if channelId <= 0 || modelName == "" || !CurrentRequestPolicy().Routing.LatencyWeightingEnabled || ttft <= 0 {
 		return
 	}
 	ttftMs := float64(ttft.Milliseconds())
@@ -129,7 +128,7 @@ func RecordChannelTtft(channelId int, modelName string, ttft time.Duration) {
 // clamp(modelAverage / channelAverage, channelLatencyMinWeight, 1) so slower
 // than average pairs are demoted without ever being excluded.
 func ChannelLatencyWeight(channelId int, modelName string) float64 {
-	if channelId <= 0 || modelName == "" || !common.ChannelLatencyWeightingEnabled {
+	if channelId <= 0 || modelName == "" || !CurrentRequestPolicy().Routing.LatencyWeightingEnabled {
 		return 1
 	}
 	channelLatencyStatesMu.Lock()
