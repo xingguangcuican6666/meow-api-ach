@@ -397,7 +397,16 @@ func getChannel(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service
 		// The distributor already selected the channel and setup its context;
 		// attempt 0 reuses that result instead of selecting a second time.
 		if selected, ok := common.GetContextKeyType[*model.Channel](c, constant.ContextKeySelectedChannel); ok && selected != nil {
-			service.BeginChannelAttempt(c, selected, common.GetContextKeyString(c, constant.ContextKeyUsingGroup))
+			// For an auto-group token the distributor resolved the concrete
+			// group (ContextKeyAutoGroup); other pools are settled by the
+			// billing group info.UsingGroup.
+			attemptGroup := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
+			if autoGroup := common.GetContextKeyString(c, constant.ContextKeyAutoGroup); autoGroup != "" {
+				attemptGroup = autoGroup
+			} else if info.UsingGroup != "" {
+				attemptGroup = info.UsingGroup
+			}
+			service.BeginChannelAttempt(c, selected, attemptGroup)
 			return selected, nil
 		}
 		autoBan := c.GetBool("auto_ban")
@@ -1067,9 +1076,11 @@ func taskSubmissionAPIError(taskErr *taskdto.TaskError) *types.NewAPIError {
 	return types.NewOpenAIError(err, types.ErrorCodeBadResponseStatusCode, taskErr.StatusCode)
 }
 
-// decideTaskRetry is the retry decision for task submissions. It maps a task
-// error onto the shared relay retry policy so HTTP, task and WebSocket paths
-// answer from one rule set; only task-specific states are decided here.
+// decideTaskRetry is the retry decision for task submissions. Constraint stops
+// (session binding, channel pin, attempt budget) and the operator's forced
+// retry rules come from the shared relay policy so every transport answers
+// them identically; the remaining status handling follows the task upstream's
+// own vocabulary, where an unrecognised status is worth another channel.
 func decideTaskRetry(c *gin.Context, taskErr *taskdto.TaskError, retryTimes int) service.PolicyDecision {
 	if taskErr == nil {
 		return service.PolicyDecision{Action: "stop", Reason: "request_completed", Source: "system"}
@@ -1077,20 +1088,37 @@ func decideTaskRetry(c *gin.Context, taskErr *taskdto.TaskError, retryTimes int)
 	if taskErr.NoRetry {
 		return service.PolicyDecision{Action: "stop", Reason: "task_accepted", Source: "system"}
 	}
-	forcedRetry := taskErr.StatusCode == http.StatusTooManyRequests || taskErr.StatusCode == 307
+	stop := service.PolicyDecision{Action: "stop", Source: "system"}
+	retry := service.PolicyDecision{Action: "retry", Reason: "retry_status_matched", Source: "system"}
 	decision := service.DecideRelayRetry(c, taskSubmissionAPIError(taskErr), retryTimes)
-	if !forcedRetry {
-		if decision.Action == "retry" && taskErr.LocalError {
-			return service.PolicyDecision{Action: "stop", Reason: "local_rejection", Source: "system"}
+	switch decision.Reason {
+	case "strict_session", "pinned_channel", "attempt_budget_exhausted":
+		return decision
+	}
+	switch {
+	case taskErr.LocalError:
+		stop.Reason = "local_rejection"
+	case taskErr.StatusCode == http.StatusTooManyRequests, taskErr.StatusCode == 307:
+		// The upstream answered but asked the client to come back later; a 429
+		// the operator excluded from retries is honoured first.
+		if operation_setting.IsAlwaysSkipRetryStatusCode(taskErr.StatusCode) {
+			stop.Reason = "system_retry_exclusion"
+			break
 		}
-		return decision
+		return retry
+	case taskErr.StatusCode/100 == 5:
+		if operation_setting.IsAlwaysSkipRetryStatusCode(taskErr.StatusCode) {
+			stop.Reason = "system_retry_exclusion"
+			break
+		}
+		return retry
+	case taskErr.StatusCode == http.StatusBadRequest, taskErr.StatusCode == 408:
+		// azure 的超时以 408 返回，重试没有意义。
+		stop.Reason = "status_not_retryable"
+	case taskErr.StatusCode/100 == 2:
+		stop.Reason = "system_retry_exclusion"
+	default:
+		return retry
 	}
-	// The upstream answered but asked the client to come back later; the
-	// shared policy stops on 307 and on a 429 the operator excluded from
-	// retries, so honour that exclusion.
-	if decision.Reason == "system_retry_exclusion" ||
-		(taskErr.StatusCode == http.StatusTooManyRequests && operation_setting.IsAlwaysSkipRetryStatusCode(http.StatusTooManyRequests)) {
-		return decision
-	}
-	return service.PolicyDecision{Action: "retry", Reason: "retry_status_matched", Source: "system"}
+	return stop
 }

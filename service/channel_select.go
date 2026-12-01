@@ -169,6 +169,9 @@ func selectAutoGroupChannel(param *RetryParam, filters []dto.ChannelFilter) (*mo
 		}
 	}
 	crossGroupRetry := common.GetContextKeyBool(param.Ctx, constant.ContextKeyTokenCrossGroupRetry)
+	var softFallback *model.Candidate
+	var softGroup string
+	breakerExhausted := false
 	for i := startGroupIndex; i < len(autoGroups); i++ {
 		autoGroup := autoGroups[i]
 		// A group reached later in the walk starts from its own highest tier.
@@ -179,7 +182,17 @@ func selectAutoGroupChannel(param *RetryParam, filters []dto.ChannelFilter) (*mo
 		logger.LogDebug(param.Ctx, "Auto selecting group: %s, priorityRetry: %d", autoGroup, priorityRetry)
 		selection, selectErr := selectCandidates(param, []string{autoGroup}, priorityRetry, filters)
 		if selectErr != nil {
-			return nil, autoGroup, selectErr
+			// A later group may still answer when this one is emptied by the
+			// user breaker; the walk keeps climbing and reports the error only
+			// once no group produced a channel.
+			if !errors.Is(selectErr, model.ErrUserChannelsExhausted) {
+				return nil, autoGroup, selectErr
+			}
+			logger.LogDebug(param.Ctx, "Every candidate in group %s is hard-broken for this user, trying next group", autoGroup)
+			common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, i+1)
+			param.SetRetry(0)
+			breakerExhausted = true
+			continue
 		}
 		if selection == nil {
 			logger.LogDebug(param.Ctx, "No available channel in group %s for model %s at priorityRetry %d, trying next group", autoGroup, param.ModelName, priorityRetry)
@@ -187,6 +200,18 @@ func selectAutoGroupChannel(param *RetryParam, filters []dto.ChannelFilter) (*mo
 			param.SetRetry(0)
 			continue
 		}
+		if RequestServedBySoftFallback(param.Ctx) && i < len(autoGroups)-1 {
+			// The group only had cooled pairs left. A cooling pair is the last
+			// resort of the whole walk, never of one group: remember it and
+			// keep climbing, so a healthy later group wins.
+			softFallback, softGroup = selection, autoGroup
+			common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, i+1)
+			param.SetRetry(0)
+			continue
+		}
+		// A healthy later group supersedes the cooling pair an earlier group
+		// offered as its last resort.
+		common.SetContextKey(param.Ctx, constant.ContextKeyChannelFallback, model.FallbackNone)
 		common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroup, autoGroup)
 		logger.LogDebug(param.Ctx, "Auto selected group: %s", autoGroup)
 		if retryTimes := model.CurrentRequestPolicy().Routing.RetryTimes; crossGroupRetry && priorityRetry >= retryTimes {
@@ -200,6 +225,14 @@ func selectAutoGroupChannel(param *RetryParam, filters []dto.ChannelFilter) (*mo
 			common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, i)
 		}
 		return selection.Channel, autoGroup, nil
+	}
+	if softFallback != nil {
+		common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroup, softGroup)
+		common.SetContextKey(param.Ctx, constant.ContextKeyChannelFallback, model.FallbackSoft)
+		return softFallback.Channel, softGroup, nil
+	}
+	if breakerExhausted {
+		return nil, param.TokenGroup, model.ErrUserChannelsExhausted
 	}
 	return nil, param.TokenGroup, nil
 }

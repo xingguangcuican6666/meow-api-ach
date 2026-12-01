@@ -285,6 +285,110 @@ func TestCacheGetRandomSatisfiedChannelRefusesWhenBreakerEmptiesThePool(t *testi
 	assert.Nil(t, channel)
 }
 
+func resetChannelHealthForTest(t *testing.T) {
+	t.Helper()
+	channelCooldownStatesMu.Lock()
+	channelCooldownStates = make(map[channelModelKey]*channelModelState)
+	channelCooldownStatesMu.Unlock()
+	userChannelFailuresMu.Lock()
+	userChannelFailures = make(map[int]map[int]*userChannelFailureState)
+	userChannelFailuresMu.Unlock()
+	t.Cleanup(func() {
+		channelCooldownStatesMu.Lock()
+		channelCooldownStates = make(map[channelModelKey]*channelModelState)
+		channelCooldownStatesMu.Unlock()
+		userChannelFailuresMu.Lock()
+		userChannelFailures = make(map[int]map[int]*userChannelFailureState)
+		userChannelFailuresMu.Unlock()
+	})
+}
+
+func newAutoGroupsRetryParam(ctx *gin.Context, modelName string) *RetryParam {
+	retry := 0
+	return &RetryParam{
+		Ctx:         ctx,
+		TokenGroup:  "auto",
+		ModelName:   modelName,
+		RequestPath: "/v1/chat/completions",
+		Retry:       &retry,
+	}
+}
+
+func TestCacheGetRandomSatisfiedChannelAutoGroupClimbsPastBreakerEmptiedGroup(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	resetChannelHealthForTest(t)
+	const modelName = "auto-group-breaker-climb-model"
+	createChannelSelectAutoGroupsChannel(t, db, 2401, "vip", modelName)
+	createChannelSelectAutoGroupsChannel(t, db, 2402, "default", modelName)
+	model.InitChannelCache()
+
+	gin.SetMode(gin.TestMode)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+	common.SetContextKey(ctx, constant.ContextKeyTokenAutoGroups, []string{"vip", "default"})
+	common.SetContextKey(ctx, constant.ContextKeyTokenCrossGroupRetry, true)
+	common.SetContextKey(ctx, constant.ContextKeyUserId, 9)
+	ctx.Set("id", 9)
+	for i := 0; i < 5; i++ {
+		RecordUserChannelFailure(9, 2401, "upstream_error", "failure")
+	}
+	require.Equal(t, []int{2401}, UserExcludedChannelIDs(9))
+
+	// The first group is hard-broken for this user; the walk must keep
+	// climbing to the healthy group instead of failing the whole request.
+	channel, selectedGroup, err := CacheGetRandomSatisfiedChannel(newAutoGroupsRetryParam(ctx, modelName))
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, 2402, channel.Id)
+	assert.Equal(t, "default", selectedGroup)
+	assert.Equal(t, "default", common.GetContextKeyString(ctx, constant.ContextKeyAutoGroup))
+}
+
+func TestCacheGetRandomSatisfiedChannelAutoGroupPrefersHealthyGroupOverCoolingOne(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	resetChannelHealthForTest(t)
+	const modelName = "auto-group-cooldown-climb-model"
+	createChannelSelectAutoGroupsChannel(t, db, 2411, "vip", modelName)
+	createChannelSelectAutoGroupsChannel(t, db, 2412, "default", modelName)
+	model.InitChannelCache()
+
+	gin.SetMode(gin.TestMode)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+	common.SetContextKey(ctx, constant.ContextKeyTokenAutoGroups, []string{"vip", "default"})
+	common.SetContextKey(ctx, constant.ContextKeyTokenCrossGroupRetry, true)
+	for i := 0; i < 5; i++ {
+		RecordChannelAttemptOutcome(2411, modelName, true)
+	}
+	require.True(t, ChannelInErrorCooldown(2411, modelName))
+
+	// A cooling pair is the last resort of the whole walk: a healthy later
+	// group wins even with last_resort_mode=serve.
+	channel, selectedGroup, err := CacheGetRandomSatisfiedChannel(newAutoGroupsRetryParam(ctx, modelName))
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, 2412, channel.Id)
+	assert.Equal(t, "default", selectedGroup)
+	kind, _ := common.GetContextKeyType[model.FallbackKind](ctx, constant.ContextKeyChannelFallback)
+	assert.NotEqual(t, model.FallbackSoft, kind)
+
+	// When every later group is empty too, the cooling pair still serves.
+	require.NoError(t, db.Delete(&model.Ability{}, "channel_id = ?", 2412).Error)
+	require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", 2412).Update("status", common.ChannelStatusManuallyDisabled).Error)
+	model.InitChannelCache()
+	ctx2, _ := gin.CreateTestContext(httptest.NewRecorder())
+	common.SetContextKey(ctx2, constant.ContextKeyUserGroup, "default")
+	common.SetContextKey(ctx2, constant.ContextKeyTokenAutoGroups, []string{"vip", "default"})
+	common.SetContextKey(ctx2, constant.ContextKeyTokenCrossGroupRetry, true)
+	fallback, fallbackGroup, err := CacheGetRandomSatisfiedChannel(newAutoGroupsRetryParam(ctx2, modelName))
+	require.NoError(t, err)
+	require.NotNil(t, fallback)
+	assert.Equal(t, 2411, fallback.Id)
+	assert.Equal(t, "vip", fallbackGroup)
+	fallbackKind, _ := common.GetContextKeyType[model.FallbackKind](ctx2, constant.ContextKeyChannelFallback)
+	assert.Equal(t, model.FallbackSoft, fallbackKind)
+}
+
 // setupModelOperatorSetting snapshots the model operator setting globals so a
 // test can mutate them and restore on cleanup.
 func setupModelOperatorSetting(t *testing.T) {
