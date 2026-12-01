@@ -45,12 +45,92 @@ func AppendTaskPluginIdentityFilter(c *gin.Context, pluginKey string) {
 }
 
 type RetryParam struct {
-	Ctx          *gin.Context
-	TokenGroup   string
-	ModelName    string
-	RequestPath  string
-	Retry        *int
-	resetNextTry bool
+	Ctx             *gin.Context
+	TokenGroup      string
+	ModelName       string
+	RequestPath     string
+	Retry           *int
+	TriedChannelIDs map[int]struct{}
+	// TriedKeyIndexes records which multi-key positions a request already used.
+	// A multi-key channel stays selectable while an enabled key remains
+	// untried, because its keys are the retry unit for that channel.
+	TriedKeyIndexes map[int]map[int]struct{}
+	// attempted reports whether any upstream attempt has started for this
+	// request. It separates "no candidate was ever tried" from "every
+	// candidate was tried", which the health ladder treats differently.
+	attempted bool
+}
+
+func (p *RetryParam) MarkAttemptStarted() {
+	if p != nil {
+		p.attempted = true
+	}
+}
+
+// Attempted reports whether this request has sent at least one upstream
+// attempt.
+func (p *RetryParam) Attempted() bool {
+	return p != nil && p.attempted
+}
+
+func (p *RetryParam) MarkChannelTried(channelID int) {
+	if p.TriedChannelIDs == nil {
+		p.TriedChannelIDs = make(map[int]struct{})
+	}
+	p.TriedChannelIDs[channelID] = struct{}{}
+}
+
+func (p *RetryParam) ChannelTried(channelID int) bool {
+	if p == nil {
+		return false
+	}
+	_, tried := p.TriedChannelIDs[channelID]
+	return tried
+}
+
+// MarkAttempt records the channel and, for a multi-key channel, the key the
+// attempt is about to use.
+func (p *RetryParam) MarkAttempt(channel *model.Channel) {
+	if p == nil || channel == nil {
+		return
+	}
+	p.MarkChannelTried(channel.Id)
+	if !channel.ChannelInfo.IsMultiKey || p.Ctx == nil {
+		return
+	}
+	index := common.GetContextKeyInt(p.Ctx, constant.ContextKeyChannelMultiKeyIndex)
+	if p.TriedKeyIndexes == nil {
+		p.TriedKeyIndexes = make(map[int]map[int]struct{})
+	}
+	if p.TriedKeyIndexes[channel.Id] == nil {
+		p.TriedKeyIndexes[channel.Id] = make(map[int]struct{})
+	}
+	p.TriedKeyIndexes[channel.Id][index] = struct{}{}
+}
+
+// ChannelExhausted reports whether a channel has no untried eligible key left
+// for this request. A multi-key channel is only exhausted once every enabled
+// key position has been attempted.
+func (p *RetryParam) ChannelExhausted(channel *model.Channel) bool {
+	if p == nil || channel == nil || !p.ChannelTried(channel.Id) {
+		return false
+	}
+	if !channel.ChannelInfo.IsMultiKey {
+		return true
+	}
+	used := p.TriedKeyIndexes[channel.Id]
+	for i, key := range channel.GetKeys() {
+		if key == "" {
+			continue
+		}
+		if _, tried := used[i]; tried {
+			continue
+		}
+		if status, ok := channel.ChannelInfo.MultiKeyStatusList[i]; !ok || status == common.ChannelStatusEnabled {
+			return false
+		}
+	}
+	return true
 }
 
 func (p *RetryParam) GetRetry() int {
@@ -65,18 +145,10 @@ func (p *RetryParam) SetRetry(retry int) {
 }
 
 func (p *RetryParam) IncreaseRetry() {
-	if p.resetNextTry {
-		p.resetNextTry = false
-		return
-	}
 	if p.Retry == nil {
 		p.Retry = new(int)
 	}
 	*p.Retry++
-}
-
-func (p *RetryParam) ResetRetryNextTry() {
-	p.resetNextTry = true
 }
 
 // RequestServedBySoftFallback reports whether the channel the request is
@@ -107,18 +179,12 @@ func structuralFilters(param *RetryParam) []dto.ChannelFilter {
 // request. Operator pinning (first attempt only) and the health ladder come
 // first, then the group walk:
 //
-// For "auto" tokenGroup with cross-group Retry enabled, each group exhausts its
-// priorities before the retry loop moves on to the next group; the current
-// group index lives in ContextKeyAutoGroupIndex. For any other group, the
-// request selects from its group pool (the user's own group plus the groups the
-// admin assigned) and the priority tier comes straight from the retry counter.
+// For "auto" tokenGroup, groups are visited in configured order, exhausting
+// each priority tier's untried channels before moving to the next tier/group.
+// The request retry budget is independent from this candidate cursor.
 //
-// The health ladder serves a skipped pair only when it is the last thing that
-// can answer: a single healthy candidate is always served, a pool where only
-// cooldown-skipped pairs remain is served from the pair that recovers soonest
-// (recorded as model.FallbackSoft) unless routing_setting.last_resort_mode is
-// "fail_fast", and a pool where every candidate is hard-broken for this user is
-// reported as model.ErrUserChannelsExhausted.
+// The health ladder serves cooldown or breaker exclusions only as a last resort
+// after at least one channel has actually been attempted in this request.
 func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, error) {
 	common.SetContextKey(param.Ctx, constant.ContextKeyChannelFallback, model.FallbackNone)
 	if operator := tryModelOperatorChannel(param, structuralFilters(param)); operator != nil {
@@ -144,7 +210,7 @@ func selectChannelWithFilters(param *RetryParam, filters []dto.ChannelFilter) (*
 			groups = userGroups
 		}
 	}
-	selection, err := selectCandidates(param, groups, param.GetRetry(), filters)
+	selection, err := selectCandidates(param, groups, 0, filters)
 	if err != nil {
 		return nil, param.TokenGroup, err
 	}
@@ -175,12 +241,9 @@ func selectAutoGroupChannel(param *RetryParam, filters []dto.ChannelFilter) (*mo
 	breakerExhausted := false
 	for i := startGroupIndex; i < len(autoGroups); i++ {
 		autoGroup := autoGroups[i]
-		// A group reached later in the walk starts from its own highest tier.
-		priorityRetry := param.GetRetry()
-		if i > startGroupIndex {
-			priorityRetry = 0
-		}
-		logger.LogDebug(param.Ctx, "Auto selecting group: %s, priorityRetry: %d", autoGroup, priorityRetry)
+		// Every group selection uses the current group candidate tier, independent of
+		// the request-wide retry counter.
+		priorityRetry := 0
 		// Each group answers for itself; a cooling pair an earlier group
 		// offered must not mark a healthy later pick as a fallback.
 		common.SetContextKey(param.Ctx, constant.ContextKeyChannelFallback, model.FallbackNone)
@@ -194,14 +257,12 @@ func selectAutoGroupChannel(param *RetryParam, filters []dto.ChannelFilter) (*mo
 			}
 			logger.LogDebug(param.Ctx, "Every candidate in group %s is hard-broken for this user, trying next group", autoGroup)
 			common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, i+1)
-			param.SetRetry(0)
 			breakerExhausted = true
 			continue
 		}
 		if selection == nil {
-			logger.LogDebug(param.Ctx, "No available channel in group %s for model %s at priorityRetry %d, trying next group", autoGroup, param.ModelName, priorityRetry)
+			logger.LogDebug(param.Ctx, "No untried candidate remains in group %s for model %s, trying next group", autoGroup, param.ModelName)
 			common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, i+1)
-			param.SetRetry(0)
 			continue
 		}
 		if RequestServedBySoftFallback(param.Ctx) && i < len(autoGroups)-1 {
@@ -210,18 +271,12 @@ func selectAutoGroupChannel(param *RetryParam, filters []dto.ChannelFilter) (*mo
 			// keep climbing, so a healthy later group wins.
 			softFallback, softGroup, softGroupIndex = selection, autoGroup, i
 			common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, i+1)
-			param.SetRetry(0)
 			continue
 		}
 		common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroup, autoGroup)
 		logger.LogDebug(param.Ctx, "Auto selected group: %s", autoGroup)
-		if retryTimes := model.CurrentRequestPolicy().Routing.RetryTimes; crossGroupRetry && priorityRetry >= retryTimes {
-			// The current group used its whole retry window; the next attempt
-			// starts in the next group.
-			logger.LogDebug(param.Ctx, "Current group %s retries exhausted (priorityRetry=%d >= RetryTimes=%d), preparing switch to next group for next retry", autoGroup, priorityRetry, retryTimes)
+		if crossGroupRetry {
 			common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, i+1)
-			param.SetRetry(0)
-			param.ResetRetryNextTry()
 		} else {
 			common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, i)
 		}
@@ -243,15 +298,16 @@ func selectAutoGroupChannel(param *RetryParam, filters []dto.ChannelFilter) (*mo
 
 // selectCandidates runs the health ladder over the candidates of groups and
 // returns nil without an error when the pool is empty after the structural
-// filters. The ladder serves, in order: the candidates outside every health
-// exclusion; when only cooled pairs remain, the pair that recovers soonest
-// (unless last_resort_mode is fail_fast); and when every candidate is
-// hard-broken for this user, nothing and ErrUserChannelsExhausted.
+// filters. It prefers candidates outside both health exclusions; when only
+// cooldown-skipped pairs remain it serves the pair that recovers soonest, and
+// when only breaker-excluded candidates remain it serves one only after this
+// request has already attempted a channel.
 func selectCandidates(param *RetryParam, groups []string, retry int, filters []dto.ChannelFilter) (*model.Candidate, error) {
 	candidates, matchedModel, err := model.CandidatesForModel(groups, param.ModelName, filters)
 	if err != nil {
 		return nil, err
 	}
+	candidates = withoutTriedChannels(candidates, param)
 	if len(candidates) == 0 {
 		return nil, nil
 	}
@@ -263,18 +319,52 @@ func selectCandidates(param *RetryParam, groups []string, retry int, filters []d
 	if len(soft.entries) > 0 {
 		unblocked := soft.withoutBreaker(candidates)
 		if len(unblocked) > 0 {
-			if model.CurrentRequestPolicy().Routing.LastResortMode == "fail_fast" {
-				return nil, nil
-			}
 			return serveSoftFallback(param, unblocked, soft, retry, matchedModel), nil
 		}
 	}
 	if len(soft.breaker) > 0 {
-		// Every candidate is failing for this user. The breaker pauses until a
-		// channel recovers instead of stranding the request on one channel.
-		return nil, model.ErrUserChannelsExhausted
+		// A pool already exhausted by this user's breaker stays unavailable. The
+		// last-resort path is for a request that reaches a channel and then needs
+		// another candidate, not to override a breaker before its first attempt.
+		if !param.Attempted() {
+			return nil, model.ErrUserChannelsExhausted
+		}
+		return serveBreakerFallback(param, candidates, soft, retry, matchedModel), nil
 	}
 	return nil, nil
+}
+
+func withoutTriedChannels(candidates []model.Candidate, param *RetryParam) []model.Candidate {
+	if len(param.TriedChannelIDs) == 0 {
+		return candidates
+	}
+	kept := make([]model.Candidate, 0, len(candidates))
+	for _, candidate := range candidates {
+		if !param.ChannelExhausted(candidate.Channel) {
+			kept = append(kept, candidate)
+		}
+	}
+	return kept
+}
+
+// serveBreakerFallback serves a breaker-excluded candidate when a request has
+// already been attempted and nothing else remains, so a user-specific breaker
+// cannot strand the retry. The highest tier is preferred, matching pickCandidate.
+func serveBreakerFallback(param *RetryParam, candidates []model.Candidate, exclusions healthExclusions, retry int, matchedModel string) *model.Candidate {
+	var selected *model.Candidate
+	for i := range candidates {
+		if !slices.Contains(exclusions.breaker, candidates[i].Channel.Id) {
+			continue
+		}
+		if selected == nil || candidates[i].Priority > selected.Priority {
+			selected = &candidates[i]
+		}
+	}
+	if selected == nil {
+		return pickCandidate(candidates, retry, matchedModel)
+	}
+	common.SetContextKey(param.Ctx, constant.ContextKeyChannelFallback, model.FallbackSoft)
+	return selected
 }
 
 // serveSoftFallback serves the cooled pair that recovers soonest when nothing
@@ -389,7 +479,7 @@ func tryModelOperatorChannel(param *RetryParam, filters []dto.ChannelFilter) *mo
 		return nil
 	}
 	channel, err := model.CacheGetChannel(operatorChannelID)
-	if err != nil || channel == nil || channel.Status != common.ChannelStatusEnabled {
+	if err != nil || channel == nil || channel.Status != common.ChannelStatusEnabled || param.ChannelExhausted(channel) {
 		return nil
 	}
 	// The channel must serve the model in one of the groups this request could
@@ -509,6 +599,12 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 		if err != nil {
 			return nil, "", pinnedChannelUnavailable(pin, http.StatusBadRequest, i18n.MsgDistributorInvalidChannelId)
 		}
+		// A pin tolerates a channel with more than one key: the retry loop
+		// reuses that channel with the next key. When no key remains, the
+		// request keeps the real upstream error instead of a second selection.
+		if retry.ChannelExhausted(channel) {
+			return nil, "", &ChannelSelectError{StatusCode: http.StatusServiceUnavailable, Code: types.ErrorCodeGetChannelFailed, Message: "pinned channel was already attempted"}
+		}
 		if channel.Status != common.ChannelStatusEnabled {
 			return nil, "", pinnedChannelUnavailable(pin, http.StatusForbidden, i18n.MsgDistributorChannelDisabled)
 		}
@@ -530,7 +626,7 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 			affinityUsable := false
 			preferred, err := model.CacheGetChannel(preferredChannelID)
 			affinitySatisfied := false
-			if err == nil && preferred != nil && preferred.Status == common.ChannelStatusEnabled {
+			if err == nil && preferred != nil && preferred.Status == common.ChannelStatusEnabled && !retry.ChannelTried(preferred.Id) {
 				affinitySatisfied, _ = model.ChannelSatisfiesFilters(preferred, modelName, constraints.Filters)
 			}
 			if affinitySatisfied {

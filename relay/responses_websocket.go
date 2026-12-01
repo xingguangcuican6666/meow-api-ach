@@ -331,6 +331,8 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				return apiErr
 			}
 			service.AppendUsedChannel(c, channel.Id)
+			retry.MarkAttemptStarted()
+			retry.MarkAttempt(channel)
 			if info == nil {
 				// Billing is settled against the first channel that actually
 				// gets an attempt, so it starts there too.

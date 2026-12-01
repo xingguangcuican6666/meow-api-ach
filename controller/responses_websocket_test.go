@@ -1006,6 +1006,102 @@ func TestResponsesStreamOutcomesPreserveAccounting(t *testing.T) {
 	}
 }
 
+// TestResponsesHTTPRetriesMultiKeyChannelOnNextKey pins the retry unit for a
+// multi-key channel: the first key's failure retries the same channel with its
+// other enabled key instead of treating the whole channel as tried.
+func TestResponsesHTTPRetriesMultiKeyChannelOnNextKey(t *testing.T) {
+	const modelName = "ws-billing"
+	fixture := newResponsesWSBillingTest(t, `tier("request", fixed(0.002))`, func(*websocket.Conn, *http.Request) {})
+	setRetryTimesForTest(t, 1)
+	var mu sync.Mutex
+	var keys []string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		keys = append(keys, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		attempt := len(keys)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if attempt == 1 {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = fmt.Fprint(w, `{"error":{"type":"server_error","code":"server_error","message":"first key failed"}}`)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"id":"completed","status":"completed","usage":{"input_tokens":1000,"output_tokens":1,"total_tokens":1001}}`)
+	}))
+	t.Cleanup(upstream.Close)
+	require.NoError(t, model.DB.Model(&model.Channel{}).Where("name = ?", "responses-ws-upstream").Update("base_url", upstream.URL).Error)
+
+	request, err := http.NewRequest(http.MethodPost, fixture.gatewayURL+"/v1/responses", strings.NewReader(`{"model":"`+modelName+`","input":"hello"}`))
+	require.NoError(t, err)
+	request.Header.Set("Authorization", "Bearer sk-"+fixture.token.Key)
+	request.Header.Set("Content-Type", "application/json")
+	response, err := http.DefaultClient.Do(request)
+	require.NoError(t, err)
+	_, err = io.Copy(io.Discard, response.Body)
+	require.NoError(t, err)
+	require.NoError(t, response.Body.Close())
+	select {
+	case <-fixture.httpDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("HTTP request did not finish")
+	}
+	fixture.closeAndWait(t)
+
+	assert.Equal(t, http.StatusOK, response.StatusCode)
+	mu.Lock()
+	defer mu.Unlock()
+	require.Len(t, keys, 2)
+	assert.Contains(t, []string{"upstream-first", "upstream-second"}, keys[0])
+	assert.NotEqual(t, keys[0], keys[1], "the retry used the channel's other enabled key")
+}
+
+// TestResponsesHTTPCandidateExhaustionKeepsUpstreamError pins the HTTP retry
+// loop's terminal behavior: the pool cools down after the first upstream
+// failure, the retry has no untried candidate, and the client still receives
+// the real upstream error instead of a synthetic channel-selection failure.
+func TestResponsesHTTPCandidateExhaustionKeepsUpstreamError(t *testing.T) {
+	const modelName = "ws-billing"
+	fixture := newResponsesWSBillingTest(t, `tier("request", fixed(0.002))`, func(*websocket.Conn, *http.Request) {})
+	setRetryTimesForTest(t, 3)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = fmt.Fprint(w, `{"error":{"type":"server_error","code":"server_error","message":"upstream exploded"}}`)
+	}))
+	t.Cleanup(upstream.Close)
+	require.NoError(t, model.DB.Model(&model.Channel{}).Where("name = ?", "responses-ws-upstream").Update("base_url", upstream.URL).Error)
+
+	request, err := http.NewRequest(http.MethodPost, fixture.gatewayURL+"/v1/responses", strings.NewReader(`{"model":"`+modelName+`","input":"hello"}`))
+	require.NoError(t, err)
+	request.Header.Set("Authorization", "Bearer sk-"+fixture.token.Key)
+	request.Header.Set("Content-Type", "application/json")
+	response, err := http.DefaultClient.Do(request)
+	require.NoError(t, err)
+	body, err := io.ReadAll(response.Body)
+	require.NoError(t, err)
+	require.NoError(t, response.Body.Close())
+	select {
+	case <-fixture.httpDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("HTTP request did not finish")
+	}
+	fixture.closeAndWait(t)
+
+	assert.Equal(t, http.StatusInternalServerError, response.StatusCode)
+	var payload struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	require.NoError(t, common.Unmarshal(body, &payload))
+	assert.Equal(t, "server_error", payload.Error.Code, "the real upstream error survives the exhausted retry")
+	assert.NotEqual(t, "get_channel_failed", payload.Error.Code)
+	assert.NotEmpty(t, payload.Error.Message)
+	assert.NotContains(t, string(body), "get_channel_failed")
+	assert.NotContains(t, string(body), "channel_not_found")
+}
+
 func TestResponsesHTTPHealthCountsFinalResult(t *testing.T) {
 	for _, tc := range []struct {
 		name, code            string

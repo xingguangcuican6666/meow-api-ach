@@ -192,6 +192,13 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		if !retrySameChannel || channel == nil {
 			selectedChannel, channelErr := getChannel(c, relayInfo, retryParam)
 			if channelErr != nil {
+				if retryParam.Attempted() && newAPIError != nil {
+					// Every remaining candidate was already attempted; stop with
+					// the real upstream failure instead of a synthetic selection
+					// error.
+					logger.LogDebug(c, "no untried candidate remains, keeping the last upstream error")
+					break
+				}
 				logger.LogError(c, channelErr.Error())
 				newAPIError = channelErr
 				break
@@ -206,6 +213,8 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			}
 		}
 		service.AppendUsedChannel(c, channel.Id)
+		retryParam.MarkAttemptStarted()
+		retryParam.MarkAttempt(channel)
 		if billingErr := service.PrepareTieredBillingForSelectedGroup(c, relayInfo); billingErr != nil {
 			newAPIError = billingErr
 			break
@@ -308,25 +317,24 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		service.RecordPolicyFailure(c, channel.Id, newAPIError, decision)
 
 		// A failed mapping-queue entry moves to the next one on the same
-		// channel without consuming the channel-retry budget; once the queue
-		// is exhausted the original retry logic resumes. Skip-retry errors
-		// (request/billing side) and auto-disable triggers end the queue. An
-		// entry that just entered cooldown (streak reached, or a slow first
-		// byte) is abandoned immediately, and already-cooled entries are
-		// passed over when advancing.
+		// channel; every attempt shares the request retry budget, so a queue
+		// never grants extra upstream calls. Once the queue is exhausted the
+		// original retry logic resumes. Skip-retry errors (request/billing
+		// side) and auto-disable triggers end the queue. An entry that just
+		// entered cooldown (streak reached, or a slow first byte) is abandoned
+		// immediately, and already-cooled entries are passed over when
+		// advancing.
 		if newAPIError != nil && len(modelMappingQueue) > 0 && !disabledNow && !types.IsSkipRetryError(newAPIError) {
 			if queueAttemptIndex < modelMappingQueue[queueEntryIndex].Retry &&
 				!service.ChannelInErrorCooldown(channel.Id, modelMappingQueue[queueEntryIndex].UpstreamModel) {
 				queueAttemptIndex++
 				retrySameChannel = true
-				retryParam.ResetRetryNextTry()
 				continue
 			}
 			if next := helper.FirstHealthyMappingQueueEntry(channel.Id, modelMappingQueue, queueEntryIndex+1); next != -1 {
 				queueEntryIndex = next
 				queueAttemptIndex = 0
 				retrySameChannel = true
-				retryParam.ResetRetryNextTry()
 				continue
 			}
 		}
@@ -712,6 +720,12 @@ func executeTaskSubmissionWith(
 			var channelErr *types.NewAPIError
 			channel, channelErr = getChannel(c, relayInfo, retryParam)
 			if channelErr != nil {
+				if retryParam.Attempted() && taskErr != nil {
+					// Every remaining candidate was already attempted; keep the
+					// last real submission error as the terminal result.
+					logger.LogDebug(c, "no untried candidate remains, keeping the last task error")
+					break
+				}
 				logger.LogError(c, channelErr.Error())
 				taskErr = service.TaskErrorWrapperLocal(channelErr.Err, "get_channel_failed", channelErr.StatusCode)
 				// getChannel pins fixed phrasing when the error text came from
@@ -735,6 +749,8 @@ func executeTaskSubmissionWith(
 		diagnostics.attempt(retryParam.GetRetry()+1, channel, relayInfo.LockedChannel != nil)
 
 		service.AppendUsedChannel(c, channel.Id)
+		retryParam.MarkAttemptStarted()
+		retryParam.MarkAttempt(channel)
 		bodyStorage, bodyErr := common.GetBodyStorage(c)
 		if bodyErr != nil {
 			stage = "read_body"
@@ -822,21 +838,19 @@ func executeTaskSubmissionWith(
 		}
 
 		// A failed mapping-queue entry moves to the next one on the same
-		// channel without consuming the channel-retry budget; once the queue
-		// is exhausted the original retry logic resumes. An entry that just
-		// entered cooldown is abandoned immediately, and already-cooled
+		// channel; every attempt shares the request retry budget. Once the
+		// queue is exhausted the original retry logic resumes. An entry that
+		// just entered cooldown is abandoned immediately, and already-cooled
 		// entries are passed over when advancing.
 		if !taskErr.LocalError && len(modelMappingQueue) > 0 && !disabledNow {
 			if queueAttemptIndex < modelMappingQueue[queueEntryIndex].Retry &&
 				!service.ChannelInErrorCooldown(channel.Id, modelMappingQueue[queueEntryIndex].UpstreamModel) {
 				queueAttemptIndex++
-				retryParam.ResetRetryNextTry()
 				continue
 			}
 			if next := helper.FirstHealthyMappingQueueEntry(channel.Id, modelMappingQueue, queueEntryIndex+1); next != -1 {
 				queueEntryIndex = next
 				queueAttemptIndex = 0
-				retryParam.ResetRetryNextTry()
 				continue
 			}
 		}
