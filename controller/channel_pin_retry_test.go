@@ -393,3 +393,47 @@ func TestDistributeCachesSelectionForRelayAttemptZero(t *testing.T) {
 	require.Nil(t, apiErr)
 	assert.Equal(t, selected, reused, "attempt 0 reuses the distributor's selection")
 }
+
+// TestGetChannelReusedSelectionReportsConcreteAutoGroup pins the attempt-0
+// group label: an auto-group token carries "auto" in ContextKeyUsingGroup, so
+// the attempt must name the group the distributor actually selected from.
+func TestGetChannelReusedSelectionReportsConcreteAutoGroup(t *testing.T) {
+	request := newPinRetryContext()
+	common.SetContextKey(request, constant.ContextKeyUsingGroup, "auto")
+	common.SetContextKey(request, constant.ContextKeyAutoGroup, "vip")
+	common.SetContextKey(request, constant.ContextKeySelectedChannel, &model.Channel{Id: 4242})
+	info := &relaycommon.RelayInfo{OriginModelName: "auto-group-model", UsingGroup: "auto"}
+
+	reused, apiErr := getChannel(request, info, &service.RetryParam{Ctx: request, TokenGroup: "auto", ModelName: info.OriginModelName, RequestPath: request.Request.URL.Path, Retry: common.GetPointer(0)})
+	require.Nil(t, apiErr)
+	require.NotNil(t, reused)
+
+	assert.Equal(t, "vip", service.RequestPolicy(request).SelectedGroup, "the attempt names the concrete auto group, not auto")
+}
+
+// TestDecideTaskRetryKeepsTaskStatusVocabulary pins the task submission
+// decision table: the shared policy owns the constraint stops, while task
+// upstream statuses the relay ranges do not cover still retry.
+func TestDecideTaskRetryKeepsTaskStatusVocabulary(t *testing.T) {
+	tests := []struct {
+		name    string
+		taskErr *dto.TaskError
+		budget  int
+		want    service.PolicyDecision
+	}{
+		{name: "accepted", taskErr: &dto.TaskError{NoRetry: true}, budget: 3, want: service.PolicyDecision{Action: "stop", Reason: "task_accepted", Source: "system"}},
+		{name: "payment required retries", taskErr: &dto.TaskError{StatusCode: 402}, budget: 3, want: service.PolicyDecision{Action: "retry", Reason: "retry_status_matched", Source: "system"}},
+		{name: "unrecognised status retries", taskErr: &dto.TaskError{StatusCode: 599}, budget: 3, want: service.PolicyDecision{Action: "retry", Reason: "retry_status_matched", Source: "system"}},
+		{name: "server error retries", taskErr: &dto.TaskError{StatusCode: 503}, budget: 3, want: service.PolicyDecision{Action: "retry", Reason: "retry_status_matched", Source: "system"}},
+		{name: "rate limited retries", taskErr: &dto.TaskError{StatusCode: http.StatusTooManyRequests}, budget: 3, want: service.PolicyDecision{Action: "retry", Reason: "retry_status_matched", Source: "system"}},
+		{name: "bad request stops", taskErr: &dto.TaskError{StatusCode: http.StatusBadRequest}, budget: 3, want: service.PolicyDecision{Action: "stop", Reason: "status_not_retryable", Source: "system"}},
+		{name: "local rejection stops", taskErr: &dto.TaskError{StatusCode: 500, LocalError: true}, budget: 3, want: service.PolicyDecision{Action: "stop", Reason: "local_rejection", Source: "system"}},
+		{name: "exhausted budget stops first", taskErr: &dto.TaskError{StatusCode: http.StatusTooManyRequests}, budget: 0, want: service.PolicyDecision{Action: "stop", Reason: "attempt_budget_exhausted", Source: "global"}},
+		{name: "excluded timeout stops", taskErr: &dto.TaskError{StatusCode: 504}, budget: 3, want: service.PolicyDecision{Action: "stop", Reason: "system_retry_exclusion", Source: "system"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			assert.Equal(t, test.want, decideTaskRetry(newPinRetryContext(), test.taskErr, test.budget))
+		})
+	}
+}
