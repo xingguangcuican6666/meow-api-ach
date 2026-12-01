@@ -1077,10 +1077,10 @@ func taskSubmissionAPIError(taskErr *taskdto.TaskError) *types.NewAPIError {
 }
 
 // decideTaskRetry is the retry decision for task submissions. Constraint stops
-// (session binding, channel pin, attempt budget) and the operator's forced
-// retry rules come from the shared relay policy so every transport answers
-// them identically; the remaining status handling follows the task upstream's
-// own vocabulary, where an unrecognised status is worth another channel.
+// (session binding, channel pin, attempt budget) come from the shared relay
+// policy so every transport answers them identically; the remaining status
+// handling follows the task upstream's own vocabulary, where an unrecognised
+// status is worth another channel.
 func decideTaskRetry(c *gin.Context, taskErr *taskdto.TaskError, retryTimes int) service.PolicyDecision {
 	if taskErr == nil {
 		return service.PolicyDecision{Action: "stop", Reason: "request_completed", Source: "system"}
@@ -1096,8 +1096,6 @@ func decideTaskRetry(c *gin.Context, taskErr *taskdto.TaskError, retryTimes int)
 		return decision
 	}
 	switch {
-	case taskErr.LocalError:
-		stop.Reason = "local_rejection"
 	case taskErr.StatusCode == http.StatusTooManyRequests, taskErr.StatusCode == 307:
 		// The upstream answered but asked the client to come back later; a 429
 		// the operator excluded from retries is honoured first.
@@ -1115,6 +1113,10 @@ func decideTaskRetry(c *gin.Context, taskErr *taskdto.TaskError, retryTimes int)
 	case taskErr.StatusCode == http.StatusBadRequest, taskErr.StatusCode == 408:
 		// azure 的超时以 408 返回，重试没有意义。
 		stop.Reason = "status_not_retryable"
+	case taskErr.LocalError:
+		// A local 5xx (an empty upstream or adaptor response) is still worth
+		// another channel; only other local rejections stop here.
+		stop.Reason = "local_rejection"
 	case taskErr.StatusCode/100 == 2:
 		stop.Reason = "system_retry_exclusion"
 	default:

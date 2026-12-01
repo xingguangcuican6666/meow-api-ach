@@ -380,13 +380,48 @@ func TestCacheGetRandomSatisfiedChannelAutoGroupPrefersHealthyGroupOverCoolingOn
 	common.SetContextKey(ctx2, constant.ContextKeyUserGroup, "default")
 	common.SetContextKey(ctx2, constant.ContextKeyTokenAutoGroups, []string{"vip", "default"})
 	common.SetContextKey(ctx2, constant.ContextKeyTokenCrossGroupRetry, true)
-	fallback, fallbackGroup, err := CacheGetRandomSatisfiedChannel(newAutoGroupsRetryParam(ctx2, modelName))
+	param := newAutoGroupsRetryParam(ctx2, modelName)
+	fallback, fallbackGroup, err := CacheGetRandomSatisfiedChannel(param)
 	require.NoError(t, err)
 	require.NotNil(t, fallback)
 	assert.Equal(t, 2411, fallback.Id)
 	assert.Equal(t, "vip", fallbackGroup)
 	fallbackKind, _ := common.GetContextKeyType[model.FallbackKind](ctx2, constant.ContextKeyChannelFallback)
 	assert.Equal(t, model.FallbackSoft, fallbackKind)
+
+	// The retry resumes at the group that served instead of past the end of
+	// the walk, so the request is not stranded with no channel at all.
+	param.IncreaseRetry()
+	retried, retriedGroup, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, retried)
+	assert.Equal(t, 2411, retried.Id)
+	assert.Equal(t, "vip", retriedGroup)
+}
+
+func TestCacheGetRandomSatisfiedChannelAutoGroupMarksLastGroupCoolingPairAsFallback(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	resetChannelHealthForTest(t)
+	const modelName = "auto-group-last-cooling-model"
+	createChannelSelectAutoGroupsChannel(t, db, 2421, "vip", modelName)
+	model.InitChannelCache()
+	for i := 0; i < 5; i++ {
+		RecordChannelAttemptOutcome(2421, modelName, true)
+	}
+	require.True(t, ChannelInErrorCooldown(2421, modelName))
+
+	gin.SetMode(gin.TestMode)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+	common.SetContextKey(ctx, constant.ContextKeyTokenAutoGroups, []string{"vip"})
+
+	// The only group's cooling pair still serves, and is reported as the
+	// last resort it is.
+	channel, _, err := CacheGetRandomSatisfiedChannel(newAutoGroupsRetryParam(ctx, modelName))
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, 2421, channel.Id)
+	assert.True(t, RequestServedBySoftFallback(ctx))
 }
 
 // setupModelOperatorSetting snapshots the model operator setting globals so a

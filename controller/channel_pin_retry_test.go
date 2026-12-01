@@ -427,7 +427,8 @@ func TestDecideTaskRetryKeepsTaskStatusVocabulary(t *testing.T) {
 		{name: "server error retries", taskErr: &dto.TaskError{StatusCode: 503}, budget: 3, want: service.PolicyDecision{Action: "retry", Reason: "retry_status_matched", Source: "system"}},
 		{name: "rate limited retries", taskErr: &dto.TaskError{StatusCode: http.StatusTooManyRequests}, budget: 3, want: service.PolicyDecision{Action: "retry", Reason: "retry_status_matched", Source: "system"}},
 		{name: "bad request stops", taskErr: &dto.TaskError{StatusCode: http.StatusBadRequest}, budget: 3, want: service.PolicyDecision{Action: "stop", Reason: "status_not_retryable", Source: "system"}},
-		{name: "local rejection stops", taskErr: &dto.TaskError{StatusCode: 500, LocalError: true}, budget: 3, want: service.PolicyDecision{Action: "stop", Reason: "local_rejection", Source: "system"}},
+		{name: "local empty response retries", taskErr: &dto.TaskError{StatusCode: http.StatusBadGateway, LocalError: true}, budget: 3, want: service.PolicyDecision{Action: "retry", Reason: "retry_status_matched", Source: "system"}},
+		{name: "local rejection stops", taskErr: &dto.TaskError{StatusCode: http.StatusNotFound, LocalError: true}, budget: 3, want: service.PolicyDecision{Action: "stop", Reason: "local_rejection", Source: "system"}},
 		{name: "exhausted budget stops first", taskErr: &dto.TaskError{StatusCode: http.StatusTooManyRequests}, budget: 0, want: service.PolicyDecision{Action: "stop", Reason: "attempt_budget_exhausted", Source: "global"}},
 		{name: "excluded timeout stops", taskErr: &dto.TaskError{StatusCode: 504}, budget: 3, want: service.PolicyDecision{Action: "stop", Reason: "system_retry_exclusion", Source: "system"}},
 	}

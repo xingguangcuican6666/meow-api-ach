@@ -171,6 +171,7 @@ func selectAutoGroupChannel(param *RetryParam, filters []dto.ChannelFilter) (*mo
 	crossGroupRetry := common.GetContextKeyBool(param.Ctx, constant.ContextKeyTokenCrossGroupRetry)
 	var softFallback *model.Candidate
 	var softGroup string
+	softGroupIndex := 0
 	breakerExhausted := false
 	for i := startGroupIndex; i < len(autoGroups); i++ {
 		autoGroup := autoGroups[i]
@@ -180,6 +181,9 @@ func selectAutoGroupChannel(param *RetryParam, filters []dto.ChannelFilter) (*mo
 			priorityRetry = 0
 		}
 		logger.LogDebug(param.Ctx, "Auto selecting group: %s, priorityRetry: %d", autoGroup, priorityRetry)
+		// Each group answers for itself; a cooling pair an earlier group
+		// offered must not mark a healthy later pick as a fallback.
+		common.SetContextKey(param.Ctx, constant.ContextKeyChannelFallback, model.FallbackNone)
 		selection, selectErr := selectCandidates(param, []string{autoGroup}, priorityRetry, filters)
 		if selectErr != nil {
 			// A later group may still answer when this one is emptied by the
@@ -204,14 +208,11 @@ func selectAutoGroupChannel(param *RetryParam, filters []dto.ChannelFilter) (*mo
 			// The group only had cooled pairs left. A cooling pair is the last
 			// resort of the whole walk, never of one group: remember it and
 			// keep climbing, so a healthy later group wins.
-			softFallback, softGroup = selection, autoGroup
+			softFallback, softGroup, softGroupIndex = selection, autoGroup, i
 			common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, i+1)
 			param.SetRetry(0)
 			continue
 		}
-		// A healthy later group supersedes the cooling pair an earlier group
-		// offered as its last resort.
-		common.SetContextKey(param.Ctx, constant.ContextKeyChannelFallback, model.FallbackNone)
 		common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroup, autoGroup)
 		logger.LogDebug(param.Ctx, "Auto selected group: %s", autoGroup)
 		if retryTimes := model.CurrentRequestPolicy().Routing.RetryTimes; crossGroupRetry && priorityRetry >= retryTimes {
@@ -227,6 +228,9 @@ func selectAutoGroupChannel(param *RetryParam, filters []dto.ChannelFilter) (*mo
 		return selection.Channel, autoGroup, nil
 	}
 	if softFallback != nil {
+		// The next retry resumes at the group that served, as it would for a
+		// healthy pick, instead of past the end of the walk.
+		common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, softGroupIndex)
 		common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroup, softGroup)
 		common.SetContextKey(param.Ctx, constant.ContextKeyChannelFallback, model.FallbackSoft)
 		return softFallback.Channel, softGroup, nil
