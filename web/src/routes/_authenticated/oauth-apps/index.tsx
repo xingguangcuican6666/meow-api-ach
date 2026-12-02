@@ -28,8 +28,10 @@ export const Route = createFileRoute('/_authenticated/oauth-apps/')({
   beforeLoad: () => {
     const { auth } = useAuthStore.getState()
 
-    // Admins/root manage every application; a common user reaches this page
-    // only when an admin has granted the create-OAuth-app permission.
+    // Admins/root manage every application. A common user reaches this page
+    // when an admin granted the per-user permission, or when the global
+    // oauth_server.allow_user_registration switch is on; the server reports
+    // that OR through can_create_oauth_app and enforces it on create.
     const role = auth.user?.role ?? ROLE.GUEST
     if (role < ROLE.ADMIN && !auth.user?.can_create_oauth_app) {
       throw redirect({

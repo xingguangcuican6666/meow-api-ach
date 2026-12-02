@@ -20,6 +20,7 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -192,10 +193,12 @@ export function parseTaskResult() { return {}; }
 // through the same public entry points used by the relay.
 func TestPreConsumePolicyDatabaseMatrix(t *testing.T) {
 	previousConfig := config.GlobalConfig.ExportAllConfigs()
+	previousGroupRatio := ratio_setting.GroupRatio2JSONString()
 	previousUnit, previousBatch := common.QuotaPerUnit, common.BatchUpdateEnabled
 	common.QuotaPerUnit, common.BatchUpdateEnabled = 500000, false
 	t.Cleanup(func() {
 		require.NoError(t, config.GlobalConfig.LoadFromDB(previousConfig))
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousGroupRatio))
 		common.QuotaPerUnit, common.BatchUpdateEnabled = previousUnit, previousBatch
 	})
 	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
@@ -244,10 +247,10 @@ func TestPreConsumePolicyDatabaseMatrix(t *testing.T) {
 				assert.Equal(t, stored[key], saved.Value, "invalid saves must preserve the previous value")
 			}
 			require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
-				"billing_setting.billing_mode":    `{"policy-model":"tiered_expr"}`,
-				"billing_setting.billing_expr":    `{"policy-model":"tier(\"base\", p * 3 + c * 15)"}`,
-				"group_ratio_setting.group_ratio": `{"default":1}`,
+				"billing_setting.billing_mode": `{"policy-model":"tiered_expr"}`,
+				"billing_setting.billing_expr": `{"policy-model":"tier(\"base\", p * 3 + c * 15)"}`,
 			}))
+			require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1}`))
 			cases := []struct {
 				name                  string
 				threshold, multiplier float64
@@ -307,12 +310,16 @@ func TestPreConsumePolicyDatabaseMatrix(t *testing.T) {
 
 func TestPreConsumeMultiplierRejectsInvalidRuntimeAndOverflow(t *testing.T) {
 	previous := config.GlobalConfig.ExportAllConfigs()
-	t.Cleanup(func() { require.NoError(t, config.GlobalConfig.LoadFromDB(previous)) })
+	previousGroupRatio := ratio_setting.GroupRatio2JSONString()
+	t.Cleanup(func() {
+		require.NoError(t, config.GlobalConfig.LoadFromDB(previous))
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousGroupRatio))
+	})
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
-		"billing_setting.billing_mode":    `{"policy-overflow":"tiered_expr"}`,
-		"billing_setting.billing_expr":    `{"policy-overflow":"tier(\"base\", p * 3)"}`,
-		"group_ratio_setting.group_ratio": `{"default":1}`,
+		"billing_setting.billing_mode": `{"policy-overflow":"tiered_expr"}`,
+		"billing_setting.billing_expr": `{"policy-overflow":"tier(\"base\", p * 3)"}`,
 	}))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1}`))
 	for _, multiplier := range []float64{0, -0.5, math.NaN(), math.Inf(1), math.MaxFloat64} {
 		operation_setting.GetQuotaSetting().PreConsumeMultiplier = multiplier
 		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())

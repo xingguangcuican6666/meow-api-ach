@@ -46,7 +46,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 ## 应用注册
 
-客户端应用由**管理员**在 New API 后台的"OAuth 应用"中管理（对应管理接口 `/api/oauth-server/clients/*`，需要超级管理员权限）。系统设置 `oauth_server.allow_user_registration` 默认关闭，即普通用户不能自行注册应用。
+客户端应用由**管理员**在 New API 后台的"OAuth 应用"中管理（对应管理接口 `/api/oauth-server/clients/*`，需要超级管理员权限）。系统设置 `oauth_server.allow_user_registration` 默认关闭，即普通用户不能自行注册应用；它与用户级别的 `can_create_oauth_app` 权限为“或”关系，任一开启即可创建。
 
 <Note>
 作为第三方接入方，你通常不直接调用管理接口，而是向 New API 管理员申请注册，并从其处获得 `client_id` 与（机密客户端的）`client_secret`。

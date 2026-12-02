@@ -119,6 +119,7 @@ beforeEach(() => {
   settings = {
     ...defaultRequestPolicySettings,
     RetryTimes: 2,
+    'routing_setting.retry_times': 2,
     AutomaticRetryStatusCodes: '429,500-503',
     AutomaticDisableChannelEnabled: true,
     AutomaticEnableChannelEnabled: true,
@@ -203,6 +204,18 @@ describe('request policy settings', () => {
       expect(api.put).not.toHaveBeenCalled()
     }
   )
+
+  it('loads the retry budget from routing_setting.retry_times', async () => {
+    settings.RetryTimes = 0
+    settings['routing_setting.retry_times'] = 6
+    await renderPolicies('/system-settings/request-policies/retry')
+    expect(
+      await screen.findByRole('spinbutton', { name: 'Maximum retries' })
+    ).toHaveValue(6)
+    expect(
+      screen.getByRole('spinbutton', { name: 'Maximum retries' })
+    ).toBeVisible()
+  })
 
   it.each([
     [

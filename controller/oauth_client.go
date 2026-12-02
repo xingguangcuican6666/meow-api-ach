@@ -28,6 +28,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service/oauthserver"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 
 	"github.com/gin-gonic/gin"
 )
@@ -196,9 +197,11 @@ func GetOAuthClient(c *gin.Context) {
 // CreateOAuthClient backs POST /api/oauth-server/clients (UserAuth). It mints a
 // client_id and, for confidential clients, a client secret returned exactly once
 // in plaintext (only its hash is stored). Admins and root may always create
-// applications; a common user needs the admin-granted CanCreateOAuthApp flag.
+// applications. A common user may create one when either the global
+// oauth_server.allow_user_registration setting is on or the admin granted that
+// user the CanCreateOAuthApp flag; both are enforced server-side.
 func CreateOAuthClient(c *gin.Context) {
-	if !callerIsOAuthAdmin(c) {
+	if !callerIsOAuthAdmin(c) && !system_setting.GetOAuthServerSettings().AllowUserRegistration {
 		allowed, err := model.IsUserAllowedToCreateOAuthApp(c.GetInt("id"))
 		if err != nil {
 			common.ApiError(c, err)

@@ -139,3 +139,58 @@ func TestRequestPolicyDatabaseMatrix(t *testing.T) {
 		})
 	}
 }
+
+func TestInitOptionMapPublishesStoredRetryTimes(t *testing.T) {
+	db := useFrontendOptionMigrationDB(t)
+	previousSnapshot := CurrentRequestPolicy()
+	previousOptions := maps.Clone(common.OptionMap)
+	t.Cleanup(func() {
+		requestPolicySnapshot.Store(previousSnapshot)
+		common.OptionMapRWMutex.Lock()
+		common.OptionMap = previousOptions
+		common.OptionMapRWMutex.Unlock()
+		initCol()
+	})
+	require.NoError(t, db.Create(&Option{Key: "routing_setting.retry_times", Value: "7"}).Error)
+
+	InitOptionMap()
+	assert.Equal(t, "7", common.OptionMap["routing_setting.retry_times"])
+	assert.Equal(t, "7", common.OptionMap["RetryTimes"], "the flat legacy key mirrors the stored routing value")
+	assert.Equal(t, 7, CurrentRequestPolicy().RetryTimes)
+}
+
+func TestUpdateRequestPolicyPublishesRetryTimesIntoLegacyFlatKey(t *testing.T) {
+	db := useFrontendOptionMigrationDB(t)
+	previousSnapshot := CurrentRequestPolicy()
+	previousOptions := maps.Clone(common.OptionMap)
+	common.OptionMapRWMutex.Lock()
+	common.OptionMap = map[string]string{}
+	common.OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		requestPolicySnapshot.Store(previousSnapshot)
+		common.OptionMapRWMutex.Lock()
+		common.OptionMap = previousOptions
+		common.OptionMapRWMutex.Unlock()
+		initCol()
+	})
+
+	require.NoError(t, UpdateRequestPolicyOptions(map[string]string{"routing_setting.retry_times": "8"}))
+	assert.Equal(t, "8", CurrentRequestPolicy().Options["routing_setting.retry_times"])
+	assert.Equal(t, 8, CurrentRequestPolicy().RetryTimes)
+	common.OptionMapRWMutex.RLock()
+	flat := common.OptionMap["RetryTimes"]
+	common.OptionMapRWMutex.RUnlock()
+	assert.Equal(t, "8", flat, "old admin pages still read the flat key, so it must mirror the routing value")
+
+	var stored Option
+	require.NoError(t, db.Where(&Option{Key: "RetryTimes"}).First(&stored).Error)
+	assert.Equal(t, "8", stored.Value)
+	stored = Option{}
+	require.NoError(t, db.Where(&Option{Key: "routing_setting.retry_times"}).First(&stored).Error)
+	assert.Equal(t, "8", stored.Value, "both names are persisted so a reload cannot revive a stale routing value")
+
+	require.NoError(t, UpdateRequestPolicyOptions(map[string]string{"RetryTimes": "5"}))
+	stored = Option{}
+	require.NoError(t, db.Where(&Option{Key: "routing_setting.retry_times"}).First(&stored).Error)
+	assert.Equal(t, "5", stored.Value, "a write through the flat key updates the routing row too")
+}

@@ -20,6 +20,7 @@ import (
 	"github.com/QuantumNous/new-api/service/authz"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 
 	"github.com/QuantumNous/new-api/constant"
 
@@ -544,7 +545,7 @@ func buildSelfUserData(user *model.User) map[string]any {
 		"linux_do_id":          user.LinuxDOId,
 		"setting":              user.Setting,
 		"stripe_customer":      user.StripeCustomer,
-		"can_create_oauth_app": user.CanCreateOAuthApp,
+		"can_create_oauth_app": user.CanCreateOAuthApp || system_setting.GetOAuthServerSettings().AllowUserRegistration,
 		"pending_ban_reason":   user.PendingBanReason,
 		"pending_ban_deadline": user.PendingBanDeadline,
 		"sidebar_modules":      userSetting.SidebarModules, // 正确提取sidebar_modules字段

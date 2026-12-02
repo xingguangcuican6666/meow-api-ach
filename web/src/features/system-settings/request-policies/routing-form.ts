@@ -75,9 +75,12 @@ export function createRoutingPolicySchema(t: TFunction) {
           ) {
             context.addIssue({
               code: 'custom',
-              message: t('Channel id must be a positive integer for {{model}}', {
-                model,
-              }),
+              message: t(
+                'Channel id must be a positive integer for {{model}}',
+                {
+                  model,
+                }
+              ),
             })
             return
           }
@@ -128,7 +131,9 @@ export function routingPolicyFormValues(
   options: Record<string, string>
 ): RoutingPolicyFormValues {
   return {
-    RetryTimes: Number(options.RetryTimes),
+    RetryTimes: Number(
+      options['routing_setting.retry_times'] ?? options.RetryTimes
+    ),
     AutomaticRetryStatusCodes: options.AutomaticRetryStatusCodes,
     channel_affinity_setting: {
       enabled: options['channel_affinity_setting.enabled'] === 'true',
@@ -152,8 +157,7 @@ export function routingPolicyFormValues(
     routing_setting: {
       last_resort_mode: (options['routing_setting.last_resort_mode'] ||
         'serve') as RoutingPolicyFormValues['routing_setting']['last_resort_mode'],
-      cooldown_enabled:
-        options['routing_setting.cooldown_enabled'] !== 'false',
+      cooldown_enabled: options['routing_setting.cooldown_enabled'] !== 'false',
       cooldown_failure_threshold: Number(
         options['routing_setting.cooldown_failure_threshold']
       ),
@@ -186,7 +190,7 @@ export function routingPolicyOptions(
   values: RoutingPolicyFormValues
 ): Record<string, string> {
   return {
-    RetryTimes: String(values.RetryTimes),
+    'routing_setting.retry_times': String(values.RetryTimes),
     AutomaticRetryStatusCodes: values.AutomaticRetryStatusCodes,
     ...Object.fromEntries(
       Object.entries(values.channel_affinity_setting).map(([key, value]) => [

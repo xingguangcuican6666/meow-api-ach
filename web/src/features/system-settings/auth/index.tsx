@@ -74,6 +74,13 @@ const defaultAuthSettings: AuthSettings = {
   'passkey.allow_insecure_origin': false,
   'passkey.user_verification': 'preferred',
   'passkey.attachment_preference': '',
+  'oauth_server.enabled': false,
+  'oauth_server.issuer': '',
+  'oauth_server.access_token_ttl': 86400,
+  'oauth_server.refresh_token_ttl': 2592000,
+  'oauth_server.authorization_code_ttl': 600,
+  'oauth_server.allow_user_registration': false,
+  'oauth_server.signing_key_id': '',
 }
 
 export function AuthSettings() {

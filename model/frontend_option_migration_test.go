@@ -167,6 +167,53 @@ func TestMigrateRetiredFrontendOptionsKeepsEmptyAuthoritativeTargets(t *testing.
 	}
 }
 
+func TestMigrateRetiredConfigOptionsDeletesRetiredRowsAndMovesGroupRatios(t *testing.T) {
+	db := useFrontendOptionMigrationDB(t)
+	options := []Option{
+		{Key: "TaskEnabled", Value: "true"},
+		{Key: "StopOnSensitiveEnabled", Value: "true"},
+		{Key: "StreamCacheQueueLength", Value: "0"},
+		{Key: "FileUploadPermission", Value: "1"},
+		{Key: "zliu_router.trigger_model", Value: "zliu-auto"},
+		{Key: "task_pricing_setting.sora_size_ratio", Value: `{}`},
+		{Key: "group_ratio_setting.group_ratio", Value: `{"default":1.5}`},
+		{Key: "group_ratio_setting.group_group_ratio", Value: `{"vip":{"default":0.9}}`},
+		{Key: "group_ratio_setting.group_special_usable_group", Value: `{"vip":{"default":["a"]}}`},
+	}
+	require.NoError(t, db.Create(&options).Error)
+
+	require.NoError(t, MigrateRetiredConfigOptions())
+	for _, key := range []string{
+		"TaskEnabled", "StopOnSensitiveEnabled", "StreamCacheQueueLength", "FileUploadPermission",
+		"zliu_router.trigger_model", "task_pricing_setting.sora_size_ratio",
+		"group_ratio_setting.group_ratio", "group_ratio_setting.group_group_ratio",
+	} {
+		requireOptionMissing(t, db, key)
+	}
+	assert.JSONEq(t, `{"default":1.5}`, requireOptionValue(t, db, "GroupRatio"))
+	assert.JSONEq(t, `{"vip":{"default":0.9}}`, requireOptionValue(t, db, "GroupGroupRatio"))
+	assert.JSONEq(t, `{"vip":{"default":["a"]}}`, requireOptionValue(t, db, "group_ratio_setting.group_special_usable_group"))
+
+	before, err := AllOption()
+	require.NoError(t, err)
+	require.NoError(t, MigrateRetiredConfigOptions())
+	after, err := AllOption()
+	require.NoError(t, err)
+	assert.ElementsMatch(t, before, after)
+}
+
+func TestMigrateRetiredConfigOptionsKeepsAuthoritativeFlatGroupRatio(t *testing.T) {
+	db := useFrontendOptionMigrationDB(t)
+	require.NoError(t, db.Create(&[]Option{
+		{Key: "group_ratio_setting.group_ratio", Value: `{"default":2}`},
+		{Key: "GroupRatio", Value: `{"default":1}`},
+	}).Error)
+
+	require.NoError(t, MigrateRetiredConfigOptions())
+	assert.JSONEq(t, `{"default":1}`, requireOptionValue(t, db, "GroupRatio"))
+	requireOptionMissing(t, db, "group_ratio_setting.group_ratio")
+}
+
 func TestRetiredThemeOptionIsPersistedButNotPublished(t *testing.T) {
 	db := useFrontendOptionMigrationDB(t)
 	previousMap := common.OptionMap
