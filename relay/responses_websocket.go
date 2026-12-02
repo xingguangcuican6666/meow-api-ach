@@ -224,6 +224,15 @@ func (s *responsesWSSession) runRequest(state *responsesWSCallState, message []b
 	}
 }
 
+func responsesWSSelectionError(selectionErr *types.NewAPIError, retry *service.RetryParam, info *relaycommon.RelayInfo) *types.NewAPIError {
+	if retry.Attempted() && info != nil && info.LastError != nil {
+		// Selection is exhausted after a real upstream failure; retain that
+		// failure instead of replacing it with a synthetic 503.
+		return info.LastError
+	}
+	return selectionErr
+}
+
 func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState, create responsesWSCreateRequest) (apiErr *types.NewAPIError) {
 	modelName := create.Request.Model
 	started := time.Now()
@@ -323,12 +332,17 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			}
 		}
 		retry := &service.RetryParam{Ctx: c, TokenGroup: common.GetContextKeyString(c, appconstant.ContextKeyUsingGroup), ModelName: modelName, RequestPath: c.Request.URL.Path, Retry: common.GetPointer(0)}
+		service.SetContextRetryParam(c, retry)
 		attemptedOnce := false
 		for ; retry.GetRetry() <= appmodel.CurrentRequestPolicy().Routing.RetryTimes; retry.IncreaseRetry() {
 			var channel *appmodel.Channel
 			channel, apiErr = selectResponsesWSChannel(c, modelName, retry)
 			if apiErr != nil {
-				return apiErr
+				return responsesWSSelectionError(apiErr, retry, info)
+			}
+			if info != nil {
+				// A newly selected channel supersedes the previous dial failure.
+				info.LastError = nil
 			}
 			service.AppendUsedChannel(c, channel.Id)
 			retry.MarkAttemptStarted()
@@ -973,6 +987,7 @@ func selectResponsesWSChannel(c *gin.Context, modelName string, retryParam *serv
 	}) {
 		constraints.AddFilter(appdto.ChannelFilter{Kind: appdto.FilterResponsesWebSocket})
 	}
+	service.SetContextRetryParam(c, retryParam)
 	channel, _, selectErr := service.SelectChannelForRequest(c, modelName, retryParam)
 	if selectErr != nil {
 		message := selectErr.Message

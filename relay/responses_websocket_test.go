@@ -656,6 +656,36 @@ func TestResponsesWSStreamIdentity(t *testing.T) {
 	}
 }
 
+func TestResponsesWSRetryReturnsLastUpstreamErrorWhenSelectionExhausted(t *testing.T) {
+	lastError := types.NewErrorWithStatusCode(errors.New("upstream unavailable"), types.ErrorCodeDoRequestFailed, http.StatusBadGateway)
+	selectionError := types.NewErrorWithStatusCode(errors.New("no channels available"), types.ErrorCodeDoRequestFailed, http.StatusServiceUnavailable)
+
+	for _, tc := range []struct {
+		name      string
+		attempted bool
+		lastError *types.NewAPIError
+		want      *types.NewAPIError
+	}{
+		{name: "attempted upstream failure is preserved", attempted: true, lastError: lastError, want: lastError},
+		{name: "selection failure before upstream attempt is preserved", lastError: lastError, want: selectionError},
+		{name: "no prior error returns selection failure", attempted: true, want: selectionError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			retry := &service.RetryParam{}
+			if tc.attempted {
+				retry.MarkAttemptStarted()
+			}
+			got := responsesWSSelectionError(selectionError, retry, func() *relaycommon.RelayInfo {
+				if tc.lastError == nil {
+					return nil
+				}
+				return &relaycommon.RelayInfo{LastError: tc.lastError}
+			}())
+			assert.Same(t, tc.want, got)
+		})
+	}
+}
+
 func TestResponsesWSErrorAttribution(t *testing.T) {
 	for _, tc := range []struct {
 		name, payload, control            string

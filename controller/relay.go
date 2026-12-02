@@ -164,6 +164,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		RequestPath: c.Request.URL.Path,
 		Retry:       common.GetPointer(0),
 	}
+	service.SetContextRetryParam(c, retryParam)
 	relayInfo.RetryIndex = 0
 	relayInfo.LastError = nil
 
@@ -681,6 +682,7 @@ func executeTaskSubmissionWith(
 		RequestPath: c.Request.URL.Path,
 		Retry:       common.GetPointer(0),
 	}
+	service.SetContextRetryParam(c, retryParam)
 	// autoDisabledTaskErr keeps the real upstream error that triggered a
 	// channel auto-disable during this submission, so the final failure can
 	// be echoed downstream with 502.

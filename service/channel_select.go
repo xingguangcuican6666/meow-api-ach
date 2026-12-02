@@ -108,6 +108,13 @@ func (p *RetryParam) MarkAttempt(channel *model.Channel) {
 	p.TriedKeyIndexes[channel.Id][index] = struct{}{}
 }
 
+func (p *RetryParam) TriedKeyIndexesForChannel(channel *model.Channel) map[int]struct{} {
+	if p == nil || channel == nil {
+		return nil
+	}
+	return p.TriedKeyIndexes[channel.Id]
+}
+
 // ChannelExhausted reports whether a channel has no untried eligible key left
 // for this request. A multi-key channel is only exhausted once every enabled
 // key position has been attempted.
@@ -234,7 +241,6 @@ func selectAutoGroupChannel(param *RetryParam, filters []dto.ChannelFilter) (*mo
 			startGroupIndex = idx
 		}
 	}
-	crossGroupRetry := common.GetContextKeyBool(param.Ctx, constant.ContextKeyTokenCrossGroupRetry)
 	var softFallback *model.Candidate
 	var softGroup string
 	softGroupIndex := 0
@@ -275,7 +281,7 @@ func selectAutoGroupChannel(param *RetryParam, filters []dto.ChannelFilter) (*mo
 		}
 		common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroup, autoGroup)
 		logger.LogDebug(param.Ctx, "Auto selected group: %s", autoGroup)
-		if crossGroupRetry {
+		if common.GetContextKeyBool(param.Ctx, constant.ContextKeyTokenCrossGroupRetry) {
 			common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, i+1)
 		} else {
 			common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, i)
@@ -319,6 +325,9 @@ func selectCandidates(param *RetryParam, groups []string, retry int, filters []d
 	if len(soft.entries) > 0 {
 		unblocked := soft.withoutBreaker(candidates)
 		if len(unblocked) > 0 {
+			if model.CurrentRequestPolicy().Routing.LastResortMode == "fail_fast" {
+				return nil, nil
+			}
 			return serveSoftFallback(param, unblocked, soft, retry, matchedModel), nil
 		}
 	}
@@ -471,15 +480,21 @@ func alignSelectedGroup(param *RetryParam, groups []string, channel *model.Chann
 // to its operator channel ahead of the default priority/weight logic; any
 // unusable state (unknown channel id, disabled channel, rejected by the
 // request's channel filters) makes the function return nil so selection falls
-// back to the default logic. Retries (retry > 0) never re-pin the operator:
-// once the operator attempt fails, the normal retry progression takes over.
+// back to the default logic. Retries may continue on an operator channel only
+// while it has an untried enabled key and passes the regular health exclusions.
 func tryModelOperatorChannel(param *RetryParam, filters []dto.ChannelFilter) *model.Channel {
 	operatorChannelID := operation_setting.GetModelOperatorSetting().OperatorChannelID(param.ModelName)
-	if operatorChannelID == 0 || param.GetRetry() != 0 {
+	if operatorChannelID == 0 {
 		return nil
 	}
 	channel, err := model.CacheGetChannel(operatorChannelID)
 	if err != nil || channel == nil || channel.Status != common.ChannelStatusEnabled || param.ChannelExhausted(channel) {
+		return nil
+	}
+	// A retry normally leaves operator routing to the regular candidate walk,
+	// but a multi-key operator channel remains selectable until its keys run out
+	// and it is still eligible under the request health filters.
+	if param.GetRetry() != 0 && (!channel.ChannelInfo.IsMultiKey || param.ChannelExhausted(channel)) {
 		return nil
 	}
 	// The channel must serve the model in one of the groups this request could
@@ -490,6 +505,12 @@ func tryModelOperatorChannel(param *RetryParam, filters []dto.ChannelFilter) *mo
 	}
 	if ok, _ := model.ChannelSatisfiesFilters(channel, param.ModelName, filters); !ok {
 		return nil
+	}
+	if param.GetRetry() != 0 {
+		health := channelSoftExclusions(param, param.ModelName)
+		if slices.Contains(health.breaker, channel.Id) || health.entries[channel.Id] != 0 {
+			return nil
+		}
 	}
 	return channel
 }

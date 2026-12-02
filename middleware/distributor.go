@@ -623,7 +623,11 @@ func SetupContextForSelectedChannel(c *gin.Context, channel *model.Channel, mode
 	common.SetContextKey(c, constant.ContextKeyChannelModelMapping, channel.GetModelMapping())
 	common.SetContextKey(c, constant.ContextKeyChannelStatusCodeMapping, channel.GetStatusCodeMapping())
 
-	key, index, newAPIError := channel.GetNextEnabledKey()
+	var triedKeyIndexes map[int]struct{}
+	if retryParam := service.ContextRetryParam(c); retryParam != nil && channel.ChannelInfo.IsMultiKey {
+		triedKeyIndexes = retryParam.TriedKeyIndexesForChannel(channel)
+	}
+	key, index, newAPIError := channel.GetNextEnabledKey(triedKeyIndexes)
 	if newAPIError != nil {
 		return newAPIError
 	}
