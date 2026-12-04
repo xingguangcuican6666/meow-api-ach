@@ -56,7 +56,7 @@ const (
 	// upscale hook never arms recursively on the target channel.
 	imageUpscaleInternalFlag = "image_upscale_internal"
 	// imageUpscaleHeader reports the post-processing outcome to the client.
-	imageUpscaleHeader = "X-New-Api-Image-Upscale"
+	imageUpscaleHeader = "X-MeowAPI-Image-Upscale"
 
 	// maxImageUpscaleBodyBytes bounds the buffered generation response. A larger
 	// upstream payload disables the hook and the original body passes through.

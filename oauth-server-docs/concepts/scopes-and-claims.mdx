@@ -23,7 +23,7 @@ You should have received a copy of the GNU Affero General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 -->
 
-New API 授权服务器支持以下 scope。scope 决定用户同意页展示的条目、`userinfo` 端点与 ID Token 中返回的 claims，以及可直接调用的业务能力。
+MeowAPI 授权服务器支持以下 scope。scope 决定用户同意页展示的条目、`userinfo` 端点与 ID Token 中返回的 claims，以及可直接调用的业务能力。
 
 ## Scope 目录
 
@@ -70,7 +70,7 @@ Scope 字符串以空格分隔（如 `openid profile email`），解析时去重
 
 <AccordionGroup>
   <Accordion title="openid → sub" icon="fingerprint">
-    `sub`：用户唯一标识（New API 用户 ID 的字符串形式，如 `"1024"`）。在 `userinfo` 响应中恒定返回；在 ID Token 中始终存在。
+    `sub`：用户唯一标识（MeowAPI 用户 ID 的字符串形式，如 `"1024"`）。在 `userinfo` 响应中恒定返回；在 ID Token 中始终存在。
   </Accordion>
   <Accordion title="profile → preferred_username, name" icon="user">
     - `preferred_username`：用户名（`username`）。
@@ -78,7 +78,7 @@ Scope 字符串以空格分隔（如 `openid profile email`），解析时去重
   </Accordion>
   <Accordion title="email → email, email_verified" icon="envelope">
     - `email`：邮箱地址（仅在非空时返回）。
-    - `email_verified`：`true`。New API 在绑定邮箱时即完成验证，因此已存储的非空邮箱按已验证处理。
+    - `email_verified`：`true`。MeowAPI 在绑定邮箱时即完成验证，因此已存储的非空邮箱按已验证处理。
   </Accordion>
   <Accordion title="groups → groups, role" icon="users">
     - `groups`：账号所属分组数组（主分组 + 附加分组，去重并排序）。

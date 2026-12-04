@@ -36,19 +36,19 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 无参数、无需认证。
 
 ```bash
-curl https://your-newapi.example.com/.well-known/openid-configuration
+curl https://your-meowapi.example.com/.well-known/openid-configuration
 ```
 
 ## 响应
 
 ```json
 {
-  "issuer": "https://your-newapi.example.com",
-  "authorization_endpoint": "https://your-newapi.example.com/oauth2/authorize",
-  "token_endpoint": "https://your-newapi.example.com/oauth2/token",
-  "userinfo_endpoint": "https://your-newapi.example.com/oauth2/userinfo",
-  "jwks_uri": "https://your-newapi.example.com/oauth2/jwks",
-  "revocation_endpoint": "https://your-newapi.example.com/oauth2/revoke",
+  "issuer": "https://your-meowapi.example.com",
+  "authorization_endpoint": "https://your-meowapi.example.com/oauth2/authorize",
+  "token_endpoint": "https://your-meowapi.example.com/oauth2/token",
+  "userinfo_endpoint": "https://your-meowapi.example.com/oauth2/userinfo",
+  "jwks_uri": "https://your-meowapi.example.com/oauth2/jwks",
+  "revocation_endpoint": "https://your-meowapi.example.com/oauth2/revoke",
   "scopes_supported": ["openid", "profile", "email", "groups", "account.read", "wallet.read", "wallet.write", "assets.manage", "apikeys.manage", "models.read", "models.invoke"],
   "response_types_supported": ["code"],
   "response_modes_supported": ["query"],

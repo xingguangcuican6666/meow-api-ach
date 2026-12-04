@@ -1,6 +1,6 @@
 ---
 title: "快速开始"
-description: "用授权码 + PKCE 流程，从零完成一次 New API OAuth 登录对接"
+description: "用授权码 + PKCE 流程，从零完成一次 MeowAPI OAuth 登录对接"
 ---
 
 <!--
@@ -36,14 +36,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
   </Step>
 </Steps>
 
-下文用 `ISSUER` 表示 New API 的服务地址，例如 `https://your-newapi.example.com`。
+下文用 `ISSUER` 表示 MeowAPI 的服务地址，例如 `https://your-meowapi.example.com`。
 
 ## 1. 读取发现文档（可选但推荐）
 
 一次请求即可拿到全部端点地址与能力，避免硬编码：
 
 ```bash
-curl https://your-newapi.example.com/.well-known/openid-configuration
+curl https://your-meowapi.example.com/.well-known/openid-configuration
 ```
 
 关键字段：`authorization_endpoint`、`token_endpoint`、`userinfo_endpoint`、`jwks_uri`、`revocation_endpoint`。详见 [发现端点](/endpoints/discovery)。
@@ -67,7 +67,7 @@ code_challenge=$(printf '%s' "$code_verifier" \
 在浏览器中打开授权 URL（`state` 用于防 CSRF，`nonce` 用于绑定 ID Token）：
 
 ```text
-https://your-newapi.example.com/oauth2/authorize
+https://your-meowapi.example.com/oauth2/authorize
   ?response_type=code
   &client_id=cli_xxx
   &redirect_uri=https://your-app.example.com/callback
@@ -78,7 +78,7 @@ https://your-newapi.example.com/oauth2/authorize
   &code_challenge_method=S256
 ```
 
-用户会先登录 New API（若未登录），随后看到同意页，展示你的应用名称与申请的 scope。
+用户会先登录 MeowAPI（若未登录），随后看到同意页，展示你的应用名称与申请的 scope。
 
 - **用户同意**：浏览器 302 回 `redirect_uri`，携带 `?code=...&state=...`
 - **用户拒绝**：浏览器 302 回 `redirect_uri`，携带 `?error=access_denied&...&state=...`
@@ -92,7 +92,7 @@ https://your-newapi.example.com/oauth2/authorize
 `code` 单次有效，默认 10 分钟内过期。机密客户端用 HTTP Basic 传递凭据；公开客户端只传 `client_id` + `code_verifier`。
 
 ```bash
-curl -X POST https://your-newapi.example.com/oauth2/token \
+curl -X POST https://your-meowapi.example.com/oauth2/token \
   -u "cli_xxx:YOUR_CLIENT_SECRET" \
   -d grant_type=authorization_code \
   -d code=THE_CODE \
@@ -120,7 +120,7 @@ curl -X POST https://your-newapi.example.com/oauth2/token \
 用 `access_token` 作为 Bearer 令牌调用 `userinfo`：
 
 ```bash
-curl https://your-newapi.example.com/oauth2/userinfo \
+curl https://your-meowapi.example.com/oauth2/userinfo \
   -H "Authorization: Bearer at_xxxxxxxx"
 ```
 
@@ -145,7 +145,7 @@ curl https://your-newapi.example.com/oauth2/userinfo \
 Access Token 过期后，用 Refresh Token 换取新的一组令牌。**Refresh Token 会轮换**：旧的立即失效，请保存返回的新 `refresh_token`。
 
 ```bash
-curl -X POST https://your-newapi.example.com/oauth2/token \
+curl -X POST https://your-meowapi.example.com/oauth2/token \
   -u "cli_xxx:YOUR_CLIENT_SECRET" \
   -d grant_type=refresh_token \
   -d refresh_token=rt_xxxxxxxx

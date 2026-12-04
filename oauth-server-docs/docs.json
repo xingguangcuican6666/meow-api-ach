@@ -1,8 +1,8 @@
 {
   "$schema": "https://mintlify.com/docs.json",
   "theme": "mint",
-  "name": "New API OAuth 服务",
-  "description": "New API 作为 OAuth 2.0 / OpenID Connect 身份提供方（IdP）的对外协议文档",
+  "name": "MeowAPI OAuth 服务",
+  "description": "MeowAPI 作为 OAuth 2.0 / OpenID Connect 身份提供方（IdP）的对外协议文档",
   "colors": {
     "primary": "#2F6FED",
     "light": "#5B8DEF",

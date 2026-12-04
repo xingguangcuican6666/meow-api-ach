@@ -96,6 +96,7 @@ func TestBuildBillingQueryRequestAuthModes(t *testing.T) {
 			assert.Equal(t, "application/json", headers.Get("Content-Type"))
 			assert.Equal(t, "cc-switch/1.0", headers.Get("User-Agent"))
 			assert.Equal(t, tt.wantUserID, headers.Get("New-Api-User"))
+			assert.Equal(t, tt.wantUserID, headers.Get("X-MeowAPI-User"), "the branded header mirrors the upstream-compatible one")
 		})
 	}
 }
@@ -106,10 +107,12 @@ func TestUpdateChannelBalanceUsesConfiguredQueryAndPersistsRawAmount(t *testing.
 	requestPath := make(chan string, 1)
 	authorization := make(chan string, 1)
 	userID := make(chan string, 1)
+	meowUserID := make(chan string, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		requestPath <- request.URL.Path
 		authorization <- request.Header.Get("Authorization")
 		userID <- request.Header.Get("New-Api-User")
+		meowUserID <- request.Header.Get("X-MeowAPI-User")
 		writer.Header().Set("Content-Type", "application/json")
 		_, _ = writer.Write([]byte(`{"success":true,"message":"","data":{"group":"default","quota":1250000,"used_quota":250000}}`))
 	}))
@@ -140,6 +143,7 @@ func TestUpdateChannelBalanceUsesConfiguredQueryAndPersistsRawAmount(t *testing.
 	assert.Equal(t, "/billing/api/user/self", <-requestPath)
 	assert.Equal(t, "Bearer channel-api-key", <-authorization)
 	assert.Equal(t, "1001", <-userID)
+	assert.Equal(t, "1001", <-meowUserID)
 
 	var stored model.Channel
 	require.NoError(t, db.First(&stored, channel.Id).Error)

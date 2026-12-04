@@ -22,7 +22,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 // OAuth Consent Types
 //
 // Describe the authorization request a third-party application makes against
-// new-api's built-in OAuth 2.0 / OpenID Connect authorization server. The
+// MeowAPI's built-in OAuth 2.0 / OpenID Connect authorization server. The
 // browser lands here from GET /oauth2/authorize with an opaque request token.
 // ============================================================================
 

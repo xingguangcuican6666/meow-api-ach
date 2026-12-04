@@ -102,7 +102,7 @@ export function AuthorizedApplicationsCard() {
           </h4>
           <p className='text-muted-foreground text-xs'>
             {t(
-              'Third-party applications you have allowed to sign in with your new-api account.'
+              'Third-party applications you have allowed to sign in with your MeowAPI account.'
             )}
           </p>
         </div>

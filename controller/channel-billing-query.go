@@ -55,7 +55,10 @@ func buildBillingQueryRequest(channel *model.Channel, config *dto.BillingQueryCo
 	headers.Set("Content-Type", "application/json")
 	headers.Set("User-Agent", "cc-switch/1.0")
 	if userID := strings.TrimSpace(config.UserID); userID != "" {
+		// Target instances may be either upstream new-api or MeowAPI, so send both
+		// user-id headers. Upstream only reads New-Api-User.
 		headers.Set("New-Api-User", userID)
+		headers.Set("X-MeowAPI-User", userID)
 	}
 	if config.UsesAPIKey() {
 		if key := strings.TrimSpace(channel.Key); key != "" {

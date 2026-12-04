@@ -223,7 +223,7 @@ export function OAuthConsent({ request }: { request: string }) {
             {t('Authorize {{name}}', { name: client.name })}
           </h1>
           <p className='text-muted-foreground text-sm'>
-            {t('{{name}} wants to sign you in with your new-api account.', {
+            {t('{{name}} wants to sign you in with your MeowAPI account.', {
               name: client.name,
             })}
           </p>

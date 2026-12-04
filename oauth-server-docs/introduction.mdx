@@ -1,6 +1,6 @@
 ---
 title: "简介"
-description: "New API 内置的 OAuth 2.0 / OpenID Connect 授权服务器，让第三方应用使用 New API 账号登录"
+description: "MeowAPI 内置的 OAuth 2.0 / OpenID Connect 授权服务器，让第三方应用使用 MeowAPI 账号登录"
 ---
 
 <!--
@@ -23,12 +23,12 @@ You should have received a copy of the GNU Affero General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 -->
 
-New API 内置了一个 **OAuth 2.0 / OpenID Connect（OIDC）授权服务器**（Identity Provider，IdP）。开启后，第三方应用可以让用户"使用 New API 账号登录"，并在用户授权的范围内读取其身份信息。
+MeowAPI 内置了一个 **OAuth 2.0 / OpenID Connect（OIDC）授权服务器**（Identity Provider，IdP）。开启后，第三方应用可以让用户"使用 MeowAPI 账号登录"，并在用户授权的范围内读取其身份信息。
 
 <Note>
-本文档描述的是 **New API 对外提供的 OAuth 协议**——即 New API 作为**身份提供方**、第三方应用作为**客户端**接入的接口。
+本文档描述的是 **MeowAPI 对外提供的 OAuth 协议**——即 MeowAPI 作为**身份提供方**、第三方应用作为**客户端**接入的接口。
 
-它与 New API 自身的"第三方登录"（GitHub / OIDC / 自定义 OAuth 登录到 New API，代码位于 `oauth/` 与 `/api/oauth/*`）方向相反，二者互不相关。
+它与 MeowAPI 自身的"第三方登录"（GitHub / OIDC / 自定义 OAuth 登录到 MeowAPI，代码位于 `oauth/` 与 `/api/oauth/*`）方向相反，二者互不相关。
 </Note>
 
 ## 能力概览
@@ -50,7 +50,7 @@ New API 内置了一个 **OAuth 2.0 / OpenID Connect（OIDC）授权服务器**�
 
 ## 端点一览
 
-所有公开端点都以 New API 服务地址（Issuer）为前缀，走 OAuth 标准线格式（不是管理面板的 `{success, message, data}` 封装）。
+所有公开端点都以 MeowAPI 服务地址（Issuer）为前缀，走 OAuth 标准线格式（不是管理面板的 `{success, message, data}` 封装）。
 
 | 端点 | 方法 | 说明 |
 | --- | --- | --- |
@@ -64,7 +64,7 @@ New API 内置了一个 **OAuth 2.0 / OpenID Connect（OIDC）授权服务器**�
 | `/v1/*` | — | 标准模型推理，`at_` 令牌需 `models.invoke` scope |
 
 <Info>
-Issuer 由系统设置 `oauth_server.issuer` 决定；为空时回退到 New API 的 `ServerAddress`（默认 `http://localhost:3000`），并去除结尾斜杠。所有端点 URL 均由 Issuer 拼接得到，请始终以发现文档中的地址为准。
+Issuer 由系统设置 `oauth_server.issuer` 决定；为空时回退到 MeowAPI 的 `ServerAddress`（默认 `http://localhost:3000`），并去除结尾斜杠。所有端点 URL 均由 Issuer 拼接得到，请始终以发现文档中的地址为准。
 </Info>
 
 ## 你需要准备什么
@@ -74,7 +74,7 @@ Issuer 由系统设置 `oauth_server.issuer` 决定；为空时回退到 New API
     管理员在系统设置中开启 `oauth_server.enabled`。未开启时所有端点返回错误（详见[错误参考](/errors)）。
   </Step>
   <Step title="注册应用，拿到凭据">
-    由管理员在 New API 后台"OAuth 应用"中注册你的应用，配置 `redirect_uris` 与允许的 scope，获得 `client_id`（机密客户端还会获得一次性展示的 `client_secret`）。详见[客户端应用](/concepts/clients)。
+    由管理员在 MeowAPI 后台"OAuth 应用"中注册你的应用，配置 `redirect_uris` 与允许的 scope，获得 `client_id`（机密客户端还会获得一次性展示的 `client_secret`）。详见[客户端应用](/concepts/clients)。
   </Step>
   <Step title="按授权码流程接入">
     引导用户到 `/oauth2/authorize`，在回调中拿到 `code`，再用 `/oauth2/token` 换取令牌。参见[快速开始](/quickstart)与[授权码流程](/flows/authorization-code)。

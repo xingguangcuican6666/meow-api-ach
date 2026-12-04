@@ -80,6 +80,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 撤销令牌**不会**即时使已签发的 ID Token 失效——ID Token 是自包含 JWT，仅受 `exp` 约束。敏感判定应以 Access Token 的实时校验（`userinfo`）为准。
 </Warning>
 
-## 与 New API 第三方登录的区别
+## 与 MeowAPI 第三方登录的区别
 
-本文档描述的是 New API 作为**身份提供方（IdP）**对外提供的协议。New API 自身"用 GitHub/OIDC 登录到 New API"的第三方登录（代码在 `oauth/` 与 `/api/oauth/*`）方向相反，是另一套独立机制，与此处无关。
+本文档描述的是 MeowAPI 作为**身份提供方（IdP）**对外提供的协议。MeowAPI 自身"用 GitHub/OIDC 登录到 MeowAPI"的第三方登录（代码在 `oauth/` 与 `/api/oauth/*`）方向相反，是另一套独立机制，与此处无关。
