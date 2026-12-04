@@ -180,9 +180,10 @@ func BuildRequestPolicy(options map[string]string) (*RequestPolicySnapshot, erro
 	// RetryTimes is the legacy flat key for routing_setting.retry_times. It is
 	// still accepted so existing clients and stored options keep working; when
 	// both are written explicitly the flat key wins, matching the admin UI it
-	// came from. Only an explicit value counts: the flat default must not
-	// outvote a configured routing_setting.retry_times.
-	if rawRetry, ok := options["RetryTimes"]; ok {
+	// came from. Only an explicit value counts: the flat default (and the legacy
+	// default published into the live option map) must not outvote a configured
+	// routing_setting.retry_times.
+	if rawRetry, ok := options["RetryTimes"]; ok && rawRetry != defaults["RetryTimes"] {
 		retryTimes, err := strconv.Atoi(rawRetry)
 		if err != nil || retryTimes < 0 || retryTimes == math.MaxInt {
 			return nil, fmt.Errorf("retry times must be a non-negative integer with room for the initial attempt")
@@ -190,6 +191,11 @@ func BuildRequestPolicy(options map[string]string) (*RequestPolicySnapshot, erro
 		snapshot.Routing.RetryTimes = retryTimes
 	}
 	snapshot.RetryTimes = snapshot.Routing.RetryTimes
+	// RetryTimes is a legacy alias in the read model as well. Report the
+	// effective routing value under both names so no reader sees a stale default
+	// next to the key its value mirrors.
+	snapshot.Options["RetryTimes"] = strconv.Itoa(snapshot.RetryTimes)
+	snapshot.Options["routing_setting.retry_times"] = strconv.Itoa(snapshot.RetryTimes)
 	snapshot.AutoDisable, err = strconv.ParseBool(raw["AutomaticDisableChannelEnabled"])
 	if err != nil {
 		return nil, err
@@ -292,12 +298,17 @@ func refreshRequestPolicySnapshot() error {
 
 // UpdateRequestPolicyOptions validates the entire resulting policy before any
 // write. Unknown JSON rule fields stay in the original option string.
+//
+// The flat legacy routing keys mirror the routing setting and older admin pages
+// still write them, so they are persisted alongside it. That keeps the stored
+// flat values from disagreeing with the routing value the relay reads after the
+// alias rows are deleted and defaults are rebuilt on reload.
 func UpdateRequestPolicyOptions(values map[string]string) error {
 	requestPolicyOptionMutex.Lock()
 	defer requestPolicyOptionMutex.Unlock()
 	options := maps.Clone(CurrentRequestPolicy().Options)
-	// The flat retry key aliases routing_setting.retry_times; a write to one
-	// must not be silently overridden by a stale default of the other.
+	// A write to either retry key must not be silently overridden by a stale
+	// default of the other; the alias row is replaced by the mirrored write below.
 	_, writesRetry := values["RetryTimes"]
 	_, writesRoutingRetry := values["routing_setting.retry_times"]
 	for key, value := range values {
@@ -316,8 +327,20 @@ func UpdateRequestPolicyOptions(values map[string]string) error {
 	if err != nil {
 		return err
 	}
+	// Persist the routing setting under both its own keys and the flat legacy
+	// aliases, so a write through either name survives a reload and the two can
+	// never disagree on disk or in the live option map.
+	// Persist the updated policy keys first, then the routing setting under both
+	// its own keys and the flat legacy aliases. A write through a legacy alias
+	// must not leave its own row stale, or a reload would revive the old value.
+	writtenValues := maps.Clone(values)
+	for legacyKey, field := range operation_setting.LegacyRoutingOptionKeys {
+		value := routingFieldString(snapshot.Routing, field)
+		writtenValues[legacyKey] = value
+		writtenValues["routing_setting."+field] = value
+	}
 	if err := DB.Transaction(func(tx *gorm.DB) error {
-		for key, value := range values {
+		for key, value := range writtenValues {
 			option := Option{Key: key}
 			if err := tx.FirstOrCreate(&option, Option{Key: key}).Error; err != nil {
 				return err
@@ -330,7 +353,7 @@ func UpdateRequestPolicyOptions(values map[string]string) error {
 	}); err != nil {
 		return err
 	}
-	for key, value := range values {
+	for key, value := range writtenValues {
 		if err := updateOptionMap(key, value); err != nil {
 			return err
 		}

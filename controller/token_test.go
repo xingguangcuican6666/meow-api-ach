@@ -1146,6 +1146,12 @@ func TestOAuthClientCreationRequiresPermission(t *testing.T) {
 	assert.False(t, attemptCreate(plainID, common.RoleCommonUser), "a common user without the flag must be refused")
 	assert.True(t, attemptCreate(granteeID, common.RoleCommonUser), "the admin-granted flag must allow creation")
 	assert.True(t, attemptCreate(adminID, common.RoleAdminUser), "an admin may always create regardless of the flag")
+
+	settings := system_setting.GetOAuthServerSettings()
+	previous := *settings
+	t.Cleanup(func() { *settings = previous })
+	settings.AllowUserRegistration = true
+	assert.True(t, attemptCreate(plainID, common.RoleCommonUser), "the global registration switch must allow creation without the per-user flag")
 }
 
 func TestOAuthClientAccessIsOwnerScoped(t *testing.T) {

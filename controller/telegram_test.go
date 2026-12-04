@@ -383,6 +383,9 @@ func TestTelegramOAuthConfigurationAndLegacyEndpoints(t *testing.T) {
 	options := securityEnrollmentRequest("GET", "/api/option/", "", "", fixture.identity, GetOptions)
 	assert.NotContains(t, options.Body.String(), "telegram-client-secret")
 	assert.NotContains(t, options.Body.String(), "stored-legacy-token")
+	require.NoError(t, model.UpdateOption("oauth_server.signing_key", "-----BEGIN PRIVATE KEY-----test"))
+	options = securityEnrollmentRequest("GET", "/api/option/", "", "", fixture.identity, GetOptions)
+	assert.NotContains(t, options.Body.String(), "BEGIN PRIVATE KEY")
 	require.NoError(t, model.DB.Model(fixture.user).Updates(map[string]any{"password": "", "telegram_id": "42"}).Error)
 	for _, unavailable := range []string{"missing secret", "disabled", "conflict"} {
 		t.Run(unavailable, func(t *testing.T) {

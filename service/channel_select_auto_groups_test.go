@@ -132,6 +132,7 @@ func TestCacheGetRandomSatisfiedChannelUsesTokenAutoGroupsWhenGlobalAutoIsEmpty(
 	assert.Equal(t, "vip", common.GetContextKeyString(ctx, constant.ContextKeyAutoGroup))
 	assert.Empty(t, setting.GetAutoGroups(), "the selection must not depend on the global Auto list")
 
+	param.MarkAttempt(first)
 	param.IncreaseRetry()
 	second, selectedGroup, err := CacheGetRandomSatisfiedChannel(param)
 	require.NoError(t, err)
@@ -239,7 +240,7 @@ func TestCacheGetRandomSatisfiedChannelServesSoonestCoolingPairAsLastResort(t *t
 	require.NotNil(t, channel)
 	assert.Equal(t, 2212, channel.Id)
 
-	// fail_fast keeps the 503 instead of degrading to a cooling pair.
+	// fail_fast retains the configured 503 behavior when every candidate cools.
 	setRoutingFieldForTest(t, func(s *operation_setting.RoutingSetting) { s.LastResortMode = "fail_fast" })
 	channel, _, err = CacheGetRandomSatisfiedChannel(newParam())
 	require.NoError(t, err)
@@ -271,8 +272,9 @@ func TestCacheGetRandomSatisfiedChannelRefusesWhenBreakerEmptiesThePool(t *testi
 	}
 	require.Equal(t, []int{2213}, UserExcludedChannelIDs(8))
 
-	// The only candidate is hard-broken for this user: the per-user breaker
-	// pauses instead of pinning the request to one failing channel.
+	// The only candidate is breaker-excluded before this request has attempted
+	// anything, so the breaker still prevents a new request from being pinned
+	// to a channel with a recent user-specific failure.
 	retry := 0
 	channel, _, err := CacheGetRandomSatisfiedChannel(&RetryParam{
 		Ctx:         ctx,
@@ -380,13 +382,48 @@ func TestCacheGetRandomSatisfiedChannelAutoGroupPrefersHealthyGroupOverCoolingOn
 	common.SetContextKey(ctx2, constant.ContextKeyUserGroup, "default")
 	common.SetContextKey(ctx2, constant.ContextKeyTokenAutoGroups, []string{"vip", "default"})
 	common.SetContextKey(ctx2, constant.ContextKeyTokenCrossGroupRetry, true)
-	fallback, fallbackGroup, err := CacheGetRandomSatisfiedChannel(newAutoGroupsRetryParam(ctx2, modelName))
+	param := newAutoGroupsRetryParam(ctx2, modelName)
+	fallback, fallbackGroup, err := CacheGetRandomSatisfiedChannel(param)
 	require.NoError(t, err)
 	require.NotNil(t, fallback)
 	assert.Equal(t, 2411, fallback.Id)
 	assert.Equal(t, "vip", fallbackGroup)
 	fallbackKind, _ := common.GetContextKeyType[model.FallbackKind](ctx2, constant.ContextKeyChannelFallback)
 	assert.Equal(t, model.FallbackSoft, fallbackKind)
+
+	// The retry resumes at the group that served instead of past the end of
+	// the walk, so the request is not stranded with no channel at all.
+	param.IncreaseRetry()
+	retried, retriedGroup, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, retried)
+	assert.Equal(t, 2411, retried.Id)
+	assert.Equal(t, "vip", retriedGroup)
+}
+
+func TestCacheGetRandomSatisfiedChannelAutoGroupMarksLastGroupCoolingPairAsFallback(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	resetChannelHealthForTest(t)
+	const modelName = "auto-group-last-cooling-model"
+	createChannelSelectAutoGroupsChannel(t, db, 2421, "vip", modelName)
+	model.InitChannelCache()
+	for i := 0; i < 5; i++ {
+		RecordChannelAttemptOutcome(2421, modelName, true)
+	}
+	require.True(t, ChannelInErrorCooldown(2421, modelName))
+
+	gin.SetMode(gin.TestMode)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+	common.SetContextKey(ctx, constant.ContextKeyTokenAutoGroups, []string{"vip"})
+
+	// The only group's cooling pair still serves, and is reported as the
+	// last resort it is.
+	channel, _, err := CacheGetRandomSatisfiedChannel(newAutoGroupsRetryParam(ctx, modelName))
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, 2421, channel.Id)
+	assert.True(t, RequestServedBySoftFallback(ctx))
 }
 
 // setupModelOperatorSetting snapshots the model operator setting globals so a
@@ -440,13 +477,67 @@ func TestCacheGetRandomSatisfiedChannelRoutesModelToSoleOperatorChannel(t *testi
 	require.NotNil(t, channel)
 	assert.Equal(t, 2301, channel.Id)
 
-	// Retries no longer re-pin the operator: the default priority logic moves
-	// to the next tier instead of falling back onto the operator channel.
+	// Retries keep using the mapped multi-key operator while it has an untried key.
+	param.MarkAttempt(channel)
+	param.IncreaseRetry()
+	channel, _, err = CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, 2303, channel.Id)
+
+	param.MarkAttempt(channel)
 	param.IncreaseRetry()
 	channel, _, err = CacheGetRandomSatisfiedChannel(param)
 	require.NoError(t, err)
 	require.NotNil(t, channel)
 	assert.Equal(t, 2302, channel.Id)
+}
+
+func TestCacheGetRandomSatisfiedChannelRetriesOperatorMultiKeyBeforeOtherChannels(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	setupModelOperatorSetting(t)
+	const modelName = "sole-operator-multikey-model"
+	createChannelSelectAutoGroupsChannelAt(t, db, 2391, "default", modelName, 10, 100)
+	createChannelSelectAutoGroupsChannelAt(t, db, 2392, "default", modelName, 0, 100)
+	operator, err := model.GetChannelById(2391, true)
+	require.NoError(t, err)
+	operator.Key = "operator-key-1\noperator-key-2"
+	operator.ChannelInfo.IsMultiKey = true
+	operator.ChannelInfo.MultiKeySize = 2
+	operator.ChannelInfo.MultiKeyStatusList = map[int]int{
+		0: common.ChannelStatusEnabled,
+		1: common.ChannelStatusEnabled,
+	}
+	require.NoError(t, operator.Update())
+	setModelOperator(t, map[string]int{modelName: 2391})
+	model.InitChannelCache()
+
+	gin.SetMode(gin.TestMode)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+	param := &RetryParam{Ctx: ctx, TokenGroup: "default", ModelName: modelName, RequestPath: "/v1/chat/completions", Retry: common.GetPointer(0)}
+
+	first, _, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, first)
+	assert.Equal(t, 2391, first.Id, "the operator mapping overrides priority on the first attempt")
+	param.MarkAttempt(first)
+	common.SetContextKey(ctx, constant.ContextKeyChannelMultiKeyIndex, 1)
+	param.IncreaseRetry()
+
+	// The untried operator key remains the retry unit, before the
+	// lower-priority alternative channel.
+	second, _, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, second)
+	assert.Equal(t, 2391, second.Id, "the untried operator key remains the retry unit")
+	param.MarkAttempt(second)
+	param.IncreaseRetry()
+
+	third, _, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, third)
+	assert.Equal(t, 2392, third.Id, "after operator keys are exhausted, normal priority routing resumes")
 }
 
 func TestCacheGetRandomSatisfiedChannelFallsBackWhenSoleOperatorUnusable(t *testing.T) {
@@ -487,8 +578,8 @@ func TestCacheGetRandomSatisfiedChannelFallsBackWhenSoleOperatorUnusable(t *test
 	require.NotNil(t, channel)
 	assert.Contains(t, []int{2401, 2402}, channel.Id)
 
-	// Operator channel cooled down by failures: the mapping must not bypass the
-	// cooldown, so the request falls back to the other channel.
+	// A cooled operator candidate is unavailable as a preference; normal
+	// selection still excludes it while another healthy candidate exists.
 	setModelOperator(t, map[string]int{modelName: 2401})
 	for i := 0; i < 5; i++ {
 		RecordChannelAttemptOutcome(2401, modelName, true)
@@ -714,4 +805,194 @@ func TestChannelSelectionAgreesOnTrimmedChannelGroup(t *testing.T) {
 			assert.InDelta(t, 2.0, ratio_setting.GetGroupRatio(billingGroup), 1e-9)
 		})
 	}
+}
+
+func TestCacheGetRandomSatisfiedChannelDrainsPriorityTierBeforeDescending(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	resetChannelHealthForTest(t)
+	const modelName = "tier-drain-model"
+	createChannelSelectAutoGroupsChannelAt(t, db, 2501, "default", modelName, 10, 100)
+	createChannelSelectAutoGroupsChannelAt(t, db, 2502, "default", modelName, 10, 100)
+	createChannelSelectAutoGroupsChannelAt(t, db, 2503, "default", modelName, 0, 100)
+	model.InitChannelCache()
+
+	gin.SetMode(gin.TestMode)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+	param := &RetryParam{
+		Ctx:         ctx,
+		TokenGroup:  "default",
+		ModelName:   modelName,
+		RequestPath: "/v1/chat/completions",
+		Retry:       common.GetPointer(0),
+	}
+
+	// One request walks both top-tier channels before it may use the lower
+	// tier, and never repeats a channel it already attempted.
+	tried := map[int]bool{}
+	for i := 0; i < 2; i++ {
+		channel, _, err := CacheGetRandomSatisfiedChannel(param)
+		require.NoError(t, err)
+		require.NotNil(t, channel)
+		assert.False(t, tried[channel.Id], "channel %d selected twice in one request", channel.Id)
+		tried[channel.Id] = true
+		param.MarkAttempt(channel)
+		param.IncreaseRetry()
+	}
+	assert.Equal(t, map[int]bool{2501: true, 2502: true}, tried)
+
+	channel, _, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, 2503, channel.Id)
+
+	// With no untried candidate left the selector reports exhaustion instead of
+	// re-drawing a channel this request already failed.
+	param.MarkAttempt(channel)
+	channel, _, err = CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	assert.Nil(t, channel)
+}
+
+func TestCacheGetRandomSatisfiedChannelAutoGroupsShareOneCandidateWalk(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	resetChannelHealthForTest(t)
+	const modelName = "auto-group-shared-budget-model"
+	require.NoError(t, setting.UpdateMaxTokenAutoGroups("10"))
+	createChannelSelectAutoGroupsChannelAt(t, db, 2511, "vip", modelName, 10, 100)
+	createChannelSelectAutoGroupsChannelAt(t, db, 2512, "vip", modelName, 0, 100)
+	createChannelSelectAutoGroupsChannelAt(t, db, 2513, "default", modelName, 20, 100)
+	model.InitChannelCache()
+	require.Equal(t, []string{"vip", "default"}, GetRequestAutoGroups(newAutoGroupsContext(t), "default"))
+
+	gin.SetMode(gin.TestMode)
+
+	// Without cross-group retry a request drains every tier of the first group
+	// before the walk moves to the next one, and the request retry counter
+	// never moves: group switches do not reset or add budget.
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+	common.SetContextKey(ctx, constant.ContextKeyTokenAutoGroups, []string{"vip", "default"})
+	common.SetContextKey(ctx, constant.ContextKeyTokenCrossGroupRetry, false)
+	param := newAutoGroupsRetryParam(ctx, modelName)
+	var order []int
+	var groups []string
+	for range 3 {
+		require.Equal(t, 0, param.GetRetry())
+		channel, group, err := CacheGetRandomSatisfiedChannel(param)
+		require.NoError(t, err)
+		require.NotNil(t, channel)
+		order = append(order, channel.Id)
+		groups = append(groups, group)
+		param.MarkAttempt(channel)
+	}
+	assert.Equal(t, []int{2511, 2512, 2513}, order)
+	assert.Equal(t, []string{"vip", "vip", "default"}, groups)
+
+	// With cross-group retry enabled, the next selection begins at default.
+	ctx, _ = gin.CreateTestContext(httptest.NewRecorder())
+	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+	common.SetContextKey(ctx, constant.ContextKeyTokenAutoGroups, []string{"vip", "default"})
+	common.SetContextKey(ctx, constant.ContextKeyTokenCrossGroupRetry, true)
+	param = newAutoGroupsRetryParam(ctx, modelName)
+	param.MarkAttemptStarted()
+	first, _, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, first)
+	assert.Equal(t, 2511, first.Id)
+	param.MarkAttempt(first)
+	second, group, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, second)
+	assert.Equal(t, 2513, second.Id)
+	assert.Equal(t, "default", group)
+	param.MarkAttempt(second)
+
+	// The walk ends once every group candidate was attempted; it never
+	// re-draws a channel this request already failed.
+	param.MarkAttempt(&model.Channel{Id: 2513})
+	channel, _, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	assert.Nil(t, channel)
+}
+
+func newAutoGroupsContext(t *testing.T) *gin.Context {
+	t.Helper()
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+	common.SetContextKey(ctx, constant.ContextKeyTokenAutoGroups, []string{"vip", "default"})
+	return ctx
+}
+
+func TestCacheGetRandomSatisfiedChannelServesBreakerCandidateOnlyAfterAttempt(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	resetChannelHealthForTest(t)
+	const modelName = "breaker-after-attempt-model"
+	createChannelSelectAutoGroupsChannel(t, db, 2521, "default", modelName)
+	model.InitChannelCache()
+
+	gin.SetMode(gin.TestMode)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+	common.SetContextKey(ctx, constant.ContextKeyUserId, 12)
+	ctx.Set("id", 12)
+	for range 5 {
+		RecordUserChannelFailure(12, 2521, "upstream_error", "failure")
+	}
+	require.Equal(t, []int{2521}, UserExcludedChannelIDs(12))
+	param := &RetryParam{
+		Ctx:         ctx,
+		TokenGroup:  "default",
+		ModelName:   modelName,
+		RequestPath: "/v1/chat/completions",
+		Retry:       common.GetPointer(0),
+	}
+
+	// Before the request reached any channel the breaker refuses it.
+	channel, _, err := CacheGetRandomSatisfiedChannel(param)
+	require.ErrorIs(t, err, model.ErrUserChannelsExhausted)
+	assert.Nil(t, channel)
+
+	// Once the request is already attempting, the breaker-excluded channel is
+	// the last resort rather than a reason to sit on a synthetic error.
+	param.MarkAttemptStarted()
+	channel, _, err = CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, 2521, channel.Id)
+	assert.True(t, RequestServedBySoftFallback(ctx))
+}
+
+func TestRetryParamChannelExhaustedFollowsMultiKeyPositions(t *testing.T) {
+	channel := &model.Channel{
+		Id:  2531,
+		Key: "first\nsecond\nthird",
+		ChannelInfo: model.ChannelInfo{
+			IsMultiKey:         true,
+			MultiKeySize:       3,
+			MultiKeyStatusList: map[int]int{2: common.ChannelStatusManuallyDisabled},
+		},
+	}
+	ctx := func(index int) *gin.Context {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		common.SetContextKey(c, constant.ContextKeyChannelMultiKeyIndex, index)
+		return c
+	}
+	param := &RetryParam{Ctx: ctx(0)}
+	assert.False(t, param.ChannelExhausted(channel), "an untouched multi-key channel is selectable")
+
+	param.MarkAttempt(channel)
+	assert.False(t, param.ChannelExhausted(channel), "a second enabled key remains")
+
+	// A disabled key does not count as a retry unit, so it cannot keep the
+	// channel selectable after the enable keys are used.
+	param.Ctx = ctx(2)
+	param.MarkAttempt(channel)
+	param.Ctx = ctx(1)
+	param.MarkAttempt(channel)
+	assert.True(t, param.ChannelExhausted(channel))
+
+	single := &model.Channel{Id: 2532, Key: "only"}
+	param.MarkAttempt(single)
+	assert.True(t, param.ChannelExhausted(single))
 }

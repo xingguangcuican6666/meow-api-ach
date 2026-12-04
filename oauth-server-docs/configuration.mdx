@@ -24,7 +24,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 -->
 
 <Note>
-本页面向 **New API 管理员/部署者**。第三方对接方通常无需关心这些设置，只需从管理员处获得端点地址与客户端凭据。
+本页面向 **MeowAPI 管理员/部署者**。第三方对接方通常无需关心这些设置，只需从管理员处获得端点地址与客户端凭据。
 </Note>
 
 授权服务器的行为由系统设置的 `oauth_server` 配置组控制。
@@ -47,7 +47,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
   授权码（及待授权记录）有效期（秒）。`0` 或负值回退默认 `600`（10 分钟）。
 </ResponseField>
 <ResponseField name="allow_user_registration" type="boolean" default="false">
-  是否允许非管理员用户自行注册 OAuth 应用。默认关闭，即客户端由管理员统一管理。
+  是否允许非管理员用户自行注册 OAuth 应用。默认关闭，即客户端由管理员统一管理。该开关与用户级别的 `can_create_oauth_app` 权限为“或”关系：任一开启，该普通用户即可创建应用。
 </ResponseField>
 <ResponseField name="signing_key / signing_key_id" type="string">
   ID Token 的 RSA 私钥（PEM，`signing_key`）及其 JWKS `kid`（`signing_key_id`）。**首次使用时自动生成并持久化**，无需手工配置。其中 `signing_key`（私钥）出于安全考虑不会通过接口回传给前端；`signing_key_id` 是公开的 JWKS `kid`，会在 JWKS 中公布，无需保密。
@@ -77,7 +77,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 | `DELETE` | `/api/oauth-server/authorizations/:client_id` | 断开某应用（撤销其为该用户签发的全部令牌，并删除该应用为该用户创建的全部 API Key） |
 
 <Info>
-`/api/oauth-server/authorize/context`、`/authorize/approve`、`/authorize/deny` 供 New API 前端同意页使用，属内部实现，此处不展开。
+`/api/oauth-server/authorize/context`、`/authorize/approve`、`/authorize/deny` 供 MeowAPI 前端同意页使用，属内部实现，此处不展开。
 </Info>
 
 ## 限流环境变量

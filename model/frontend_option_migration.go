@@ -171,6 +171,90 @@ func transformLegacyFAQ(value string) (string, error) {
 	return result, nil
 }
 
+// retiredConfigOptionKeys were registered as options by earlier releases but
+// no longer have any reader. Their stored rows are removed on startup.
+var retiredConfigOptionKeys = []string{
+	"TaskEnabled",
+	"StopOnSensitiveEnabled",
+	"StreamCacheQueueLength",
+	"FileUploadPermission",
+	"FileDownloadPermission",
+	"ImageUploadPermission",
+	"ImageDownloadPermission",
+}
+
+// retiredConfigOptionPrefixes are groups that were removed entirely.
+var retiredConfigOptionPrefixes = []string{
+	"zliu_router.",
+	"task_pricing_setting.",
+}
+
+// MigrateRetiredConfigOptions removes option rows for settings that have been
+// deleted. It must run before InitOptionMap so removed groups are not exported
+// back into common.OptionMap. The migration is idempotent.
+func MigrateRetiredConfigOptions() error {
+	if DB == nil {
+		return errors.New("database is not initialized")
+	}
+
+	var migrationErrors []error
+	for _, key := range retiredConfigOptionKeys {
+		if err := DB.Where(&Option{Key: key}).Delete(&Option{}).Error; err != nil {
+			migrationErrors = append(migrationErrors, fmt.Errorf("delete retired option %s: %w", key, err))
+		}
+	}
+	// A leftover child row of a removed group would still be exported by the
+	// config manager, so prefixes are matched with LIKE. No registered option
+	// key contains a LIKE wildcard, so this cannot over-match.
+	for _, prefix := range retiredConfigOptionPrefixes {
+		var stale []Option
+		if err := DB.Where(commonKeyCol+" LIKE ?", prefix+"%").Find(&stale).Error; err != nil {
+			migrationErrors = append(migrationErrors, fmt.Errorf("list retired options %s: %w", prefix, err))
+			continue
+		}
+		for _, option := range stale {
+			if err := DB.Where(&Option{Key: option.Key}).Delete(&Option{}).Error; err != nil {
+				migrationErrors = append(migrationErrors, fmt.Errorf("delete retired option %s: %w", option.Key, err))
+			}
+		}
+	}
+	if err := migrateLegacyGroupRatioOption("group_ratio_setting.group_ratio", "GroupRatio"); err != nil {
+		migrationErrors = append(migrationErrors, err)
+	}
+	if err := migrateLegacyGroupRatioOption("group_ratio_setting.group_group_ratio", "GroupGroupRatio"); err != nil {
+		migrationErrors = append(migrationErrors, err)
+	}
+	return errors.Join(migrationErrors...)
+}
+
+// migrateLegacyGroupRatioOption moves a value written to the removed group
+// field into the flat option that still drives group ratios. The flat key wins
+// when both exist.
+func migrateLegacyGroupRatioOption(sourceKey, targetKey string) error {
+	return DB.Transaction(func(tx *gorm.DB) error {
+		var source Option
+		if err := tx.Where(&Option{Key: sourceKey}).First(&source).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			return fmt.Errorf("read legacy option %s: %w", sourceKey, err)
+		}
+		var target Option
+		err := tx.Where(&Option{Key: targetKey}).First(&target).Error
+		if err == nil {
+			return tx.Delete(&source).Error
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return fmt.Errorf("read target option %s: %w", targetKey, err)
+		}
+		target = Option{Key: targetKey, Value: source.Value}
+		if err := tx.Save(&target).Error; err != nil {
+			return fmt.Errorf("write target option %s: %w", targetKey, err)
+		}
+		return tx.Delete(&source).Error
+	})
+}
+
 func migrateLegacyUptimeOptions() error {
 	return DB.Transaction(func(tx *gorm.DB) error {
 		var urlOption Option

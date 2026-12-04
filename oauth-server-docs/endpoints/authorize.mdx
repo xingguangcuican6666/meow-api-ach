@@ -59,7 +59,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 ## 示例
 
 ```text
-GET https://your-newapi.example.com/oauth2/authorize
+GET https://your-meowapi.example.com/oauth2/authorize
   ?response_type=code
   &client_id=cli_xxx
   &redirect_uri=https%3A%2F%2Fyour-app.example.com%2Fcallback
@@ -74,10 +74,10 @@ GET https://your-newapi.example.com/oauth2/authorize
 
 <Steps>
   <Step title="校验并暂存">
-    服务器校验参数后，把请求存为一次性"待授权"记录，302 到 New API 同意页 `/oauth-consent?req=<token>`（带 `Cache-Control: no-store`）。
+    服务器校验参数后，把请求存为一次性"待授权"记录，302 到 MeowAPI 同意页 `/oauth-consent?req=<token>`（带 `Cache-Control: no-store`）。
   </Step>
   <Step title="用户登录并同意">
-    用户在 New API 前端登录并查看同意页。此环节及其接口属 New API 内部实现，第三方应用不直接参与。
+    用户在 MeowAPI 前端登录并查看同意页。此环节及其接口属 MeowAPI 内部实现，第三方应用不直接参与。
   </Step>
   <Step title="回跳应用">
     用户同意后浏览器 302 回 `redirect_uri`，携带授权码与 `state`。

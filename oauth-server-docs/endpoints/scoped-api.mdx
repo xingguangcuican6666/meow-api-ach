@@ -102,14 +102,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 <Tabs>
   <Tab title="读钱包余额">
     ```bash
-    curl https://your-newapi.example.com/oauth2/api/wallet \
+    curl https://your-meowapi.example.com/oauth2/api/wallet \
       -H "Authorization: Bearer at_xxxxxxxx"
     # {"success":true,"message":"","data":{"quota":420000,"used_quota":58000}}
     ```
   </Tab>
   <Tab title="列出 API 密钥（敏感）">
     ```bash
-    curl https://your-newapi.example.com/oauth2/api/tokens \
+    curl https://your-meowapi.example.com/oauth2/api/tokens \
       -H "Authorization: Bearer at_xxxxxxxx"
     # 缺 apikeys.manage scope 返回 403；既有敏感授权失去 Trusted 返回 401
     ```
@@ -121,7 +121,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 被授予 **`models.invoke`** scope 的访问令牌可直接调用标准推理端点，与 `sk-` 密钥用法完全一致，只需把 `Authorization` 换成 `Bearer at_...`：
 
 ```bash
-curl https://your-newapi.example.com/v1/chat/completions \
+curl https://your-meowapi.example.com/v1/chat/completions \
   -H "Authorization: Bearer at_xxxxxxxx" \
   -H "Content-Type: application/json" \
   -d '{"model": "gpt-4o-mini", "messages": [{"role":"user","content":"hi"}]}'

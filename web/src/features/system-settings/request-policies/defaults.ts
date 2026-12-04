@@ -59,10 +59,11 @@ export type RequestPolicySettings = RetrySettings &
   FilteringSettings &
   RoutingHealthSettings &
   Pick<ChannelAffinitySettings, keyof ChannelAffinitySettings> &
-  ModelOperatorSettings
+  ModelOperatorSettings & { 'routing_setting.retry_times'?: number }
 
 export const defaultRequestPolicySettings: RequestPolicySettings = {
   RetryTimes: 0,
+  'routing_setting.retry_times': 0,
   AutomaticRetryStatusCodes:
     '100-199,300-399,401-407,409-499,500-503,505-523,525-599',
   ChannelDisableThreshold: '',

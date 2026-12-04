@@ -36,8 +36,8 @@ type OAuthServerSettings struct {
 	// system_setting.ServerAddress.
 	Issuer string `json:"issuer"`
 	// SigningKey holds the PEM-encoded RSA private key used to sign ID tokens.
-	// It is generated automatically on first use and persisted here. Ends in
-	// "Key" so controller.GetOptions never returns it to the frontend.
+	// It is generated automatically on first use and persisted here. It is
+	// excluded from controller.GetOptions because its option key ends in "_key".
 	SigningKey string `json:"signing_key"`
 	// SigningKeyId is the stable JWKS "kid" advertised for SigningKey.
 	SigningKeyId string `json:"signing_key_id"`
@@ -45,8 +45,10 @@ type OAuthServerSettings struct {
 	AccessTokenTTL       int `json:"access_token_ttl"`
 	RefreshTokenTTL      int `json:"refresh_token_ttl"`
 	AuthorizationCodeTTL int `json:"authorization_code_ttl"`
-	// AllowUserRegistration lets non-admin users register their own OAuth
-	// client applications. Disabled by default: clients are admin-managed.
+	// AllowUserRegistration lets every non-admin user register their own OAuth
+	// client applications. It is OR-ed with the per-user CanCreateOAuthApp flag
+	// in controller.CreateOAuthClient. Disabled by default: clients are
+	// admin-managed.
 	AllowUserRegistration bool `json:"allow_user_registration"`
 }
 

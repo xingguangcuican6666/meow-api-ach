@@ -26,7 +26,7 @@ import { SettingsPageProvider } from '../../components/settings-page-context'
 import { RoutingPolicySection } from '../routing-section'
 
 const options = {
-  RetryTimes: '2',
+  'routing_setting.retry_times': '2',
   'channel_affinity_setting.enabled': 'true',
   'channel_affinity_setting.session_mode': '',
   'channel_affinity_setting.switch_on_success': 'false',
@@ -288,9 +288,9 @@ it('editing a rule and retries saves one draft without dropping transforms or ex
   const payload = vi.mocked(api.patch).mock.calls[0][1] as {
     options: Record<string, string>
   }
-  expect(payload.options.RetryTimes).toBe('5')
+  expect(payload.options['routing_setting.retry_times']).toBe('5')
   expect(Object.keys(payload.options)).toEqual([
-    'RetryTimes',
+    'routing_setting.retry_times',
     'channel_affinity_setting.rules',
   ])
   expect(
@@ -474,7 +474,7 @@ it('switching between visual and JSON editing preserves the shared draft', async
   ).toHaveValue(7)
   await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
   await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(1))
-  expect(currentOptions.RetryTimes).toBe('7')
+  expect(currentOptions['routing_setting.retry_times']).toBe('7')
   expect(
     JSON.parse(currentOptions['channel_affinity_setting.rules'])[0]
   ).toMatchObject({ name: 'JSON rule', future_field: { retained: true } })
@@ -508,7 +508,7 @@ it('editing a rule without a session mode saves the chosen override with the ret
   await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
   await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
   await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(1))
-  expect(currentOptions.RetryTimes).toBe('4')
+  expect(currentOptions['routing_setting.retry_times']).toBe('4')
   const savedRule = JSON.parse(
     currentOptions['channel_affinity_setting.rules']
   )[0]
@@ -649,7 +649,10 @@ it('refreshing settings preserves unsaved rule and retry edits', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
   await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(1))
   expect(vi.mocked(api.patch).mock.calls[0][1]).toEqual({
-    options: { RetryTimes: '7', 'channel_affinity_setting.rules': '[]' },
+    options: {
+      'routing_setting.retry_times': '7',
+      'channel_affinity_setting.rules': '[]',
+    },
   })
 })
 
@@ -669,7 +672,10 @@ it('disabling global affinity preserves every rule and saves zero retries as zer
   await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
   await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(1))
   expect(vi.mocked(api.patch).mock.calls[0][1]).toEqual({
-    options: { RetryTimes: '0', 'channel_affinity_setting.enabled': 'false' },
+    options: {
+      'routing_setting.retry_times': '0',
+      'channel_affinity_setting.enabled': 'false',
+    },
   })
   expect(screen.getByRole('table')).toHaveTextContent('Session rule')
   expect(screen.getByRole('table')).toHaveTextContent('Disabled globally')
@@ -684,10 +690,7 @@ it('invalid JSON stays editable and prevents saving', async () => {
   expect(screen.getByRole('button', { name: 'Add Rule' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Fill Templates' })).toBeDisabled()
   await userEvent.click(await findEditorTab('Visual', 'rules'))
-  expect(editorTab('JSON', 'rules')).toHaveAttribute(
-    'aria-selected',
-    'true'
-  )
+  expect(editorTab('JSON', 'rules')).toHaveAttribute('aria-selected', 'true')
   expect(editor).toHaveValue('[')
   await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
   expect(await screen.findByText('Invalid rules JSON format')).toBeVisible()
@@ -721,10 +724,7 @@ it('keyboard navigation switches editor tabs and restores the visual draft', asy
   const visual = await findEditorTab('Visual', 'rules')
   visual.focus()
   await user.keyboard('{ArrowRight}{Enter}')
-  expect(editorTab('JSON', 'rules')).toHaveAttribute(
-    'aria-selected',
-    'true'
-  )
+  expect(editorTab('JSON', 'rules')).toHaveAttribute('aria-selected', 'true')
   expect(
     await screen.findByRole('textbox', { name: 'Rules JSON' })
   ).toBeVisible()
@@ -888,9 +888,7 @@ it('starts with no sole operator mapping and an enabled routing switch', async (
   const panel = await findOperatorPanel()
   expect(within(panel).getByText('No models pinned yet')).toBeVisible()
   expect(
-    within(panel).getByText(
-      'Add a model to route it through one channel.'
-    )
+    within(panel).getByText('Add a model to route it through one channel.')
   ).toBeVisible()
   expect(screen.getByText('0')).toBeVisible()
   expect(screen.getByText('models pinned')).toBeVisible()
@@ -917,9 +915,10 @@ it('pins a new model to the chosen channel and saves only the operator map', asy
 })
 
 it('keeps a disabled and an unknown operator channel visible without marking the form dirty', async () => {
-  currentOptions['model_operator_setting.model_channel_map'] = JSON.stringify(
-    { 'gpt-4o': 3, 'gpt-4o-mini': 9 }
-  )
+  currentOptions['model_operator_setting.model_channel_map'] = JSON.stringify({
+    'gpt-4o': 3,
+    'gpt-4o-mini': 9,
+  })
   show()
   const section = await screen.findByRole('region', {
     name: 'Sole operator mappings',
@@ -931,8 +930,9 @@ it('keeps a disabled and an unknown operator channel visible without marking the
   )
   expect(within(section).getByText('Retired operator')).toBeVisible()
   expect(within(section).getByText('#9')).toBeVisible()
-  expect(within(section).getAllByRole('combobox', { name: 'Model' })[1])
-    .toHaveValue('gpt-4o-mini')
+  expect(
+    within(section).getAllByRole('combobox', { name: 'Model' })[1]
+  ).toHaveValue('gpt-4o-mini')
   await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
   await waitFor(() =>
     expect(toast.info).toHaveBeenCalledWith('No changes to save')
@@ -958,9 +958,9 @@ it('deletes a sole operator mapping only after the confirmation and saves the re
   expect(dialog).toHaveTextContent('gpt-4o-mini')
   await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-  expect(within(section).getAllByRole('combobox', { name: 'Model' })).toHaveLength(
-    2
-  )
+  expect(
+    within(section).getAllByRole('combobox', { name: 'Model' })
+  ).toHaveLength(2)
   await userEvent.click(
     within(section).getAllByRole('button', { name: 'Delete Model' })[1]
   )
@@ -981,8 +981,7 @@ it('deletes a sole operator mapping only after the confirmation and saves the re
 })
 
 it('treats a reformatted sole operator map as unchanged and saves a real edit', async () => {
-  currentOptions['model_operator_setting.model_channel_map'] =
-    '{ "gpt-4o": 1 }'
+  currentOptions['model_operator_setting.model_channel_map'] = '{ "gpt-4o": 1 }'
   show()
   await userEvent.click(await findEditorTab('JSON', 'operator'))
   const editor = await screen.findByRole('textbox', {
@@ -1043,9 +1042,7 @@ it('blocks the save when a sole operator row names no channel', async () => {
   )
   await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
   expect(
-    await screen.findByText(
-      'Channel id must be a positive integer for gpt-4o'
-    )
+    await screen.findByText('Channel id must be a positive integer for gpt-4o')
   ).toBeVisible()
   expect(api.patch).not.toHaveBeenCalled()
 })
@@ -1083,9 +1080,9 @@ it('turning sole operator routing off keeps the mapping and only saves the switc
     screen.getByRole('switch', { name: 'Enable sole operator routing' })
   )
   expect(screen.getByRole('button', { name: 'Add Model' })).toBeDisabled()
-  expect(within(section).getAllByRole('combobox', { name: 'Model' })).toHaveLength(
-    2
-  )
+  expect(
+    within(section).getAllByRole('combobox', { name: 'Model' })
+  ).toHaveLength(2)
   await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
   await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(1))
   expect(vi.mocked(api.patch).mock.calls[0][1]).toEqual({
@@ -1094,15 +1091,11 @@ it('turning sole operator routing off keeps the mapping and only saves the switc
 })
 
 it('reports unavailable channel and model lists without dropping the mapping', async () => {
-  currentOptions['model_operator_setting.model_channel_map'] =
-    '{ "gpt-4o": 1 }'
+  currentOptions['model_operator_setting.model_channel_map'] = '{ "gpt-4o": 1 }'
   const get = vi.mocked(api.get).getMockImplementation()
   if (!get) throw new Error('API fixture is not initialized')
   vi.mocked(api.get).mockImplementation(async (url, config) => {
-    if (
-      url === '/api/channel' ||
-      url === '/api/channel/models_enabled'
-    ) {
+    if (url === '/api/channel' || url === '/api/channel/models_enabled') {
       return { data: { success: false, message: 'upstream unavailable' } }
     }
     return get(url, config)
@@ -1128,9 +1121,7 @@ it('a routing health change saves only the routing option it edits', async () =>
     await screen.findByRole('spinbutton', { name: 'Failures before pausing' }),
     { target: { value: '7' } }
   )
-  await userEvent.click(
-    screen.getByRole('button', { name: 'Save Changes' })
-  )
+  await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
   await waitFor(() =>
     expect(api.patch).toHaveBeenCalledExactlyOnceWith(
       '/api/option/request_policy',
@@ -1145,9 +1136,7 @@ it('an initial pause above the maximum pause blocks saving and names the field',
     await screen.findByRole('spinbutton', { name: 'Maximum pause (seconds)' }),
     { target: { value: '10' } }
   )
-  await userEvent.click(
-    screen.getByRole('button', { name: 'Save Changes' })
-  )
+  await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
   expect(
     await screen.findByText(
       'The initial pause must not exceed the maximum pause'

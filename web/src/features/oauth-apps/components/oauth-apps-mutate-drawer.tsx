@@ -215,7 +215,7 @@ export function OAuthAppsMutateDrawer(props: OAuthAppsMutateDrawerProps) {
                   'Update how this application appears and what it may request.'
                 )
               : t(
-                  'Register a third-party application so users can sign in with their new-api account.'
+                  'Register a third-party application so users can sign in with their MeowAPI account.'
                 )}
           </SheetDescription>
         </SheetHeader>

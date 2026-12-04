@@ -23,9 +23,9 @@ import { z } from 'zod'
 // ============================================================================
 // OAuth Client (application) Schema & Types
 //
-// These describe third-party applications registered against new-api's built-in
+// These describe third-party applications registered against MeowAPI's built-in
 // OAuth 2.0 / OpenID Connect authorization server. Distinct from the OAuth
-// *client* login providers that let users sign in to new-api.
+// *client* login providers that let users sign in to MeowAPI.
 // ============================================================================
 
 export const oauthClientSchema = z.object({

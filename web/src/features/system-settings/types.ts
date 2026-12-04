@@ -206,6 +206,13 @@ export type AuthSettings = {
   'passkey.allow_insecure_origin': boolean
   'passkey.user_verification': 'required' | 'preferred' | 'discouraged'
   'passkey.attachment_preference': '' | 'platform' | 'cross-platform'
+  'oauth_server.enabled': boolean
+  'oauth_server.issuer': string
+  'oauth_server.access_token_ttl': number
+  'oauth_server.refresh_token_ttl': number
+  'oauth_server.authorization_code_ttl': number
+  'oauth_server.allow_user_registration': boolean
+  'oauth_server.signing_key_id': string
 }
 
 export type ContentSettings = {

@@ -283,7 +283,7 @@ export function OAuthAppsList() {
           <EmptyTitle>{t('No OAuth applications yet')}</EmptyTitle>
           <EmptyDescription>
             {t(
-              'Register a third-party application to let users sign in with their new-api account.'
+              'Register a third-party application to let users sign in with their MeowAPI account.'
             )}
           </EmptyDescription>
         </EmptyHeader>

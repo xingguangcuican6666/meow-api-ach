@@ -5449,7 +5449,7 @@ export function ChannelMutateDrawer({
             name='billing_query.user_id'
             render={({ field }) => (
               <FormItem>
-                <FormLabel>{t('New API user ID')}</FormLabel>
+                <FormLabel>{t('MeowAPI user ID')}</FormLabel>
                 <FormControl>
                   <Input
                     inputMode='numeric'
@@ -5459,7 +5459,7 @@ export function ChannelMutateDrawer({
                   />
                 </FormControl>
                 <FormDescription>
-                  {t('Sent as the New-Api-User header when provided.')}
+                  {t('Sent as the X-MeowAPI-User header when provided.')}
                 </FormDescription>
                 <FormMessage />
               </FormItem>

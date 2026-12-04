@@ -22,6 +22,7 @@ import { BasicAuthSection } from './basic-auth-section'
 import { BotProtectionSection } from './bot-protection-section'
 import { CustomOAuthSection } from './custom-oauth/custom-oauth-section'
 import { OAuthSection } from './oauth-section'
+import { OAuthServerSection } from './oauth-server-section'
 import { PasskeySection } from './passkey-section'
 
 const AUTH_SECTIONS = [
@@ -79,6 +80,27 @@ const AUTH_SECTIONS = [
           WeChatServerToken: settings.WeChatServerToken,
           WeChatAccountQRCodeImageURL: settings.WeChatAccountQRCodeImageURL,
         }}
+      />
+    ),
+  },
+  {
+    id: 'oauth-server',
+    titleKey: 'OAuth Server',
+    build: (settings: AuthSettings) => (
+      <OAuthServerSection
+        defaultValues={{
+          'oauth_server.enabled': settings['oauth_server.enabled'],
+          'oauth_server.issuer': settings['oauth_server.issuer'],
+          'oauth_server.access_token_ttl':
+            settings['oauth_server.access_token_ttl'],
+          'oauth_server.refresh_token_ttl':
+            settings['oauth_server.refresh_token_ttl'],
+          'oauth_server.authorization_code_ttl':
+            settings['oauth_server.authorization_code_ttl'],
+          'oauth_server.allow_user_registration':
+            settings['oauth_server.allow_user_registration'],
+        }}
+        signingKeyId={settings['oauth_server.signing_key_id']}
       />
     ),
   },
