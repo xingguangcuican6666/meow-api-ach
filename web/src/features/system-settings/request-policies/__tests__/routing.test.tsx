@@ -52,6 +52,8 @@ const options = {
   AutomaticRetryStatusCodes: '429,500-503',
   'model_operator_setting.enabled': 'true',
   'model_operator_setting.model_channel_map': '{}',
+  'multimodal_routing_setting.enabled': 'false',
+  'multimodal_routing_setting.model_channel_map': '{}',
   'routing_setting.last_resort_mode': 'serve',
   'routing_setting.cooldown_enabled': 'true',
   'routing_setting.cooldown_failure_threshold': '5',
@@ -170,6 +172,7 @@ function show() {
 const EDITOR_SECTIONS = {
   rules: 'Session rules',
   operator: 'Sole operator mappings',
+  multimodal: 'Multimodal routing mappings',
 } as const
 type Editor = keyof typeof EDITOR_SECTIONS
 function editorSection(editor: Editor) {
@@ -868,6 +871,13 @@ it.each([
 async function findOperatorPanel(name: 'Visual' | 'JSON' = 'Visual') {
   return findEditorPanel(name, 'operator')
 }
+// Both the sole operator and the multimodal editor have an Add Model button,
+// so each is found inside its own editor region.
+async function findAddModelButton(editor: Editor) {
+  return waitFor(() =>
+    within(editorSection(editor)).getByRole('button', { name: 'Add Model' })
+  )
+}
 function soleOperatorMap() {
   return JSON.stringify({ 'gpt-4o': 1, 'gpt-4o-mini': 2 })
 }
@@ -884,24 +894,24 @@ it('starts with no sole operator mapping and an enabled routing switch', async (
   expect(
     await screen.findByRole('switch', { name: 'Enable sole operator routing' })
   ).toBeChecked()
-  expect(screen.getByRole('button', { name: 'Add Model' })).toBeEnabled()
+  expect(await findAddModelButton('operator')).toBeEnabled()
   const panel = await findOperatorPanel()
   expect(within(panel).getByText('No models pinned yet')).toBeVisible()
   expect(
     within(panel).getByText('Add a model to route it through one channel.')
   ).toBeVisible()
-  expect(screen.getByText('0')).toBeVisible()
+  expect(screen.getAllByText('0').length).toBeGreaterThan(0)
   expect(screen.getByText('models pinned')).toBeVisible()
   expect(api.patch).not.toHaveBeenCalled()
 })
 
 it('pins a new model to the chosen channel and saves only the operator map', async () => {
   show()
-  await userEvent.click(
-    await screen.findByRole('button', { name: 'Add Model' })
-  )
+  await userEvent.click(await findAddModelButton('operator'))
   await userEvent.type(
-    (await screen.findAllByRole('combobox', { name: 'Model' }))[0],
+    within(editorSection('operator')).getAllByRole('combobox', {
+      name: 'Model',
+    })[0],
     'gpt-4o'
   )
   await pickOperatorChannel(0, /#2 Backup operator/)
@@ -1049,9 +1059,7 @@ it('blocks the save when a sole operator row names no channel', async () => {
 
 it('blocks the save while a sole operator row is still unfilled', async () => {
   show()
-  await userEvent.click(
-    await screen.findByRole('button', { name: 'Add Model' })
-  )
+  await userEvent.click(await findAddModelButton('operator'))
   const section = await screen.findByRole('region', {
     name: 'Sole operator mappings',
   })
@@ -1079,7 +1087,11 @@ it('turning sole operator routing off keeps the mapping and only saves the switc
   await userEvent.click(
     screen.getByRole('switch', { name: 'Enable sole operator routing' })
   )
-  expect(screen.getByRole('button', { name: 'Add Model' })).toBeDisabled()
+  expect(
+    within(editorSection('operator')).getByRole('button', {
+      name: 'Add Model',
+    })
+  ).toBeDisabled()
   expect(
     within(section).getAllByRole('combobox', { name: 'Model' })
   ).toHaveLength(2)
@@ -1101,11 +1113,12 @@ it('reports unavailable channel and model lists without dropping the mapping', a
     return get(url, config)
   })
   show()
-  expect(await screen.findByText('Channel list unavailable')).toBeVisible()
-  expect(screen.getByText('Model list unavailable')).toBeVisible()
-  const section = screen.getByRole('region', {
+  const section = await screen.findByRole('region', {
     name: 'Sole operator mappings',
   })
+  // Both routing editors report their own unavailable lists.
+  expect(await screen.findAllByText('Channel list unavailable')).toHaveLength(2)
+  expect(screen.getAllByText('Model list unavailable')).toHaveLength(2)
   await waitFor(() =>
     expect(
       within(section).getByRole('combobox', { name: 'Model' })

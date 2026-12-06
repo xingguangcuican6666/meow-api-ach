@@ -198,6 +198,10 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 		logger.LogDebug(param.Ctx, "model %s routed to sole operator channel #%d", param.ModelName, operator.Id)
 		return operator, alignSelectedGroup(param, selectionGroups(param), operator, param.TokenGroup), nil
 	}
+	if multimodal := tryMultimodalChannel(param, structuralFilters(param)); multimodal != nil {
+		logger.LogDebug(param.Ctx, "model %s routed to multimodal channel #%d", param.ModelName, multimodal.Id)
+		return multimodal, alignSelectedGroup(param, selectionGroups(param), multimodal, param.TokenGroup), nil
+	}
 	return selectChannelWithFilters(param, structuralFilters(param))
 }
 
@@ -513,6 +517,46 @@ func tryModelOperatorChannel(param *RetryParam, filters []dto.ChannelFilter) *mo
 		}
 	}
 	return channel
+}
+
+// tryMultimodalChannel prefers the channels an administrator configured for
+// requests whose context still carries images, files or audio. The configured
+// channels are tried in order; the first usable one serves the attempt. An
+// unusable configuration (disabled setting, no mapping, no candidate that is
+// enabled, in the request's group pool, accepted by the request filters and
+// outside the user's breaker/cooldown) returns nil so the default routing
+// continues: the preference must never turn a working request into a failure.
+// The sole-operator mapping runs before this one, because it is an explicit
+// owner pin rather than a preference.
+func tryMultimodalChannel(param *RetryParam, filters []dto.ChannelFilter) *model.Channel {
+	channelIDs := operation_setting.GetMultimodalRoutingSetting().ChannelsForModel(param.ModelName)
+	if len(channelIDs) == 0 || !RequestHasMultimodalContent(param.Ctx) {
+		return nil
+	}
+	groups := selectionGroups(param)
+	// A retry only prefers a multimodal channel it has not exhausted yet, so
+	// every configured key position stays the retry unit for that channel.
+	health := channelSoftExclusions(param, param.ModelName)
+	for _, channelID := range channelIDs {
+		channel, err := model.CacheGetChannel(channelID)
+		if err != nil || channel == nil || channel.Status != common.ChannelStatusEnabled {
+			continue
+		}
+		if param.ChannelExhausted(channel) {
+			continue
+		}
+		if !model.IsChannelEnabledForAnyGroupModel(groups, param.ModelName, channelID) {
+			continue
+		}
+		if ok, _ := model.ChannelSatisfiesFilters(channel, param.ModelName, filters); !ok {
+			continue
+		}
+		if slices.Contains(health.breaker, channel.Id) || health.entries[channel.Id] != 0 {
+			continue
+		}
+		return channel
+	}
+	return nil
 }
 
 // selectionGroups returns the group pool the request may be routed within,

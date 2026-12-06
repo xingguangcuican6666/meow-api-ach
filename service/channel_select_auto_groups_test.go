@@ -996,3 +996,125 @@ func TestRetryParamChannelExhaustedFollowsMultiKeyPositions(t *testing.T) {
 	param.MarkAttempt(single)
 	assert.True(t, param.ChannelExhausted(single))
 }
+
+// setupMultimodalRoutingSetting snapshots the multimodal routing globals so a
+// test can mutate them and restore on cleanup.
+func setupMultimodalRoutingSetting(t *testing.T) {
+	t.Helper()
+	multimodalSetting := operation_setting.GetMultimodalRoutingSetting()
+	originalEnabled := multimodalSetting.Enabled
+	originalMap := multimodalSetting.ModelChannelMap
+	t.Cleanup(func() {
+		multimodalSetting.Enabled = originalEnabled
+		multimodalSetting.ModelChannelMap = originalMap
+	})
+}
+
+func setMultimodalRouting(t *testing.T, channelMap map[string][]int) {
+	t.Helper()
+	multimodalSetting := operation_setting.GetMultimodalRoutingSetting()
+	multimodalSetting.Enabled = true
+	multimodalSetting.ModelChannelMap = channelMap
+}
+
+func TestCacheGetRandomSatisfiedChannelPrefersMultimodalChannelForMultimodalRequest(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	setupModelOperatorSetting(t)
+	setupMultimodalRoutingSetting(t)
+	const modelName = "multimodal-routing-model"
+	// The multimodal channels sit below two competitors, so only the
+	// preference can route a multimodal request to them.
+	createChannelSelectAutoGroupsChannelAt(t, db, 2501, "default", modelName, 10, 100)
+	createChannelSelectAutoGroupsChannelAt(t, db, 2502, "default", modelName, 20, 100)
+	createChannelSelectAutoGroupsChannelAt(t, db, 2503, "default", modelName, 0, 10)
+	createChannelSelectAutoGroupsChannelAt(t, db, 2504, "default", modelName, 0, 10)
+	setMultimodalRouting(t, map[string][]int{modelName: {2503, 2504}})
+	model.InitChannelCache()
+
+	gin.SetMode(gin.TestMode)
+	newParam := func(multimodal bool) *RetryParam {
+		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+		common.SetContextKey(ctx, constant.ContextKeyRequestHasMultimodal, multimodal)
+		return &RetryParam{
+			Ctx:         ctx,
+			TokenGroup:  "default",
+			ModelName:   modelName,
+			RequestPath: "/v1/chat/completions",
+			Retry:       common.GetPointer(0),
+		}
+	}
+
+	// A multimodal context takes the first usable configured channel in order.
+	channel, _, err := CacheGetRandomSatisfiedChannel(newParam(true))
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, 2503, channel.Id)
+
+	// A text-only context keeps the default priority routing, which could never
+	// pick the preferred channel first.
+	channel, _, err = CacheGetRandomSatisfiedChannel(newParam(false))
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, 2502, channel.Id)
+
+	// Once the multimodal channel is cooled, the next configured one answers.
+	for range 5 {
+		RecordChannelAttemptOutcome(2503, modelName, true)
+	}
+	require.True(t, ChannelInErrorCooldown(2503, modelName))
+	channel, _, err = CacheGetRandomSatisfiedChannel(newParam(true))
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, 2504, channel.Id)
+}
+
+func TestCacheGetRandomSatisfiedChannelFallsBackWhenMultimodalChannelsUnusable(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	setupModelOperatorSetting(t)
+	setupMultimodalRoutingSetting(t)
+	const modelName = "multimodal-fallback-model"
+	createChannelSelectAutoGroupsChannelAt(t, db, 2511, "default", modelName, 10, 100)
+	createChannelSelectAutoGroupsChannelAt(t, db, 2512, "default", modelName, 20, 100)
+	setMultimodalRouting(t, map[string][]int{modelName: {2513}})
+	model.InitChannelCache()
+
+	gin.SetMode(gin.TestMode)
+	newParam := func() *RetryParam {
+		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+		common.SetContextKey(ctx, constant.ContextKeyRequestHasMultimodal, true)
+		return &RetryParam{
+			Ctx:         ctx,
+			TokenGroup:  "default",
+			ModelName:   modelName,
+			RequestPath: "/v1/chat/completions",
+			Retry:       common.GetPointer(0),
+		}
+	}
+
+	// An unknown channel id is skipped, not an error.
+	channel, _, err := CacheGetRandomSatisfiedChannel(newParam())
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, 2512, channel.Id)
+
+	// A disabled configured channel is skipped the same way.
+	createChannelSelectAutoGroupsChannel(t, db, 2513, "default", modelName)
+	model.InitChannelCache()
+	require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", 2513).Update("status", common.ChannelStatusManuallyDisabled).Error)
+	model.CacheUpdateChannelStatus(2513, common.ChannelStatusManuallyDisabled)
+	channel, _, err = CacheGetRandomSatisfiedChannel(newParam())
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, 2512, channel.Id)
+
+	// The preference is inactive while its switch is off.
+	require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", 2513).Update("status", common.ChannelStatusEnabled).Error)
+	model.CacheUpdateChannelStatus(2513, common.ChannelStatusEnabled)
+	operation_setting.GetMultimodalRoutingSetting().Enabled = false
+	channel, _, err = CacheGetRandomSatisfiedChannel(newParam())
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, 2512, channel.Id)
+}

@@ -436,6 +436,11 @@ export type ModelOperatorSettings = {
   'model_operator_setting.model_channel_map': string
 }
 
+export type MultimodalRoutingSettings = {
+  'multimodal_routing_setting.enabled': boolean
+  'multimodal_routing_setting.model_channel_map': string
+}
+
 export type SecuritySettings = {
   ModelRequestRateLimitEnabled: boolean
   ModelRequestRateLimitCount: number

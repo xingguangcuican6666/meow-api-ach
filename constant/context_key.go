@@ -48,6 +48,10 @@ const (
 	// selected so the relay retry loop reuses it at attempt 0 instead of
 	// selecting a second time.
 	ContextKeySelectedChannel ContextKey = "selected_channel"
+	// ContextKeyRequestHasMultimodal caches whether the request body still
+	// carries non-text content (images, files, audio), so every retry of the
+	// same request routes multimodal requests the same way.
+	ContextKeyRequestHasMultimodal ContextKey = "request_has_multimodal"
 
 	/* user related keys */
 	ContextKeyUserId      ContextKey = "id"

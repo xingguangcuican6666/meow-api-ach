@@ -17,7 +17,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { ChannelAffinitySettings } from '../general/channel-affinity/types'
-import type { ModelOperatorSettings, SecuritySettings } from '../types'
+import type {
+  ModelOperatorSettings,
+  MultimodalRoutingSettings,
+  SecuritySettings,
+} from '../types'
 
 export type RetrySettings = {
   RetryTimes: number
@@ -59,7 +63,8 @@ export type RequestPolicySettings = RetrySettings &
   FilteringSettings &
   RoutingHealthSettings &
   Pick<ChannelAffinitySettings, keyof ChannelAffinitySettings> &
-  ModelOperatorSettings & { 'routing_setting.retry_times'?: number }
+  ModelOperatorSettings &
+  MultimodalRoutingSettings & { 'routing_setting.retry_times'?: number }
 
 export const defaultRequestPolicySettings: RequestPolicySettings = {
   RetryTimes: 0,
@@ -84,6 +89,8 @@ export const defaultRequestPolicySettings: RequestPolicySettings = {
   'channel_affinity_setting.rules': '[]',
   'model_operator_setting.enabled': false,
   'model_operator_setting.model_channel_map': '{}',
+  'multimodal_routing_setting.enabled': false,
+  'multimodal_routing_setting.model_channel_map': '{}',
   'routing_setting.last_resort_mode': 'serve',
   'routing_setting.cooldown_enabled': true,
   'routing_setting.cooldown_failure_threshold': 5,

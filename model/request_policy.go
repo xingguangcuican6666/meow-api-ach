@@ -24,6 +24,7 @@ import (
 type RequestPolicySnapshot struct {
 	Affinity        operation_setting.ChannelAffinitySetting
 	ModelOperator   operation_setting.ModelOperatorSetting
+	Multimodal      operation_setting.MultimodalRoutingSetting
 	Routing         operation_setting.RoutingSetting
 	RetryTimes      int
 	RetryCodes      []operation_setting.StatusCodeRange
@@ -42,10 +43,11 @@ var requestPolicyDefaults = requestPolicyDefaultOptions()
 func requestPolicyDefaultOptions() map[string]string {
 	defaults := make(map[string]string)
 	for prefix, value := range map[string]any{
-		"channel_affinity_setting.": operation_setting.GetChannelAffinitySetting(),
-		"model_operator_setting.":   operation_setting.GetModelOperatorSetting(),
-		"routing_setting.":          operation_setting.GetRoutingSetting(),
-		"monitor_setting.":          operation_setting.GetMonitorSetting(),
+		"channel_affinity_setting.":   operation_setting.GetChannelAffinitySetting(),
+		"model_operator_setting.":     operation_setting.GetModelOperatorSetting(),
+		"multimodal_routing_setting.": operation_setting.GetMultimodalRoutingSetting(),
+		"routing_setting.":            operation_setting.GetRoutingSetting(),
+		"monitor_setting.":            operation_setting.GetMonitorSetting(),
 	} {
 		fields, err := config.ConfigToMap(value)
 		if err != nil {
@@ -73,6 +75,9 @@ func IsRequestPolicyOption(key string) bool {
 		return true
 	}
 	if strings.HasPrefix(key, "model_operator_setting.") {
+		return true
+	}
+	if strings.HasPrefix(key, "multimodal_routing_setting.") {
 		return true
 	}
 	if strings.HasPrefix(key, "routing_setting.") {
@@ -110,6 +115,7 @@ func BuildRequestPolicy(options map[string]string) (*RequestPolicySnapshot, erro
 	snapshot := &RequestPolicySnapshot{Options: raw}
 	affinityFields := map[string]string{}
 	operatorFields := map[string]string{}
+	multimodalFields := map[string]string{}
 	routingFields := map[string]string{}
 	for key, value := range raw {
 		if field, ok := strings.CutPrefix(key, "channel_affinity_setting."); ok {
@@ -127,6 +133,14 @@ func BuildRequestPolicy(options map[string]string) (*RequestPolicySnapshot, erro
 				return nil, fmt.Errorf("unknown model operator option: %s", key)
 			}
 			operatorFields[field] = value
+		}
+		if field, ok := strings.CutPrefix(key, "multimodal_routing_setting."); ok {
+			switch field {
+			case "enabled", "model_channel_map":
+			default:
+				return nil, fmt.Errorf("unknown multimodal routing option: %s", key)
+			}
+			multimodalFields[field] = value
 		}
 		if field, ok := strings.CutPrefix(key, "routing_setting."); ok {
 			if !operation_setting.IsRoutingSettingField(field) {
@@ -170,6 +184,27 @@ func BuildRequestPolicy(options map[string]string) (*RequestPolicySnapshot, erro
 			return nil, fmt.Errorf("invalid model operator setting: %w", err)
 		}
 		if err := operation_setting.ValidateModelOperatorMap(operatorFields["model_channel_map"]); err != nil {
+			return nil, err
+		}
+	}
+	if len(multimodalFields) > 0 {
+		multimodalJSON := map[string]json.RawMessage{}
+		for key, value := range multimodalFields {
+			if key == "enabled" {
+				encoded, _ := common.Marshal(value == "true")
+				multimodalJSON[key] = encoded
+			} else {
+				multimodalJSON[key] = json.RawMessage(value)
+			}
+		}
+		encoded, err := common.Marshal(multimodalJSON)
+		if err != nil {
+			return nil, err
+		}
+		if err := common.Unmarshal(encoded, &snapshot.Multimodal); err != nil {
+			return nil, fmt.Errorf("invalid multimodal routing setting: %w", err)
+		}
+		if err := operation_setting.ValidateMultimodalRoutingMap(multimodalFields["model_channel_map"]); err != nil {
 			return nil, err
 		}
 	}
