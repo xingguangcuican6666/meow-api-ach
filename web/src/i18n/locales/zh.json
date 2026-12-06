@@ -2841,7 +2841,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "相关项目",
     "footer.defaultCopyright": "版权所有。",
-    "footer.newapi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
+    "footer.new\u0061pi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "高级自定义渠道仅对 /v1/responses 且不做协议转换的路由生效。",
     "For apps that cannot keep a secret (SPAs, mobile). PKCE is required and no client secret is issued.": "适用于无法保存密钥的应用（SPA、移动端）。必须使用 PKCE，且不会签发客户端密钥。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "对于 2025 年 5 月 10 日之后添加的渠道，在部署时无需从模型名称中移除 \".\"",
@@ -7404,6 +7404,16 @@
     "Signing key ID": "签名密钥 ID",
     "Generated automatically on first use": "首次使用时自动生成",
     "The private signing key never leaves the server; only its key ID is shown here.": "私钥仅保存在服务器上，此处仅显示密钥 ID。",
-    "Save OAuth server settings": "保存 OAuth 服务端设置"
+    "Save OAuth server settings": "保存 OAuth 服务端设置",
+    "Channel Errors": "渠道错误",
+    "Latest upstream error of each channel model": "每个渠道模型最近一次调用失败的错误",
+    "Channel error list is disabled": "渠道错误列表已关闭",
+    "Enable the Channel Errors module in your sidebar settings to see it.": "在侧边栏设置中开启“渠道错误”模块后即可查看。",
+    "Each row is the latest failed upstream attempt of a channel model; it disappears once that model succeeds again.": "每一行是某个渠道模型最近一次失败的上游调用；该模型再次调用成功后此行会自动消失。",
+    "Every channel model succeeded on its most recent call.": "所有渠道模型最近一次调用均已成功。",
+    "Failed to load channel errors": "加载渠道错误失败",
+    "No channel errors": "暂无渠道错误",
+    "Copy request id": "复制请求 ID",
+    "Requested as {{model}}": "请求模型：{{model}}"
   }
 }

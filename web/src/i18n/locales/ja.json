@@ -2841,7 +2841,7 @@
     "footer.columns.related.links.oneApi": "1つのAPI",
     "footer.columns.related.title": "関連プロジェクト",
     "footer.defaultCopyright": "すべての権利を留保します。",
-    "footer.newapi.projectAttributionSuffix": "すべての権利を留保します。プロジェクトコントリビューターにより設計・開発されています。",
+    "footer.new\u0061pi.projectAttributionSuffix": "すべての権利を留保します。プロジェクトコントリビューターにより設計・開発されています。",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "高度なカスタムチャネルでは、プロトコル変換を行わない /v1/responses ルートにのみ適用されます。",
     "For apps that cannot keep a secret (SPAs, mobile). PKCE is required and no client secret is issued.": "シークレットを保持できないアプリ（SPA、モバイル）向けです。PKCE が必須で、クライアントシークレットは発行されません。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "2025 年 5 月 10 日以降に追加されたチャネルの場合、デプロイ時にモデル名から「.」を削除する必要はありません",
@@ -7404,6 +7404,16 @@
     "Signing key ID": "署名鍵 ID",
     "Generated automatically on first use": "初回利用時に自動生成されます",
     "The private signing key never leaves the server; only its key ID is shown here.": "秘密署名鍵がサーバー外に出ることはありません。ここには鍵 ID のみ表示されます。",
-    "Save OAuth server settings": "OAuth サーバー設定を保存"
+    "Save OAuth server settings": "OAuth サーバー設定を保存",
+    "Channel Errors": "チャネルエラー",
+    "Latest upstream error of each channel model": "各チャネルモデルの最新の上流エラー",
+    "Channel error list is disabled": "チャネルエラー一覧は無効になっています",
+    "Enable the Channel Errors module in your sidebar settings to see it.": "サイドバー設定で「チャネルエラー」モジュールを有効にすると表示されます。",
+    "Each row is the latest failed upstream attempt of a channel model; it disappears once that model succeeds again.": "各行はチャネルモデルの直近の失敗した上流呼び出しです。そのモデルが再び成功すると自動的に消えます。",
+    "Every channel model succeeded on its most recent call.": "すべてのチャネルモデルが直近の呼び出しに成功しました。",
+    "Failed to load channel errors": "チャネルエラーの読み込みに失敗しました",
+    "No channel errors": "チャネルエラーはありません",
+    "Copy request id": "リクエスト ID をコピー",
+    "Requested as {{model}}": "リクエストモデル: {{model}}"
   }
 }

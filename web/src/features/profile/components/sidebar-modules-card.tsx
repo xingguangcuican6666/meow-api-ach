@@ -109,6 +109,11 @@ export function SidebarModulesCard() {
           title: t('Task Logs'),
           description: t('System task records'),
         },
+        {
+          key: 'errors',
+          title: t('Channel Errors'),
+          description: t('Latest upstream error of each channel model'),
+        },
       ],
     },
     {

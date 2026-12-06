@@ -262,6 +262,15 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			attemptedModel = modelMappingQueue[queueEntryIndex].UpstreamModel
 		}
 		service.RecordChannelAttemptOutcome(channel.Id, attemptedModel, newAPIError != nil)
+		// The channel error page keeps the last real failure of each pair until
+		// that pair succeeds again. Client disconnects and local validation
+		// errors leave the previous entry alone instead of clearing it.
+		switch service.ClassifyChannelAttempt(relayInfo, newAPIError) {
+		case service.AttemptFailed:
+			service.RecordChannelAttemptFailure(c, channel.Id, attemptedModel, relayInfo.OriginModelName, service.MaskedChannelAttemptError(newAPIError))
+		case service.AttemptHealthy:
+			service.ClearChannelAttemptFailure(channel.Id, attemptedModel)
+		}
 		if newAPIError == nil && relayInfo.IsStream && relayInfo.HasSendResponse() {
 			ttft := relayInfo.FirstResponseTime.Sub(attemptStart)
 			service.RecordChannelSlowFirstByte(channel.Id, attemptedModel, ttft)
@@ -789,6 +798,18 @@ func executeTaskSubmissionWith(
 				attemptedModel = modelMappingQueue[queueEntryIndex].UpstreamModel
 			}
 			service.RecordChannelAttemptOutcome(channel.Id, attemptedModel, taskErr != nil)
+			// Local errors (body read, cancellation) never reached the upstream,
+			// so they leave the channel error page unchanged; real upstream
+			// failures replace the pair's entry and a success clears it.
+			if taskErr == nil {
+				service.ClearChannelAttemptFailure(channel.Id, attemptedModel)
+			} else if !taskErr.LocalError {
+				service.RecordChannelAttemptFailure(c, channel.Id, attemptedModel, relayInfo.OriginModelName, service.ChannelAttemptError{
+					ErrorCode:  taskErr.Code,
+					StatusCode: taskErr.StatusCode,
+					Message:    common.MaskSensitiveInfo(taskErr.Message),
+				})
+			}
 			// A model the upstream no longer serves gets a much longer skip;
 			// single-entry mappings also cover the requested name so channel
 			// selection avoids the pair outright.

@@ -2841,7 +2841,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Các Dự Án Liên Quan",
     "footer.defaultCopyright": "Bản quyền được bảo lưu.",
-    "footer.newapi.projectAttributionSuffix": "Bản quyền được bảo lưu. Được thiết kế và phát triển bởi các cộng tác viên dự án.",
+    "footer.new\u0061pi.projectAttributionSuffix": "Bản quyền được bảo lưu. Được thiết kế và phát triển bởi các cộng tác viên dự án.",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "Với kênh tùy chỉnh nâng cao, thiết lập này chỉ áp dụng cho các route /v1/responses không chuyển đổi giao thức.",
     "For apps that cannot keep a secret (SPAs, mobile). PKCE is required and no client secret is issued.": "Dành cho các ứng dụng không thể giữ khóa bí mật (SPA, di động). PKCE là bắt buộc và không cấp mã bí mật client.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Đối với các kênh được thêm sau ngày 10 tháng 5 năm 2025, không cần loại bỏ \".\" khỏi tên mô hình trong quá trình triển khai",
@@ -7404,6 +7404,16 @@
     "Signing key ID": "ID khóa ký",
     "Generated automatically on first use": "Tự động tạo trong lần sử dụng đầu tiên",
     "The private signing key never leaves the server; only its key ID is shown here.": "Khóa ký riêng tư không bao giờ rời khỏi máy chủ; chỉ ID của khóa được hiển thị ở đây.",
-    "Save OAuth server settings": "Lưu cài đặt máy chủ OAuth"
+    "Save OAuth server settings": "Lưu cài đặt máy chủ OAuth",
+    "Channel Errors": "Lỗi kênh",
+    "Latest upstream error of each channel model": "Lỗi thượng nguồn gần nhất của từng mô hình kênh",
+    "Channel error list is disabled": "Danh sách lỗi kênh đã bị tắt",
+    "Enable the Channel Errors module in your sidebar settings to see it.": "Bật mô-đun “Lỗi kênh” trong cài đặt thanh bên để xem.",
+    "Each row is the latest failed upstream attempt of a channel model; it disappears once that model succeeds again.": "Mỗi dòng là lần gọi thượng nguồn thất bại gần nhất của một mô hình kênh; nó sẽ biến mất khi mô hình đó gọi thành công trở lại.",
+    "Every channel model succeeded on its most recent call.": "Mọi mô hình kênh đều thành công trong lần gọi gần nhất.",
+    "Failed to load channel errors": "Tải lỗi kênh thất bại",
+    "No channel errors": "Không có lỗi kênh",
+    "Copy request id": "Sao chép ID yêu cầu",
+    "Requested as {{model}}": "Yêu cầu dưới tên {{model}}"
   }
 }

@@ -41,6 +41,39 @@ type testResult struct {
 	newAPIError *types.NewAPIError
 }
 
+// syncChannelTestOutcome mirrors a finished channel test into the channel error
+// page. Both the manual "test" button and the scheduled health check run
+// through testChannel, so a passing test is a real healthy attempt that clears
+// the pair, and a failing one is a real upstream failure that replaces it.
+func syncChannelTestOutcome(channel *model.Channel, testModel string, result testResult) {
+	if channel == nil || testModel == "" {
+		return
+	}
+	if result.localErr != nil || result.newAPIError != nil {
+		if result.newAPIError == nil {
+			// The request failed before reaching an upstream response and the
+			// error carries nothing actionable for the page.
+			return
+		}
+		// Let the shared classifier decide: local validation errors and
+		// cancelled requests leave the entry alone, provider-side failures
+		// (including payload rejections) replace it.
+		switch service.ClassifyChannelAttempt(nil, result.newAPIError) {
+		case service.AttemptFailed:
+			service.RecordChannelAttemptFailure(nil, channel.Id, testModel, testModel, service.MaskedChannelAttemptError(result.newAPIError))
+		case service.AttemptHealthy:
+			service.ClearChannelAttemptFailure(channel.Id, testModel)
+		}
+		return
+	}
+	// A passing test also proves the models this channel maps the tested name
+	// to are reachable, so their entries go away with it.
+	service.ClearChannelAttemptFailure(channel.Id, testModel)
+	for _, entry := range helper.ResolveModelMappingQueue(channel.GetModelMapping(), testModel) {
+		service.ClearChannelAttemptFailure(channel.Id, entry.UpstreamModel)
+	}
+}
+
 func normalizeChannelTestEndpoint(channel *model.Channel, endpointType string) string {
 	normalized := strings.TrimSpace(endpointType)
 	if normalized != "" {
@@ -69,7 +102,13 @@ func resolveChannelTestUserID(c *gin.Context) (int, error) {
 	return rootUser.Id, nil
 }
 
-func testChannel(ctx context.Context, channel *model.Channel, testUserID int, testModel string, endpointType string, isStream bool) testResult {
+func testChannel(ctx context.Context, channel *model.Channel, testUserID int, testModel string, endpointType string, isStream bool) (result testResult) {
+	// A channel test is a real upstream call, so it updates the channel error
+	// page exactly like relay traffic does: a passing test clears the pair (and
+	// the mapping targets that share the failure), a failing one replaces it.
+	defer func() {
+		syncChannelTestOutcome(channel, strings.TrimSpace(testModel), result)
+	}()
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -479,8 +518,8 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 			newAPIError: types.NewOpenAIError(usageErr, types.ErrorCodeBadResponseBody, http.StatusInternalServerError),
 		}
 	}
-	result := w.Result()
-	respBody, err := readTestResponseBody(result.Body, isStream)
+	httpRespBody := w.Result()
+	respBody, err := readTestResponseBody(httpRespBody.Body, isStream)
 	if err != nil {
 		return testResult{
 			context:     c,

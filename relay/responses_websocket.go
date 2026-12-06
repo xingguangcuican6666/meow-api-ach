@@ -382,6 +382,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				// The dial never reached the upstream model, so it feeds the
 				// (channel, model) cooldown like an HTTP attempt failure would.
 				service.RecordChannelAttemptOutcome(channel.Id, info.OriginModelName, true)
+				service.RecordChannelAttemptFailure(c, channel.Id, info.OriginModelName, info.OriginModelName, service.MaskedChannelAttemptError(apiErr))
 				if !attemptedOnce {
 					attemptedOnce = true
 					if userId := c.GetInt("id"); userId > 0 {
@@ -409,6 +410,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			// The upstream accepted this channel: a healthy attempt ends the
 			// failure streak for the requested model and the user breaker.
 			service.RecordChannelAttemptOutcome(channel.Id, info.OriginModelName, false)
+			service.ClearChannelAttemptFailure(channel.Id, info.OriginModelName)
 			if !attemptedOnce {
 				attemptedOnce = true
 				if userId := c.GetInt("id"); userId > 0 {

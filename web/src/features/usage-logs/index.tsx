@@ -25,7 +25,10 @@ import type { NavGroup } from '@/components/layout/types'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CacheStatsDialog } from '@/features/system-settings/general/channel-affinity/cache-stats-dialog'
 import { useSidebarConfig } from '@/hooks/use-sidebar-config'
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
 
+import { ChannelErrors } from './channel-errors'
 import { CommonLogsHeaderActions } from './components/common-logs-header-actions'
 import { UserInfoDialog } from './components/dialogs/user-info-dialog'
 import {
@@ -54,6 +57,9 @@ const SECTION_META: Record<UsageLogsSectionId, { titleKey: string }> = {
   task: {
     titleKey: 'Task Logs',
   },
+  errors: {
+    titleKey: 'Channel Errors',
+  },
 }
 
 function UsageLogsContent() {
@@ -73,6 +79,8 @@ function UsageLogsContent() {
     setAffinityDialogOpen,
   } = useUsageLogsContext()
   const { canManageScope, viewScope, setViewScope } = useLogsViewScope()
+  const user = useAuthStore((state) => state.auth.user)
+  const isAdmin = (user?.role ?? ROLE.GUEST) >= ROLE.ADMIN
   const tabNavGroups = useMemo<NavGroup[]>(
     () => [
       {
@@ -82,13 +90,28 @@ function UsageLogsContent() {
           url: `/usage-logs/${section}`,
         })),
       },
+      // The channel error list exposes upstream details, so it is admin-only.
+      ...(isAdmin
+        ? [
+            {
+              title: 'Channel Errors',
+              items: [
+                {
+                  title: SECTION_META.errors.titleKey,
+                  url: '/usage-logs/errors',
+                },
+              ],
+            },
+          ]
+        : []),
     ],
-    []
+    [isAdmin]
   )
   const filteredTabGroups = useSidebarConfig(tabNavGroups)
   const visibleSections = useMemo(
     () =>
-      (filteredTabGroups[0]?.items ?? [])
+      filteredTabGroups
+        .flatMap((group) => group.items)
         .map((item) => {
           if (!('url' in item) || typeof item.url !== 'string') return null
           return item.url.split('/').pop() ?? null
@@ -118,10 +141,18 @@ function UsageLogsContent() {
     [setViewScope]
   )
 
-  const pageMeta =
-    activeCategory === 'common' ? SECTION_META.common : SECTION_META.task
+  let pageMeta = SECTION_META.common
+  if (activeCategory === 'task' || activeCategory === 'drawing') {
+    pageMeta = SECTION_META.task
+  } else if (activeCategory === 'errors') {
+    pageMeta = SECTION_META.errors
+  }
   const showTaskSwitcher =
     activeCategory !== 'common' && visibleSections.length > 1
+
+  // The error section hides the "all / only mine" scope switch: entries are
+  // channel state, not per-user usage records.
+  const scopeSwitcherVisible = activeCategory !== 'errors'
 
   return (
     <>
@@ -131,7 +162,7 @@ function UsageLogsContent() {
         </SectionPageLayout.Title>
         <SectionPageLayout.Actions>
           {activeCategory === 'common' && <CommonLogsHeaderActions />}
-          {canManageScope && (
+          {canManageScope && scopeSwitcherVisible && (
             <Tabs value={viewScope} onValueChange={handleViewScopeChange}>
               <TabsList>
                 <TabsTrigger value='all'>{t('All')}</TabsTrigger>
@@ -154,7 +185,11 @@ function UsageLogsContent() {
               </Tabs>
             )}
             <div className='min-h-0 flex-1'>
-              <UsageLogsTable logCategory={activeCategory} />
+              {activeCategory === 'errors' ? (
+                <ChannelErrors />
+              ) : (
+                <UsageLogsTable logCategory={activeCategory} />
+              )}
             </div>
           </div>
         </SectionPageLayout.Content>

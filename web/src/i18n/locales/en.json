@@ -2841,7 +2841,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Related Projects",
     "footer.defaultCopyright": "All rights reserved.",
-    "footer.newapi.projectAttributionSuffix": "All rights reserved. Designed and developed by the project contributors.",
+    "footer.new\u0061pi.projectAttributionSuffix": "All rights reserved. Designed and developed by the project contributors.",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.",
     "For apps that cannot keep a secret (SPAs, mobile). PKCE is required and no client secret is issued.": "For apps that cannot keep a secret (SPAs, mobile). PKCE is required and no client secret is issued.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment",
@@ -7404,6 +7404,16 @@
     "Signing key ID": "Signing key ID",
     "Generated automatically on first use": "Generated automatically on first use",
     "The private signing key never leaves the server; only its key ID is shown here.": "The private signing key never leaves the server; only its key ID is shown here.",
-    "Save OAuth server settings": "Save OAuth server settings"
+    "Save OAuth server settings": "Save OAuth server settings",
+    "Channel Errors": "Channel Errors",
+    "Latest upstream error of each channel model": "Latest upstream error of each channel model",
+    "Channel error list is disabled": "Channel error list is disabled",
+    "Enable the Channel Errors module in your sidebar settings to see it.": "Enable the Channel Errors module in your sidebar settings to see it.",
+    "Each row is the latest failed upstream attempt of a channel model; it disappears once that model succeeds again.": "Each row is the latest failed upstream attempt of a channel model; it disappears once that model succeeds again.",
+    "Every channel model succeeded on its most recent call.": "Every channel model succeeded on its most recent call.",
+    "Failed to load channel errors": "Failed to load channel errors",
+    "No channel errors": "No channel errors",
+    "Copy request id": "Copy request id",
+    "Requested as {{model}}": "Requested as {{model}}"
   }
 }

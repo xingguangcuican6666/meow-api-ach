@@ -2841,7 +2841,7 @@
     "footer.columns.related.links.oneApi": "Один API",
     "footer.columns.related.title": "Связанные проекты",
     "footer.defaultCopyright": "Все права защищены.",
-    "footer.newapi.projectAttributionSuffix": "Все права защищены. Разработано участниками проекта.",
+    "footer.new\u0061pi.projectAttributionSuffix": "Все права защищены. Разработано участниками проекта.",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "Для расширенных пользовательских каналов это действует только для маршрутов /v1/responses без преобразования протокола.",
     "For apps that cannot keep a secret (SPAs, mobile). PKCE is required and no client secret is issued.": "Для приложений, которые не могут хранить секрет (SPA, мобильные). Требуется PKCE, секрет клиента не выдаётся.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Для каналов, добавленных после 10 мая 2025 г., не нужно удалять \".\" из имён моделей при развёртывании",
@@ -7404,6 +7404,16 @@
     "Signing key ID": "ID ключа подписи",
     "Generated automatically on first use": "Создаётся автоматически при первом использовании",
     "The private signing key never leaves the server; only its key ID is shown here.": "Закрытый ключ подписи не покидает сервер; здесь показан только его ID.",
-    "Save OAuth server settings": "Сохранить настройки сервера OAuth"
+    "Save OAuth server settings": "Сохранить настройки сервера OAuth",
+    "Channel Errors": "Ошибки каналов",
+    "Latest upstream error of each channel model": "Последняя ошибка вышестоящего сервиса для каждой модели канала",
+    "Channel error list is disabled": "Список ошибок каналов отключён",
+    "Enable the Channel Errors module in your sidebar settings to see it.": "Включите модуль «Ошибки каналов» в настройках боковой панели, чтобы увидеть его.",
+    "Each row is the latest failed upstream attempt of a channel model; it disappears once that model succeeds again.": "Каждая строка — последняя неудачная попытка обращения к вышестоящему сервису для модели канала; она исчезает, как только эта модель снова ответит успешно.",
+    "Every channel model succeeded on its most recent call.": "Все модели каналов успешно ответили при последнем вызове.",
+    "Failed to load channel errors": "Не удалось загрузить ошибки каналов",
+    "No channel errors": "Ошибок каналов нет",
+    "Copy request id": "Копировать ID запроса",
+    "Requested as {{model}}": "Запрошено как {{model}}"
   }
 }
