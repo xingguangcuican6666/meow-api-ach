@@ -17,7 +17,7 @@ GNU Affero General Public License for more details.
 You should have received a copy of the GNU Affero General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Check, Copy, FlaskConical, Loader2 } from 'lucide-react'
+import { Check, Copy, FlaskConical, Loader2, PowerOff } from 'lucide-react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -36,15 +36,21 @@ import type { ChannelLastError } from '../types'
 type ModelErrorRowProps = {
   entry: ChannelLastError
   testing: boolean
+  isDisabling: boolean
   canTest: boolean
+  canEdit: boolean
   onTest: () => void
+  onDisable: () => void
 }
 
 export function ModelErrorRow({
   entry,
   testing,
+  isDisabling,
   canTest,
+  canEdit,
   onTest,
+  onDisable,
 }: ModelErrorRowProps) {
   const { t } = useTranslation()
   const { copiedText, copyToClipboard } = useCopyToClipboard()
@@ -111,6 +117,29 @@ export function ModelErrorRow({
             )}
             {t('Test')}
           </Button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size='sm'
+                  variant='outline'
+                  className='text-destructive hover:text-destructive'
+                  disabled={!canEdit || isDisabling}
+                  onClick={onDisable}
+                />
+              }
+            >
+              {isDisabling ? (
+                <Loader2 className='size-3.5 animate-spin' />
+              ) : (
+                <PowerOff className='size-3.5' />
+              )}
+              {t('Disable')}
+            </TooltipTrigger>
+            <TooltipContent side='top'>
+              {t('Disable this channel and stop routing new requests to it.')}
+            </TooltipContent>
+          </Tooltip>
         </div>
       </div>
       {entry.message && (

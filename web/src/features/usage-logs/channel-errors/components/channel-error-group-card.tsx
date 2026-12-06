@@ -17,7 +17,7 @@ GNU Affero General Public License for more details.
 You should have received a copy of the GNU Affero General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { ChevronRight, Pencil } from 'lucide-react'
+import { ChevronRight, Loader2, Pencil, PowerOff } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Badge } from '@/components/ui/badge'
@@ -27,6 +27,11 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
 import type { ChannelErrorGroup } from '../types'
@@ -37,10 +42,12 @@ type ChannelErrorGroupCardProps = {
   collapsed: boolean
   onToggle: (channelId: number, collapsed: boolean) => void
   testingModel: string | null
+  isDisabling: boolean
   canTest: boolean
   canEdit: boolean
   onTest: (model: string) => void
   onEdit: (channelId: number) => void
+  onDisable: (channelId: number) => void
 }
 
 export function ChannelErrorGroupCard({
@@ -48,10 +55,12 @@ export function ChannelErrorGroupCard({
   collapsed,
   onToggle,
   testingModel,
+  isDisabling,
   canTest,
   canEdit,
   onTest,
   onEdit,
+  onDisable,
 }: ChannelErrorGroupCardProps) {
   const { t } = useTranslation()
   const displayName = group.channelName || `#${group.channelId}`
@@ -80,6 +89,29 @@ export function ChannelErrorGroupCard({
           <Pencil className='size-3.5' />
           {t('Edit')}
         </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                size='sm'
+                variant='ghost'
+                className='text-destructive hover:text-destructive'
+                disabled={!canEdit || isDisabling}
+                onClick={() => onDisable(group.channelId)}
+              />
+            }
+          >
+            {isDisabling ? (
+              <Loader2 className='size-3.5 animate-spin' />
+            ) : (
+              <PowerOff className='size-3.5' />
+            )}
+            {t('Disable')}
+          </TooltipTrigger>
+          <TooltipContent side='top'>
+            {t('Disable this channel and stop routing new requests to it.')}
+          </TooltipContent>
+        </Tooltip>
       </div>
       <CollapsibleContent>
         <div className={cn('divide-y border-t')}>
@@ -88,8 +120,11 @@ export function ChannelErrorGroupCard({
               key={`${entry.channel_id}:${entry.model}`}
               entry={entry}
               testing={testingModel === entry.model}
+              isDisabling={isDisabling}
               canTest={canTest}
+              canEdit={canEdit}
               onTest={() => onTest(entry.model)}
+              onDisable={() => onDisable(group.channelId)}
             />
           ))}
         </div>

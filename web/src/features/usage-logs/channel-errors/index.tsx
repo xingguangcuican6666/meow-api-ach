@@ -22,6 +22,7 @@ import { KeyRound, RefreshCw, ShieldOff } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
@@ -29,7 +30,10 @@ import { Button } from '@/components/ui/button'
 import { getChannel } from '@/features/channels/api'
 import { ChannelsProvider } from '@/features/channels/components/channels-provider'
 import { ChannelMutateDrawer } from '@/features/channels/components/drawers/channel-mutate-drawer'
-import { handleTestChannel } from '@/features/channels/lib'
+import {
+  handleDisableChannel,
+  handleTestChannel,
+} from '@/features/channels/lib'
 import type { Channel } from '@/features/channels/types'
 import { useIsSidebarModuleVisible } from '@/hooks/use-sidebar-config'
 import {
@@ -47,6 +51,7 @@ import {
   writeCollapsedChannelIds,
 } from './lib/collapse-state'
 import { groupChannelLastErrors } from './lib/group'
+import type { ChannelErrorGroup } from './types'
 
 export function ChannelErrors() {
   const { t } = useTranslation()
@@ -73,6 +78,9 @@ export function ChannelErrors() {
     model: string
   } | null>(null)
   const [editingChannel, setEditingChannel] = useState<Channel | null>(null)
+  const [disablingGroup, setDisablingGroup] =
+    useState<ChannelErrorGroup | null>(null)
+  const [isDisabling, setIsDisabling] = useState(false)
 
   useEffect(() => {
     writeCollapsedChannelIds(collapsedIds)
@@ -132,6 +140,22 @@ export function ChannelErrors() {
     }
   }, [])
 
+  const handleConfirmDisable = useCallback(async () => {
+    if (!disablingGroup) {
+      return
+    }
+    setIsDisabling(true)
+    try {
+      await handleDisableChannel(disablingGroup.channelId, queryClient)
+    } finally {
+      setIsDisabling(false)
+      setDisablingGroup(null)
+      void queryClient.invalidateQueries({
+        queryKey: channelLastErrorsQueryKey,
+      })
+    }
+  }, [disablingGroup, queryClient])
+
   if (!canManage || !visible) {
     return (
       <EmptyState
@@ -180,12 +204,16 @@ export function ChannelErrors() {
                 ? testingPair.model
                 : null
             }
+            isDisabling={
+              isDisabling && disablingGroup?.channelId === group.channelId
+            }
             canTest={canTest}
             canEdit={canEdit}
             onTest={(model) =>
               handleTest(group.channelId, group.channelName, model)
             }
             onEdit={(channelId) => void handleEdit(channelId)}
+            onDisable={() => setDisablingGroup(group)}
           />
         ))}
       </div>
@@ -228,6 +256,31 @@ export function ChannelErrors() {
         }}
         currentRow={editingChannel}
       />
+
+      <ConfirmDialog
+        open={disablingGroup !== null}
+        onOpenChange={(open) => {
+          if (!open && !isDisabling) {
+            setDisablingGroup(null)
+          }
+        }}
+        title={t('Disable channel?')}
+        desc={t(
+          'This stops routing new requests to the channel until it is enabled again.'
+        )}
+        destructive
+        confirmText={t('Disable')}
+        isLoading={isDisabling}
+        handleConfirm={() => void handleConfirmDisable()}
+      >
+        {disablingGroup && (
+          <p className='text-sm font-medium'>
+            {disablingGroup.channelName
+              ? `${disablingGroup.channelName} #${disablingGroup.channelId}`
+              : `#${disablingGroup.channelId}`}
+          </p>
+        )}
+      </ConfirmDialog>
     </ChannelsProvider>
   )
 }
