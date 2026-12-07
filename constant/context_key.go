@@ -52,6 +52,10 @@ const (
 	// carries non-text content (images, files, audio), so every retry of the
 	// same request routes multimodal requests the same way.
 	ContextKeyRequestHasMultimodal ContextKey = "request_has_multimodal"
+	// ContextKeyMultimodalFallbackModel pins the upstream model of a multimodal
+	// fallback target whose rule names a different model than the request. It
+	// is applied to the relay info when the attempt's channel is selected.
+	ContextKeyMultimodalFallbackModel ContextKey = "multimodal_fallback_model"
 
 	/* user related keys */
 	ContextKeyUserId      ContextKey = "id"

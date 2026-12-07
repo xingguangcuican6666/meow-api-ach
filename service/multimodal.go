@@ -26,6 +26,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 )
@@ -70,15 +71,33 @@ func RequestHasMultimodalContent(c *gin.Context) bool {
 	return has
 }
 
+// ApplyMultimodalFallbackModel pins the upstream model of a multimodal
+// fallback attempt whose target names a different model. The selection records
+// it in the request context; the relay info is applied once the attempt's
+// channel is known, because the relay info is built before any selection. A
+// later attempt on another channel never keeps the previous pinned model.
+func ApplyMultimodalFallbackModel(c *gin.Context, info *relaycommon.RelayInfo) {
+	if c == nil || info == nil {
+		return
+	}
+	upstreamModel := common.GetContextKeyString(c, constant.ContextKeyMultimodalFallbackModel)
+	if upstreamModel == "" {
+		return
+	}
+	info.UpstreamModelName = upstreamModel
+	info.IsModelMapped = true
+}
+
 // modelAvoidsMultimodalChannels reports whether the channel declared in its own
-// settings that its upstream rejects media for the model. The declaration is
-// per channel and model, so other channels serving the same model keep
-// receiving multimodal requests; a text-only context may use the channel again.
+// settings an ordered fallback for multimodal requests of the model. The
+// declaration is per channel and model, so other channels serving the same
+// model keep receiving multimodal requests; a text-only context may use the
+// channel again.
 func modelAvoidsMultimodalChannels(channel *model.Channel, modelName string) bool {
 	if channel == nil {
 		return false
 	}
-	return channel.GetOtherSettings().MultimodalFallback.AvoidsModel(modelName)
+	return len(channel.GetOtherSettings().MultimodalFallback.TargetsForModel(modelName)) > 0
 }
 
 // detectMultimodalBody scans the cached JSON body for the conversation

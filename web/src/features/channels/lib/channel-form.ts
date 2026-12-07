@@ -246,10 +246,22 @@ const imageUpscaleSchema = z.object({
   timeout_seconds: z.number().int().optional(),
 })
 
+const multimodalFallbackTargetSchema = z.object({
+  // The target channel id; 0 lets the row stay editable while the user picks.
+  channel_id: z.number().int().nonnegative().optional(),
+  // Empty keeps the requested model on the target channel.
+  model: z.string().optional(),
+})
+
+const multimodalFallbackRuleSchema = z.object({
+  model: z.string().optional(),
+  targets: z.array(multimodalFallbackTargetSchema).optional(),
+})
+
 const multimodalFallbackSchema = z.object({
-  // Comma-separated model names whose multimodal requests skip this channel
-  // because its upstream does not accept media; stored as an array in settings.
-  models: z.string().optional(),
+  // Ordered fallback targets per source model; a multimodal request that hits
+  // this channel uses the first usable target instead.
+  rules: z.array(multimodalFallbackRuleSchema).optional(),
 })
 
 const ratioProbeSchema = z.object({
@@ -804,7 +816,7 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
     timeout_seconds: IMAGE_UPSCALE_DEFAULT_TIMEOUT_SECONDS,
   },
   multimodal_fallback: {
-    models: '',
+    rules: [],
   },
 }
 
@@ -901,19 +913,29 @@ function normalizeBillingQueryFormValues(
 type MultimodalFallbackFormValues = z.infer<typeof multimodalFallbackSchema>
 
 const DEFAULT_MULTIMODAL_FALLBACK_FORM_VALUES: MultimodalFallbackFormValues = {
-  models: '',
+  rules: [],
 }
 
 function normalizeMultimodalFallbackFormValues(
   value: unknown
 ): MultimodalFallbackFormValues {
-  if (!isJsonObjectValue(value)) {
+  if (!isJsonObjectValue(value) || !Array.isArray(value.rules)) {
     return { ...DEFAULT_MULTIMODAL_FALLBACK_FORM_VALUES }
   }
-  const models = Array.isArray(value.models)
-    ? value.models.filter((model): model is string => typeof model === 'string')
-    : []
-  return { models: models.join(',') }
+  const rules = value.rules.filter(isJsonObjectValue).map((rule) => ({
+    model: typeof rule.model === 'string' ? rule.model : '',
+    targets: Array.isArray(rule.targets)
+      ? rule.targets.filter(isJsonObjectValue).map((target) => ({
+          channel_id:
+            typeof target.channel_id === 'number' &&
+            Number.isInteger(target.channel_id)
+              ? target.channel_id
+              : 0,
+          model: typeof target.model === 'string' ? target.model : '',
+        }))
+      : [],
+  }))
+  return { rules }
 }
 
 type ImageUpscaleFormValues = z.infer<typeof imageUpscaleSchema>
@@ -1433,18 +1455,22 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
     delete settingsObj.image_upscale
   }
 
-  // The channel's own declaration that its upstream rejects media for listed
-  // models; selection skips it only while the request still carries media.
-  const fallbackModels = [
-    ...new Set(
-      String(formData.multimodal_fallback?.models || '')
-        .split(',')
-        .map((model) => model.trim())
-        .filter(Boolean)
-    ),
-  ]
-  if (fallbackModels.length > 0) {
-    settingsObj.multimodal_fallback = { models: fallbackModels }
+  // Ordered fallback targets per source model: a multimodal request that hits
+  // this channel goes to the first usable target instead. Empty rows and an
+  // empty channel id are dropped; an empty rule list removes the setting.
+  const fallbackRules = (formData.multimodal_fallback?.rules ?? [])
+    .map((rule) => ({
+      model: rule.model?.trim() || '',
+      targets: (rule.targets ?? [])
+        .filter((target) => (target.channel_id ?? 0) > 0)
+        .map((target) => ({
+          channel_id: Math.trunc(target.channel_id ?? 0),
+          model: target.model?.trim() || '',
+        })),
+    }))
+    .filter((rule) => rule.model !== '' && rule.targets.length > 0)
+  if (fallbackRules.length > 0) {
+    settingsObj.multimodal_fallback = { rules: fallbackRules }
   } else if ('multimodal_fallback' in settingsObj) {
     delete settingsObj.multimodal_fallback
   }

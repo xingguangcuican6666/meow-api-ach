@@ -276,42 +276,89 @@ describe('channel ratio probe form settings', () => {
 })
 
 describe('channel multimodal upstream fallback settings', () => {
-  const fallbackForm = (models: string) => ({
+  const fallbackForm = (
+    rules: {
+      model?: string
+      targets?: { channel_id?: number; model?: string }[]
+    }[]
+  ) => ({
     ...CHANNEL_FORM_DEFAULT_VALUES,
     name: 'Multimodal fallback channel',
     type: 1,
     base_url: 'https://relay.example/v1',
     key: 'channel-key',
     models: 'deepseek-vl2',
-    multimodal_fallback: { models },
+    multimodal_fallback: { rules },
   })
 
-  test('saves the declared models trimmed, deduplicated and without blanks', () => {
+  test('saves the ordered rules with their targets trimmed', () => {
     const form = channelFormSchema.parse(
-      fallbackForm(' deepseek-vl2, ,gpt-4o,deepseek-vl2 ')
+      fallbackForm([
+        {
+          model: ' deepseek-vl2 ',
+          targets: [
+            { channel_id: 7, model: ' deepseek-vl2 ' },
+            { channel_id: 9, model: ' gpt-4o ' },
+            { channel_id: 0, model: 'dropped' },
+          ],
+        },
+      ])
     )
     const settings = JSON.parse(
       transformFormDataToUpdatePayload(form, 42).settings || '{}'
     )
     expect(settings.multimodal_fallback).toEqual({
-      models: ['deepseek-vl2', 'gpt-4o'],
+      rules: [
+        {
+          model: 'deepseek-vl2',
+          targets: [
+            { channel_id: 7, model: 'deepseek-vl2' },
+            { channel_id: 9, model: 'gpt-4o' },
+          ],
+        },
+      ],
     })
   })
 
-  test('an empty list removes the declaration instead of storing an empty one', () => {
-    const form = channelFormSchema.parse(fallbackForm(' , '))
+  test('drops rules without a model or without a target channel', () => {
+    const form = channelFormSchema.parse(
+      fallbackForm([
+        { model: '', targets: [{ channel_id: 7 }] },
+        { model: 'deepseek-vl2', targets: [{ channel_id: 0 }] },
+      ])
+    )
     const settings = JSON.parse(
       transformFormDataToUpdatePayload(form, 42).settings || '{}'
     )
     expect(settings).not.toHaveProperty('multimodal_fallback')
   })
 
-  test('loads the stored declaration back into the comma-separated field', () => {
+  test('loads the stored rules back into the form', () => {
     const values = transformChannelToFormDefaults(
       channelWithSettings(
-        JSON.stringify({ multimodal_fallback: { models: ['a', 'b'] } })
+        JSON.stringify({
+          multimodal_fallback: {
+            rules: [
+              {
+                model: 'deepseek-vl2',
+                targets: [
+                  { channel_id: 7 },
+                  { channel_id: 9, model: 'gpt-4o' },
+                ],
+              },
+            ],
+          },
+        })
       )
     )
-    expect(values.multimodal_fallback?.models).toBe('a,b')
+    expect(values.multimodal_fallback?.rules).toEqual([
+      {
+        model: 'deepseek-vl2',
+        targets: [
+          { channel_id: 7, model: '' },
+          { channel_id: 9, model: 'gpt-4o' },
+        ],
+      },
+    ])
   })
 })

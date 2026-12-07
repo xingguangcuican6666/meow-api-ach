@@ -486,71 +486,134 @@ func (c *ImageUpscaleConfig) Validate() error {
 }
 
 const (
-	// MaxMultimodalFallbackModels bounds the per-channel model list so one
+	// MaxMultimodalFallbackRules bounds the per-channel rule list so one
 	// misconfigured channel cannot grow the settings document without limit.
-	MaxMultimodalFallbackModels      = 200
+	MaxMultimodalFallbackRules = 200
+	// MaxMultimodalFallbackTargets bounds the targets of one rule; they are
+	// tried in order, so the first usable one wins.
+	MaxMultimodalFallbackTargets     = 20
 	maxMultimodalFallbackModelLength = 255
 )
 
-// MultimodalFallbackConfig tells channel selection that this channel's upstream
-// cannot accept media (images, files, audio) for the listed models even though
-// the model itself is multimodal. When the request context still carries such
-// content, every listed model stops using this channel and is routed to any
-// other channel that serves it; once the client compresses the context the
-// request is free to use this channel again.
+// MultimodalFallbackConfig declares, per source model, where multimodal
+// requests go when they must leave this channel. It describes this channel's
+// own upstream limitation: the models listed here still work on the channel,
+// but a request whose context carries media (images, files, audio) is sent to
+// the first usable target of its rule instead. Once the client compresses the
+// context back to text only, the channel is used normally again.
 //
-// The setting describes the channel, so only that channel's own traffic is
-// affected: other channels serving the same model keep receiving multimodal
-// requests. A nil or empty model list disables the hook.
+// Targets are an explicit priority list, never an automatic candidate search:
+// a target is "the same model on another channel" (empty Model) or "this
+// specific model on that channel" (Model set). Only this channel's own traffic
+// is affected; other channels serving the same model keep receiving multimodal
+// requests. An empty rule list disables the hook.
 type MultimodalFallbackConfig struct {
-	Models []string `json:"models,omitempty"`
+	Rules []MultimodalFallbackRule `json:"rules,omitempty"`
 }
 
-// NormalizedModels trims the model list and drops empty entries. It returns nil
-// when nothing is configured.
-func (c *MultimodalFallbackConfig) NormalizedModels() []string {
+// MultimodalFallbackRule maps one source model to its ordered fallback
+// targets. Model may use the routing match syntax of model mappings.
+type MultimodalFallbackRule struct {
+	Model   string                     `json:"model"`
+	Targets []MultimodalFallbackTarget `json:"targets"`
+}
+
+// MultimodalFallbackTarget is one fallback destination: a channel and,
+// optionally, the upstream model to use on it. An empty Model keeps the
+// requested model.
+type MultimodalFallbackTarget struct {
+	ChannelID int    `json:"channel_id"`
+	Model     string `json:"model,omitempty"`
+}
+
+// UpstreamModel returns the model the target channel receives.
+func (t MultimodalFallbackTarget) UpstreamModel(requestedModel string) string {
+	if model := strings.TrimSpace(t.Model); model != "" {
+		return model
+	}
+	return strings.TrimSpace(requestedModel)
+}
+
+// NormalizedRules trims the rules, drops empty entries and de-duplicates rules
+// and targets by their identity, keeping the configured order. It returns nil
+// when nothing usable is configured.
+func (c *MultimodalFallbackConfig) NormalizedRules() []MultimodalFallbackRule {
 	if c == nil {
 		return nil
 	}
-	models := make([]string, 0, len(c.Models))
-	seen := make(map[string]struct{}, len(c.Models))
-	for _, model := range c.Models {
-		if model = strings.TrimSpace(model); model == "" {
+	rules := make([]MultimodalFallbackRule, 0, len(c.Rules))
+	seenRules := make(map[string]struct{}, len(c.Rules))
+	for _, rule := range c.Rules {
+		model := strings.TrimSpace(rule.Model)
+		if model == "" {
 			continue
 		}
-		if _, dup := seen[model]; dup {
+		if _, dup := seenRules[model]; dup {
 			continue
 		}
-		seen[model] = struct{}{}
-		models = append(models, model)
+		seenRules[model] = struct{}{}
+		targets := make([]MultimodalFallbackTarget, 0, len(rule.Targets))
+		seenTargets := make(map[MultimodalFallbackTarget]struct{}, len(rule.Targets))
+		for _, target := range rule.Targets {
+			if target.ChannelID <= 0 {
+				continue
+			}
+			target.Model = strings.TrimSpace(target.Model)
+			if _, dup := seenTargets[target]; dup {
+				continue
+			}
+			seenTargets[target] = struct{}{}
+			targets = append(targets, target)
+		}
+		if len(targets) == 0 {
+			continue
+		}
+		rules = append(rules, MultimodalFallbackRule{Model: model, Targets: targets})
 	}
-	if len(models) == 0 {
+	if len(rules) == 0 {
 		return nil
 	}
-	return models
+	return rules
 }
 
-// AvoidsModel reports whether multimodal requests for the model must skip this
-// channel.
-func (c *MultimodalFallbackConfig) AvoidsModel(model string) bool {
+// TargetsForModel returns the ordered fallback targets declared for the
+// model, or nil when the model has no rule.
+func (c *MultimodalFallbackConfig) TargetsForModel(model string) []MultimodalFallbackTarget {
 	model = strings.TrimSpace(model)
 	if model == "" {
-		return false
+		return nil
 	}
-	return slices.Contains(c.NormalizedModels(), model)
+	for _, rule := range c.NormalizedRules() {
+		if rule.Model == model {
+			return rule.Targets
+		}
+	}
+	return nil
 }
 
-// Validate is the save-time check for the stored model list.
+// Validate is the save-time check for the stored rules.
 func (c *MultimodalFallbackConfig) Validate() error {
 	if c == nil {
 		return nil
 	}
-	if len(c.Models) > MaxMultimodalFallbackModels {
-		return fmt.Errorf("multimodal_fallback.models must not exceed %d entries", MaxMultimodalFallbackModels)
+	if len(c.Rules) > MaxMultimodalFallbackRules {
+		return fmt.Errorf("multimodal_fallback.rules must not exceed %d entries", MaxMultimodalFallbackRules)
 	}
-	for _, model := range c.Models {
-		if len(strings.TrimSpace(model)) > maxMultimodalFallbackModelLength {
-			return fmt.Errorf("multimodal_fallback.models entries must not exceed %d characters", maxMultimodalFallbackModelLength)
+	for i, rule := range c.Rules {
+		model := strings.TrimSpace(rule.Model)
+		if len(model) > maxMultimodalFallbackModelLength {
+			return fmt.Errorf("multimodal_fallback.rules[%d].model must not exceed %d characters", i, maxMultimodalFallbackModelLength)
+		}
+		if len(rule.Targets) > MaxMultimodalFallbackTargets {
+			return fmt.Errorf("multimodal_fallback.rules[%d].targets must not exceed %d entries", i, MaxMultimodalFallbackTargets)
+		}
+		for j, target := range rule.Targets {
+			if target.ChannelID < 0 {
+				return fmt.Errorf("multimodal_fallback.rules[%d].targets[%d].channel_id must be positive", i, j)
+			}
+			if len(strings.TrimSpace(target.Model)) > maxMultimodalFallbackModelLength {
+				return fmt.Errorf("multimodal_fallback.rules[%d].targets[%d].model must not exceed %d characters", i, j, maxMultimodalFallbackModelLength)
+			}
 		}
 	}
 	return nil
@@ -599,8 +662,9 @@ type ChannelOtherSettings struct {
 	BillingQuery                          *BillingQueryConfig   `json:"billing_query,omitempty"`
 	RatioProbe                            *RatioProbeConfig     `json:"ratio_probe,omitempty"`
 	ImageUpscale                          *ImageUpscaleConfig   `json:"image_upscale,omitempty"`
-	// MultimodalFallback marks models whose multimodal requests must not reach
-	// this channel because its upstream does not accept media content.
+	// MultimodalFallback routes this channel's multimodal-request models to the
+	// explicit, ordered target channels because its upstream cannot accept
+	// media.
 	MultimodalFallback *MultimodalFallbackConfig `json:"multimodal_fallback,omitempty"`
 	// OllamaOpenAIChat routes Ollama chat completions to the OpenAI-compatible
 	// /v1/chat/completions endpoint. When unset, chat completions keep using

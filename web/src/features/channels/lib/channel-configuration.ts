@@ -219,7 +219,9 @@ export function getChannelConfigurationState(
     ratioProbe: Boolean(values.ratio_probe?.enabled),
     imageUpscale: Boolean(values.image_upscale?.enabled),
     multimodalFallback: Boolean(
-      String(values.multimodal_fallback?.models || '').trim()
+      values.multimodal_fallback?.rules?.some(
+        (rule) => Boolean(rule.model?.trim()) && (rule.targets?.length ?? 0) > 0
+      )
     ),
   }
   const blocks = {} as Record<

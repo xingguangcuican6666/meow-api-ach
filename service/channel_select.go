@@ -14,9 +14,9 @@ import (
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
+	relaydto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 )
 
@@ -187,8 +187,8 @@ func structuralFilters(param *RetryParam) []dto.ChannelFilter {
 }
 
 // CacheGetRandomSatisfiedChannel selects the channel for one attempt of a
-// request. Operator pinning (first attempt only) and the health ladder come
-// first, then the group walk:
+// request. Operator pinning (first attempt only), multimodal fallback and the
+// health ladder come first, then the group walk:
 //
 // For "auto" tokenGroup, groups are visited in configured order, exhausting
 // each priority tier's untried channels before moving to the next tier/group.
@@ -198,63 +198,126 @@ func structuralFilters(param *RetryParam) []dto.ChannelFilter {
 // after at least one channel has actually been attempted in this request.
 func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, error) {
 	common.SetContextKey(param.Ctx, constant.ContextKeyChannelFallback, model.FallbackNone)
+	common.SetContextKey(param.Ctx, constant.ContextKeyMultimodalFallbackModel, "")
 	if operator := tryModelOperatorChannel(param, structuralFilters(param)); operator != nil {
 		logger.LogDebug(param.Ctx, "model %s routed to sole operator channel #%d", param.ModelName, operator.Id)
 		return operator, alignSelectedGroup(param, selectionGroups(param), operator, param.TokenGroup), nil
 	}
+	if fallback := resolveMultimodalFallbackChannel(param, structuralFilters(param)); fallback != nil {
+		return fallback.Channel, alignSelectedGroup(param, selectionGroups(param), fallback.Channel, param.TokenGroup), nil
+	}
 	return selectChannelWithFilters(param, structuralFilters(param))
 }
 
-// avoidsChannelMultimodalUpstream reports whether the channel declared in its
-// settings that its upstream rejects media for the model, while this request
-// still carries media. Such a channel is skipped entirely while media remains,
-// instead of being attempted and failing upstream.
-func avoidsChannelMultimodalUpstream(param *RetryParam, channel *model.Channel) bool {
-	return param != nil && modelAvoidsMultimodalChannels(channel, param.ModelName) && RequestHasMultimodalContent(param.Ctx)
-}
-
-// applyMultimodalDiscriminator drops the channels whose upstream rejects media
-// for every model the request's name resolves to, including the reasoning
-// suffix variants that selection also matches. An unconditioned channel wins
-// over a conditioned one even when it only serves a normalized name, so a
-// mapped model is never forced onto a channel that refuses its media.
-func applyMultimodalDiscriminator(param *RetryParam, groups []string, filters []dto.ChannelFilter, modelName string) {
-	if param == nil {
-		return
+// resolveMultimodalFallbackChannel returns the first usable target of the
+// request channel's multimodal fallback rule, or nil when no fallback applies.
+// A channel whose rule covers the model is never selected for a request that
+// still carries media, so this runs before the normal candidate walk; a
+// text-only context, or the retry of an attempt that already used a fallback
+// target, returns nil and keeps the default routing.
+//
+// The rule belongs to the channel the distributor selected at attempt 0, or
+// to the first channel the request attempted. A target keeps the requested
+// model (empty target model) or names a different upstream model to use on the
+// target channel.
+func resolveMultimodalFallbackChannel(param *RetryParam, filters []dto.ChannelFilter) *model.Candidate {
+	if param == nil || param.Ctx == nil || !RequestHasMultimodalContent(param.Ctx) {
+		return nil
 	}
-	param.ExcludedChannelIDs = nil
-	// A context without a readable body (nil request, test fixtures) cannot carry
-	// media, so the declaration never applies.
-	if param.Ctx == nil || !RequestHasMultimodalContent(param.Ctx) {
-		return
+	source, ok := requestSourceChannel(param)
+	if !ok || source == nil {
+		return nil
 	}
-	names := []string{param.ModelName}
-	if normalized := ratio_setting.RoutingMatchModelName(param.ModelName); normalized != param.ModelName {
-		names = append(names, normalized)
+	targets := source.GetOtherSettings().MultimodalFallback.TargetsForModel(param.ModelName)
+	if len(targets) == 0 {
+		return nil
 	}
-	for _, name := range names {
-		candidates, _, err := model.CandidatesForModel(groups, name, filters)
-		if err != nil || len(candidates) == 0 {
+	for _, target := range targets {
+		candidate, upstreamModel := usableMultimodalFallbackTarget(param, source, target, filters)
+		if candidate == nil {
 			continue
 		}
-		var seen, avoiding []int
-		for _, candidate := range candidates {
-			if slices.Contains(seen, candidate.Channel.Id) {
-				continue
-			}
-			seen = append(seen, candidate.Channel.Id)
-			// The declaration may name either the requested model or the
-			// normalized one the pool resolved to, so both are checked.
-			if modelAvoidsMultimodalChannels(candidate.Channel, param.ModelName) || modelAvoidsMultimodalChannels(candidate.Channel, name) {
-				avoiding = append(avoiding, candidate.Channel.Id)
-			}
+		if upstreamModel != param.ModelName {
+			common.SetContextKey(param.Ctx, constant.ContextKeyMultimodalFallbackModel, upstreamModel)
 		}
-		if len(avoiding) > 0 && len(avoiding) < len(seen) {
-			param.ExcludedChannelIDs = avoiding
-			logger.LogDebug(param.Ctx, "model %s multimodal request skips channels %v whose upstream rejects media", param.ModelName, avoiding)
-			return
+		logger.LogDebug(param.Ctx, "model %s multimodal request falls back from channel #%d to channel #%d upstream model %s", param.ModelName, source.Id, candidate.Channel.Id, upstreamModel)
+		return candidate
+	}
+	logger.LogDebug(param.Ctx, "model %s multimodal fallback from channel #%d has no usable channel", param.ModelName, source.Id)
+	return nil
+}
+
+// usableMultimodalFallbackTarget reports the resolvable candidate of one
+// target, or nil when the target cannot serve this attempt: the channel is
+// gone or disabled, already exhausted for this request, rejected by the
+// request's channel filters, outside the request's group pool, or cooling down
+// for the upstream model it would use.
+func usableMultimodalFallbackTarget(param *RetryParam, source *model.Channel, target relaydto.MultimodalFallbackTarget, filters []dto.ChannelFilter) (*model.Candidate, string) {
+	if target.ChannelID == source.Id {
+		return nil, ""
+	}
+	channel, err := model.CacheGetChannel(target.ChannelID)
+	if err != nil || channel == nil || channel.Status != common.ChannelStatusEnabled {
+		return nil, ""
+	}
+	if param.ChannelExhausted(channel) {
+		return nil, ""
+	}
+	if ok, _ := model.ChannelSatisfiesFilters(channel, param.ModelName, filters); !ok {
+		return nil, ""
+	}
+	upstreamModel := target.UpstreamModel(param.ModelName)
+	if ChannelInErrorCooldown(channel.Id, upstreamModel) {
+		return nil, ""
+	}
+	for _, group := range selectionGroups(param) {
+		if group != "" && slices.Contains(channel.GetGroups(), group) {
+			return &model.Candidate{Channel: channel, Group: group}, upstreamModel
 		}
 	}
+	return nil, ""
+}
+
+// requestSourceChannel resolves the channel whose fallback rule applies to the
+// current attempt: the channel the distributor selected and the request
+// actually reached at attempt 0. A request that never hit that channel has no
+// rule to follow.
+func requestSourceChannel(param *RetryParam) (*model.Channel, bool) {
+	selected, ok := common.GetContextKeyType[*model.Channel](param.Ctx, constant.ContextKeySelectedChannel)
+	if !ok || selected == nil || !param.ChannelTried(selected.Id) {
+		return nil, false
+	}
+	return selected, true
+}
+
+// appliesToMultimodalFallback reports whether the channel's fallback rule
+// covers this request: the channel is the source this request actually hit and
+// the context still carries media.
+func appliesToMultimodalFallback(param *RetryParam, channel *model.Channel) bool {
+	if param == nil || !param.ChannelTried(channel.Id) || !RequestHasMultimodalContent(param.Ctx) {
+		return false
+	}
+	source, ok := requestSourceChannel(param)
+	return ok && source.Id == channel.Id && modelAvoidsMultimodalChannels(channel, param.ModelName)
+}
+
+// applyMultimodalDiscriminator keeps the source channel out of the candidate
+// walk while this request still carries media, so a fallback that declared no
+// usable target never loops back to the channel the administrator moved the
+// request away from. Other channels serving the model stay eligible.
+func applyMultimodalDiscriminator(param *RetryParam, groups []string, filters []dto.ChannelFilter, _ string) {
+	if param == nil || param.Ctx == nil || !RequestHasMultimodalContent(param.Ctx) {
+		return
+	}
+	source, ok := requestSourceChannel(param)
+	if !ok || source == nil || !modelAvoidsMultimodalChannels(source, param.ModelName) {
+		return
+	}
+	if len(param.ExcludedChannelIDs) == 1 && param.ExcludedChannelIDs[0] == source.Id {
+		return
+	}
+	param.ExcludedChannelIDs = []int{source.Id}
+	logger.LogDebug(param.Ctx, "model %s multimodal request leaves source channel #%d for the normal candidate walk", param.ModelName, source.Id)
 }
 
 // selectChannelWithFilters walks the candidate pool and applies the health
@@ -562,7 +625,7 @@ func tryModelOperatorChannel(param *RetryParam, filters []dto.ChannelFilter) *mo
 	if !model.IsChannelEnabledForAnyGroupModel(selectionGroups(param), param.ModelName, operatorChannelID) {
 		return nil
 	}
-	if avoidsChannelMultimodalUpstream(param, channel) {
+	if param.ChannelTried(channel.Id) && appliesToMultimodalFallback(param, channel) {
 		return nil
 	}
 	if ok, _ := model.ChannelSatisfiesFilters(channel, param.ModelName, filters); !ok {
@@ -711,9 +774,9 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 			affinitySatisfied := false
 			if err == nil && preferred != nil && preferred.Status == common.ChannelStatusEnabled && !retry.ChannelTried(preferred.Id) {
 				affinitySatisfied, _ = model.ChannelSatisfiesFilters(preferred, modelName, constraints.Filters)
-				// A sticky session must not pin a multimodal request back to a
-				// channel whose upstream rejects media for the model.
-				affinitySatisfied = affinitySatisfied && !avoidsChannelMultimodalUpstream(retry, preferred)
+				// A sticky session must not pin this multimodal request back to
+				// the channel it is falling back from.
+				affinitySatisfied = affinitySatisfied && !appliesToMultimodalFallback(retry, preferred)
 			}
 			if affinitySatisfied {
 				if usingGroup == "auto" {

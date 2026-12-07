@@ -39,7 +39,6 @@ import {
   Route,
   Settings,
   SlidersHorizontal,
-  ImageOff,
   Wand2,
 } from 'lucide-react'
 import {
@@ -179,6 +178,7 @@ import {
   CHANNEL_TYPE_ADVANCED_CUSTOM,
   channelFormSchema,
   channelsQueryKeys,
+  multimodalFallbackChannelsQuery,
   getAdvancedCustomStats,
   transformChannelToFormDefaults,
   IMAGE_UPSCALE_DEFAULT_TIMEOUT_SECONDS,
@@ -246,6 +246,7 @@ import {
   type ModelMappingDraftRequest,
 } from '../model-mapping-editor'
 import { ModelRedirectPanel } from '../model-redirect-panel'
+import { MultimodalFallbackEditor } from '../multimodal-fallback-editor'
 import { ResponsesWebSocketSetting } from '../responses-websocket-setting'
 import { UpstreamModelSelection } from '../upstream-model-selection'
 import {
@@ -582,6 +583,15 @@ export function ChannelMutateDrawer({
     enabled: open && !showProviderPicker,
   })
 
+  // Candidate channels for a multimodal fallback target.
+  const fallbackQuery = multimodalFallbackChannelsQuery()
+  const { data: fallbackChannels } = useQuery({
+    queryKey: fallbackQuery.queryKey,
+    queryFn: fallbackQuery.queryFn,
+    enabled: open && !showProviderPicker,
+    staleTime: 60 * 1000,
+  })
+
   const { copyToClipboard } = useCopyToClipboard()
 
   const { channelKey, isChannelKeyLoading, handleRevealKey, verification } =
@@ -599,6 +609,15 @@ export function ChannelMutateDrawer({
 
   // Watch values once for conditional fields and configuration indicators.
   const formValues = form.watch()
+  const fallbackChannelOptions = useMemo(
+    () =>
+      (fallbackChannels ?? []).map((channel) => ({
+        id: channel.id,
+        name: channel.name,
+        status: channel.status,
+      })),
+    [fallbackChannels]
+  )
   const multiKeyMode = formValues.multi_key_mode
   const multiKeyType = formValues.multi_key_type
   const keyMode = formValues.key_mode
@@ -2872,51 +2891,18 @@ export function ChannelMutateDrawer({
     </div>
   )
 
-  // Channels whose upstream does not accept media even though the model
-  // itself is multimodal: a multimodal request skips these channels and uses
-  // another one serving the same model until the context is text-only again.
+  // This channel's upstream does not accept media for some models: multimodal
+  // requests are rerouted to the explicit, ordered target list per model.
   const multimodalFallbackFields = (
-    <div
+    <MultimodalFallbackEditor
+      control={form.control}
+      status={configuration.blocks.multimodalFallback}
       className={channelConfigurationBlockClassName(
-        configuration.blocks.multimodalFallback,
-        'space-y-4 scroll-mt-4'
+        configuration.blocks.multimodalFallback
       )}
-    >
-      <CardHeading
-        status={configuration.blocks.multimodalFallback}
-        title={t('Multimodal upstream fallback')}
-        icon={<ImageOff className='size-4' />}
-      />
-      <fieldset
-        disabled={sensitiveLocked}
-        className='space-y-4 disabled:opacity-60'
-      >
-        <FormField
-          control={form.control}
-          name='multimodal_fallback.models'
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>
-                {t('Models that reject media on this channel')}
-              </FormLabel>
-              <FormControl>
-                <Input
-                  placeholder='deepseek-vl2, gpt-4o'
-                  {...field}
-                  value={field.value ?? ''}
-                />
-              </FormControl>
-              <FormDescription>
-                {t(
-                  'Comma-separated models whose multimodal requests must not reach this channel because its upstream does not accept images, files or audio. Requests with media go to another channel serving the model, and return here once the client compresses the context to text only.'
-                )}
-              </FormDescription>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-      </fieldset>
-    </div>
+      disabled={sensitiveLocked}
+      channels={fallbackChannelOptions}
+    />
   )
 
   const imageUpscaleEnabled = form.watch('image_upscale')?.enabled === true

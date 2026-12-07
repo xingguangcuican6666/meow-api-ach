@@ -998,138 +998,191 @@ func TestRetryParamChannelExhaustedFollowsMultiKeyPositions(t *testing.T) {
 	assert.True(t, param.ChannelExhausted(single))
 }
 
-func setChannelMultimodalFallback(t *testing.T, db *gorm.DB, id int, models ...string) {
+func setChannelMultimodalFallback(t *testing.T, db *gorm.DB, id int, rules ...dto.MultimodalFallbackRule) {
 	t.Helper()
 	var channel model.Channel
 	require.NoError(t, db.First(&channel, id).Error)
 	settings := channel.GetOtherSettings()
-	settings.MultimodalFallback = &dto.MultimodalFallbackConfig{Models: models}
+	settings.MultimodalFallback = &dto.MultimodalFallbackConfig{Rules: rules}
 	channel.SetOtherSettings(settings)
 	require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", id).Update("settings", channel.OtherSettings).Error)
 }
 
-func TestCacheGetRandomSatisfiedChannelSkipsChannelsRejectingMediaOnlyWhileContextHasMedia(t *testing.T) {
-	db := setupChannelSelectAutoGroupsTest(t)
-	setupModelOperatorSetting(t)
-	resetChannelHealthForTest(t)
-	const modelName = "multimodal-upstream-model"
-	// The channel whose upstream rejects media is also the best channel under
-	// default routing, so only the declaration can move a multimodal request
-	// off it.
-	createChannelSelectAutoGroupsChannelAt(t, db, 2601, "default", modelName, 10, 100)
-	createChannelSelectAutoGroupsChannelAt(t, db, 2602, "default", modelName, 0, 100)
-	setChannelMultimodalFallback(t, db, 2601, modelName)
-	model.InitChannelCache()
-
-	gin.SetMode(gin.TestMode)
-	newParam := func(multimodal bool) *RetryParam {
-		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-		common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
-		common.SetContextKey(ctx, constant.ContextKeyRequestHasMultimodal, multimodal)
-		return &RetryParam{
-			Ctx:         ctx,
-			TokenGroup:  "default",
-			ModelName:   modelName,
-			RequestPath: "/v1/chat/completions",
-			Retry:       common.GetPointer(0),
-		}
-	}
-
-	// A context that still carries media goes to the capable channel.
-	for range 8 {
-		channel, _, err := CacheGetRandomSatisfiedChannel(newParam(true))
-		require.NoError(t, err)
-		require.NotNil(t, channel)
-		assert.Equal(t, 2602, channel.Id)
-	}
-
-	// Once the client compressed the context the declared channel is eligible
-	// again and wins on its own priority.
-	for range 8 {
-		channel, _, err := CacheGetRandomSatisfiedChannel(newParam(false))
-		require.NoError(t, err)
-		require.NotNil(t, channel)
-		assert.Equal(t, 2601, channel.Id)
+func newMultimodalFallbackParam(group, modelName string, multimodal bool) *RetryParam {
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+	common.SetContextKey(ctx, constant.ContextKeyRequestHasMultimodal, multimodal)
+	return &RetryParam{
+		Ctx:         ctx,
+		TokenGroup:  group,
+		ModelName:   modelName,
+		RequestPath: "/v1/chat/completions",
+		Retry:       common.GetPointer(0),
 	}
 }
 
-func TestCacheGetRandomSatisfiedChannelKeepsDeclaredChannelWhenNoOtherServesMedia(t *testing.T) {
+func TestCacheGetRandomSatisfiedChannelHonorsOrderedMultimodalFallbackTargets(t *testing.T) {
 	db := setupChannelSelectAutoGroupsTest(t)
 	setupModelOperatorSetting(t)
 	resetChannelHealthForTest(t)
-	const modelName = "multimodal-only-channel-model"
-	createChannelSelectAutoGroupsChannel(t, db, 2611, "default", modelName)
-	setChannelMultimodalFallback(t, db, 2611, modelName)
+	const modelName = "multimodal-fallback-order-model"
+	// The source channel is the only highest-priority tier, so only the
+	// fallback rule can move a media-bearing request off it.
+	createChannelSelectAutoGroupsChannelAt(t, db, 2701, "default", modelName, 40, 100)
+	createChannelSelectAutoGroupsChannelAt(t, db, 2702, "default", modelName, 30, 100)
+	createChannelSelectAutoGroupsChannelAt(t, db, 2703, "default", modelName, 20, 100)
+	// The first target is disabled, so the second declared target answers even
+	// though default routing would have preferred neither.
+	require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", 2702).Update("status", common.ChannelStatusManuallyDisabled).Error)
+	setChannelMultimodalFallback(t, db, 2701, dto.MultimodalFallbackRule{
+		Model: modelName,
+		Targets: []dto.MultimodalFallbackTarget{
+			{ChannelID: 2702},
+			{ChannelID: 2703},
+		},
+	})
 	model.InitChannelCache()
 
-	gin.SetMode(gin.TestMode)
-	newParam := func() *RetryParam {
-		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-		common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
-		common.SetContextKey(ctx, constant.ContextKeyRequestHasMultimodal, true)
-		return &RetryParam{
-			Ctx:         ctx,
-			TokenGroup:  "default",
-			ModelName:   modelName,
-			RequestPath: "/v1/chat/completions",
-			Retry:       common.GetPointer(0),
-		}
-	}
+	param := newMultimodalFallbackParam("default", modelName, true)
+	// The distributor selected the source channel and attempt 0 reached it.
+	common.SetContextKey(param.Ctx, constant.ContextKeySelectedChannel, mustCacheChannel(t, 2701))
+	param.MarkAttempt(mustCacheChannel(t, 2701))
 
-	// The declaration is a preference, not a hard filter: with no alternative
-	// the request still reaches its only channel instead of failing.
-	for range 4 {
-		channel, _, err := CacheGetRandomSatisfiedChannel(newParam())
+	for range 6 {
+		channel, selectGroup, err := CacheGetRandomSatisfiedChannel(param)
 		require.NoError(t, err)
 		require.NotNil(t, channel)
-		assert.Equal(t, 2611, channel.Id)
-	}
-}
-
-func TestCacheGetRandomSatisfiedChannelSoleOperatorRespectsMediaDeclaration(t *testing.T) {
-	db := setupChannelSelectAutoGroupsTest(t)
-	setupModelOperatorSetting(t)
-	resetChannelHealthForTest(t)
-	const modelName = "multimodal-operator-model"
-	createChannelSelectAutoGroupsChannelAt(t, db, 2621, "default", modelName, 0, 100)
-	createChannelSelectAutoGroupsChannelAt(t, db, 2622, "default", modelName, 10, 100)
-	setChannelMultimodalFallback(t, db, 2621, modelName)
-	setModelOperator(t, map[string]int{modelName: 2621})
-	model.InitChannelCache()
-
-	gin.SetMode(gin.TestMode)
-	newParam := func(multimodal bool) *RetryParam {
-		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-		common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
-		common.SetContextKey(ctx, constant.ContextKeyRequestHasMultimodal, multimodal)
-		return &RetryParam{
-			Ctx:         ctx,
-			TokenGroup:  "default",
-			ModelName:   modelName,
-			RequestPath: "/v1/chat/completions",
-			Retry:       common.GetPointer(0),
-		}
+		assert.Equal(t, 2703, channel.Id)
+		assert.Equal(t, "default", selectGroup)
 	}
 
-	channel, _, err := CacheGetRandomSatisfiedChannel(newParam(true))
+	// A text-only context keeps the default routing; it is a first selection,
+	// so nothing has been attempted and the source channel is still eligible.
+	textOnly := newMultimodalFallbackParam("default", modelName, false)
+	channel, _, err := CacheGetRandomSatisfiedChannel(textOnly)
 	require.NoError(t, err)
 	require.NotNil(t, channel)
-	assert.Equal(t, 2622, channel.Id, "a media-bearing request must not stop at the operator channel that rejects media")
-	param := newParam(false)
-	channel, _, err = CacheGetRandomSatisfiedChannel(param)
-	require.NoError(t, err)
-	require.NotNil(t, channel)
-	assert.Equal(t, 2621, channel.Id, "a text-only request keeps the sole operator channel")
+	assert.Equal(t, 2701, channel.Id)
 }
 
-func TestCacheGetRandomSatisfiedChannelSkipsDeclaredAffinityChannelForMedia(t *testing.T) {
+func TestCacheGetRandomSatisfiedChannelPinsFallbackTargetModel(t *testing.T) {
 	db := setupChannelSelectAutoGroupsTest(t)
 	setupModelOperatorSetting(t)
 	resetChannelHealthForTest(t)
-	const modelName = "multimodal-affinity-model"
-	createChannelSelectAutoGroupsChannelAt(t, db, 2631, "default", modelName, 0, 100)
-	createChannelSelectAutoGroupsChannelAt(t, db, 2632, "default", modelName, 10, 100)
-	setChannelMultimodalFallback(t, db, 2631, modelName)
+	const modelName = "multimodal-source-model"
+	const targetModel = "multimodal-text-vl"
+	createChannelSelectAutoGroupsChannelAt(t, db, 2711, "default", modelName, 0, 100)
+	// The target channel serves a different model than the request names.
+	const targetChannelModel = "shared-target-model"
+	createChannelSelectAutoGroupsChannelAt(t, db, 2712, "default", targetChannelModel, 10, 100)
+	setChannelMultimodalFallback(t, db, 2711, dto.MultimodalFallbackRule{
+		Model:   modelName,
+		Targets: []dto.MultimodalFallbackTarget{{ChannelID: 2712, Model: targetModel}},
+	})
+	model.InitChannelCache()
+
+	param := newMultimodalFallbackParam("default", modelName, true)
+	common.SetContextKey(param.Ctx, constant.ContextKeySelectedChannel, mustCacheChannel(t, 2711))
+	param.MarkAttempt(mustCacheChannel(t, 2711))
+
+	channel, _, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, 2712, channel.Id)
+	assert.Equal(t, targetModel, common.GetContextKeyString(param.Ctx, constant.ContextKeyMultimodalFallbackModel))
+
+	// With every declared target unusable the request must not loop back to the
+	// source channel it already attempted, and the normal walk never pins an
+	// upstream model.
+	fallback := newMultimodalFallbackParam("default", modelName, true)
+	common.SetContextKey(fallback.Ctx, constant.ContextKeySelectedChannel, mustCacheChannel(t, 2711))
+	fallback.MarkAttempt(mustCacheChannel(t, 2711))
+	require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", 2712).Update("status", common.ChannelStatusManuallyDisabled).Error)
+	model.InitChannelCache()
+	channel, _, err = CacheGetRandomSatisfiedChannel(fallback)
+	require.NoError(t, err)
+	assert.Nil(t, channel, "the source channel is not retried while the context still carries media")
+	assert.Empty(t, common.GetContextKeyString(fallback.Ctx, constant.ContextKeyMultimodalFallbackModel))
+}
+
+func TestCacheGetRandomSatisfiedChannelSkipsCooledFallbackTargetModel(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	setupModelOperatorSetting(t)
+	resetChannelHealthForTest(t)
+	const modelName = "multimodal-cooled-target-model"
+	const targetModel = "multimodal-cooled-upstream"
+	createChannelSelectAutoGroupsChannelAt(t, db, 2721, "default", modelName, 0, 100)
+	createChannelSelectAutoGroupsChannelAt(t, db, 2722, "default", modelName, 10, 100)
+	createChannelSelectAutoGroupsChannelAt(t, db, 2723, "default", modelName, 20, 100)
+	setChannelMultimodalFallback(t, db, 2721, dto.MultimodalFallbackRule{
+		Model: modelName,
+		Targets: []dto.MultimodalFallbackTarget{
+			{ChannelID: 2722, Model: targetModel},
+			{ChannelID: 2723},
+		},
+	})
+	model.InitChannelCache()
+
+	// A previous attempt failed on the first target's pinned upstream model, so
+	// that pair is cooling down while the target channel itself stays enabled.
+	RecordChannelModelMissing(2722, targetModel)
+	RecordChannelModelMissing(2722, targetModel)
+	require.True(t, ChannelInErrorCooldown(2722, targetModel))
+
+	param := newMultimodalFallbackParam("default", modelName, true)
+	common.SetContextKey(param.Ctx, constant.ContextKeySelectedChannel, mustCacheChannel(t, 2721))
+	param.MarkAttempt(mustCacheChannel(t, 2721))
+
+	channel, _, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, 2723, channel.Id, "the cooled target is passed over for the next declared target")
+	assert.Empty(t, common.GetContextKeyString(param.Ctx, constant.ContextKeyMultimodalFallbackModel))
+}
+
+func TestCacheGetRandomSatisfiedChannelSoleOperatorKeepsFallbackRule(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	setupModelOperatorSetting(t)
+	resetChannelHealthForTest(t)
+	const modelName = "multimodal-operator-fallback-model"
+	createChannelSelectAutoGroupsChannelAt(t, db, 2731, "default", modelName, 0, 100)
+	createChannelSelectAutoGroupsChannelAt(t, db, 2732, "default", modelName, 10, 100)
+	setChannelMultimodalFallback(t, db, 2731, dto.MultimodalFallbackRule{
+		Model:   modelName,
+		Targets: []dto.MultimodalFallbackTarget{{ChannelID: 2732}},
+	})
+	setModelOperator(t, map[string]int{modelName: 2731})
+	model.InitChannelCache()
+
+	// A media-bearing request reaches the operator channel, so its rule applies
+	// to the attempt after it.
+	param := newMultimodalFallbackParam("default", modelName, true)
+	common.SetContextKey(param.Ctx, constant.ContextKeySelectedChannel, mustCacheChannel(t, 2731))
+	param.MarkAttempt(mustCacheChannel(t, 2731))
+	channel, _, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, 2732, channel.Id)
+
+	// A text-only first selection keeps the sole operator channel.
+	textOnly := newMultimodalFallbackParam("default", modelName, false)
+	channel, _, err = CacheGetRandomSatisfiedChannel(textOnly)
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, 2731, channel.Id)
+}
+
+func TestSelectChannelForRequestSkipsSourceAffinityForMultimodalFallback(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	setupModelOperatorSetting(t)
+	resetChannelHealthForTest(t)
+	const modelName = "multimodal-affinity-fallback-model"
+	createChannelSelectAutoGroupsChannelAt(t, db, 2741, "default", modelName, 0, 100)
+	createChannelSelectAutoGroupsChannelAt(t, db, 2742, "default", modelName, 10, 100)
+	setChannelMultimodalFallback(t, db, 2741, dto.MultimodalFallbackRule{
+		Model:   modelName,
+		Targets: []dto.MultimodalFallbackTarget{{ChannelID: 2742}},
+	})
 
 	affinitySetting := operation_setting.GetChannelAffinitySetting()
 	originalAffinity := *affinitySetting
@@ -1138,48 +1191,56 @@ func TestCacheGetRandomSatisfiedChannelSkipsDeclaredAffinityChannelForMedia(t *t
 	affinitySetting.SessionMode = "prefer"
 	affinitySetting.DefaultTTLSeconds = 60
 	affinitySetting.Rules = []operation_setting.ChannelAffinityRule{{
-		Name:       "multimodal-affinity-rule",
+		Name:       "multimodal-affinity-fallback-rule",
 		ModelRegex: []string{"^" + modelName + "$"},
 		KeySources: []operation_setting.ChannelAffinityKeySource{{Type: "request_header", Key: "X-Session"}},
 	}}
 	model.InitChannelCache()
 
-	gin.SetMode(gin.TestMode)
-	newParam := func(multimodal bool) *RetryParam {
-		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-		request := httptest.NewRequest("POST", "/v1/chat/completions", nil)
-		request.Header.Set("X-Session", "session-1")
-		ctx.Request = request
-		common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
-		common.SetContextKey(ctx, constant.ContextKeyRequestHasMultimodal, multimodal)
-		return &RetryParam{
-			Ctx:         ctx,
-			TokenGroup:  "default",
-			ModelName:   modelName,
-			RequestPath: "/v1/chat/completions",
-			Retry:       common.GetPointer(0),
-		}
+	// The session is bound to the source channel by an earlier text-only
+	// request; one lookup seeds the cache key the affinity helpers read.
+	textOnly := newSessionCtxForTest()
+	common.SetContextKey(textOnly, constant.ContextKeyRequestHasMultimodal, false)
+	_, _ = GetPreferredChannelByAffinity(textOnly, modelName, "default")
+	RecordChannelAffinity(textOnly, 2741)
+	preferred, found := GetPreferredChannelByAffinity(textOnly, modelName, "default")
+	require.True(t, found)
+	require.Equal(t, 2741, preferred)
+
+	// The source channel fails once for this request, so it is the rule's
+	// source, and the sticky session may not send the media back to it.
+	multimodal := newSessionCtxForTest()
+	common.SetContextKey(multimodal, constant.ContextKeyRequestHasMultimodal, true)
+	source := mustCacheChannel(t, 2741)
+	common.SetContextKey(multimodal, constant.ContextKeySelectedChannel, source)
+	retry := &RetryParam{
+		Ctx:         multimodal,
+		TokenGroup:  "default",
+		ModelName:   modelName,
+		RequestPath: "/v1/chat/completions",
+		Retry:       common.GetPointer(0),
 	}
+	retry.MarkAttempt(source)
 
-	// A previous text-only request pinned the session to the declared channel.
-	// The affinity helpers seed their cache key while resolving the preference,
-	// so the text-only context records the binding after one lookup.
-	textOnly := newParam(false)
-	_, found := GetPreferredChannelByAffinity(textOnly.Ctx, modelName, "default")
-	require.False(t, found)
-	RecordChannelAffinity(textOnly.Ctx, 2631)
-	bound, found := GetPreferredChannelByAffinity(textOnly.Ctx, modelName, "default")
-	require.True(t, found)
-	require.Equal(t, 2631, bound)
-
-	// The sticky session must not send a media-bearing request to that
-	// channel; the capable sibling answers instead.
-	multimodal := newParam(true)
-	preferred, found := GetPreferredChannelByAffinity(multimodal.Ctx, modelName, "default")
-	require.True(t, found)
-	require.Equal(t, 2631, preferred, "the session is still bound to the declared channel")
-	channel, _, selectErr := SelectChannelForRequest(multimodal.Ctx, modelName, multimodal)
+	channel, _, selectErr := SelectChannelForRequest(multimodal, modelName, retry)
 	require.Nil(t, selectErr)
 	require.NotNil(t, channel)
-	assert.Equal(t, 2632, channel.Id)
+	assert.Equal(t, 2742, channel.Id)
+}
+
+func newSessionCtxForTest() *gin.Context {
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	request := httptest.NewRequest("POST", "/v1/chat/completions", nil)
+	request.Header.Set("X-Session", "session-1")
+	ctx.Request = request
+	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+	return ctx
+}
+
+func mustCacheChannel(t *testing.T, id int) *model.Channel {
+	t.Helper()
+	channel, err := model.CacheGetChannel(id)
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	return channel
 }

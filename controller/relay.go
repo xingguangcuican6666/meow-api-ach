@@ -213,6 +213,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 				queueEntryIndex = idx
 			}
 		}
+		service.ApplyMultimodalFallbackModel(c, relayInfo)
 		service.AppendUsedChannel(c, channel.Id)
 		retryParam.MarkAttemptStarted()
 		retryParam.MarkAttempt(channel)
@@ -757,6 +758,7 @@ func executeTaskSubmissionWith(
 				queueEntryIndex = idx
 			}
 		}
+		service.ApplyMultimodalFallbackModel(c, relayInfo)
 		diagnostics.attempt(retryParam.GetRetry()+1, channel, relayInfo.LockedChannel != nil)
 
 		service.AppendUsedChannel(c, channel.Id)

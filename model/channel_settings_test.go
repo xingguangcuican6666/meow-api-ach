@@ -99,7 +99,7 @@ func TestChannelValidateSettingsValidatesMultimodalFallback(t *testing.T) {
 	channel := &Channel{}
 	channel.SetOtherSettings(dto.ChannelOtherSettings{
 		MultimodalFallback: &dto.MultimodalFallbackConfig{
-			Models: make([]string, dto.MaxMultimodalFallbackModels+1),
+			Rules: make([]dto.MultimodalFallbackRule, dto.MaxMultimodalFallbackRules+1),
 		},
 	})
 	err := channel.ValidateSettings()
@@ -108,18 +108,61 @@ func TestChannelValidateSettingsValidatesMultimodalFallback(t *testing.T) {
 
 	channel.SetOtherSettings(dto.ChannelOtherSettings{
 		MultimodalFallback: &dto.MultimodalFallbackConfig{
-			Models: []string{"deepseek-vl2", strings.Repeat("m", 256)},
+			Rules: []dto.MultimodalFallbackRule{{
+				Model:   "deepseek-vl2",
+				Targets: make([]dto.MultimodalFallbackTarget, dto.MaxMultimodalFallbackTargets+1),
+			}},
 		},
 	})
-	// A single over-long name is rejected even though the list is short.
 	err = channel.ValidateSettings()
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "multimodal")
 
 	channel.SetOtherSettings(dto.ChannelOtherSettings{
-		MultimodalFallback: &dto.MultimodalFallbackConfig{Models: []string{"deepseek-vl2", "  ", "deepseek-vl2"}},
+		MultimodalFallback: &dto.MultimodalFallbackConfig{
+			Rules: []dto.MultimodalFallbackRule{{
+				Model:   strings.Repeat("m", 256),
+				Targets: []dto.MultimodalFallbackTarget{{ChannelID: 7}},
+			}},
+		},
+	})
+	// A single over-long model name is rejected even though the list is short.
+	err = channel.ValidateSettings()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "multimodal")
+
+	channel.SetOtherSettings(dto.ChannelOtherSettings{
+		MultimodalFallback: &dto.MultimodalFallbackConfig{
+			Rules: []dto.MultimodalFallbackRule{{
+				Model:   "deepseek-vl2",
+				Targets: []dto.MultimodalFallbackTarget{{ChannelID: 7}, {ChannelID: 9, Model: "gpt-4o"}},
+			}},
+		},
 	})
 	require.NoError(t, channel.ValidateSettings())
+}
+
+func TestMultimodalFallbackTargetsForModelKeepsConfiguredOrder(t *testing.T) {
+	config := &dto.MultimodalFallbackConfig{Rules: []dto.MultimodalFallbackRule{
+		{Model: "gpt-4o", Targets: []dto.MultimodalFallbackTarget{{ChannelID: 11}}},
+		{
+			Model: " deepseek-vl2 ",
+			Targets: []dto.MultimodalFallbackTarget{
+				{ChannelID: 21},
+				{ChannelID: 0, Model: "no-channel"},
+				{ChannelID: 23, Model: " gpt-4o "},
+				{ChannelID: 21},
+			},
+		},
+	}}
+
+	assert.Nil(t, config.TargetsForModel("gpt-4o-2024"))
+	assert.Equal(t, []dto.MultimodalFallbackTarget{
+		{ChannelID: 21},
+		{ChannelID: 23, Model: "gpt-4o"},
+	}, config.TargetsForModel("deepseek-vl2"))
+	assert.Equal(t, "gpt-4o", (dto.MultimodalFallbackTarget{ChannelID: 23}).UpstreamModel("gpt-4o"))
+	assert.Equal(t, "gpt-4o", (dto.MultimodalFallbackTarget{ChannelID: 23, Model: "gpt-4o"}).UpstreamModel("deepseek-vl2"))
 }
 
 func TestAdvancedCustomChannelRequiresModelListRouteOnlyWhenUpdateChecksEnabled(t *testing.T) {
