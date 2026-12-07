@@ -1341,6 +1341,9 @@ func UpdateChannelStatus(c *gin.Context) {
 		model.InitChannelCache()
 		if req.Status != common.ChannelStatusEnabled {
 			closeActiveChannelWebSockets([]int{id})
+			// The operator answered the channel's errors by disabling it; the
+			// error list would otherwise keep showing them as current.
+			service.ClearChannelAttemptFailures(id)
 		}
 	}
 	recordManageAudit(c, "channel.status_update", map[string]any{
@@ -1368,6 +1371,7 @@ func BatchUpdateChannelStatus(c *gin.Context) {
 			changedCount++
 			if req.Status != common.ChannelStatusEnabled {
 				disabledIDs = append(disabledIDs, id)
+				service.ClearChannelAttemptFailures(id)
 			}
 		}
 	}

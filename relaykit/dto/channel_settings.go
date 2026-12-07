@@ -485,6 +485,77 @@ func (c *ImageUpscaleConfig) Validate() error {
 	return nil
 }
 
+const (
+	// MaxMultimodalFallbackModels bounds the per-channel model list so one
+	// misconfigured channel cannot grow the settings document without limit.
+	MaxMultimodalFallbackModels      = 200
+	maxMultimodalFallbackModelLength = 255
+)
+
+// MultimodalFallbackConfig tells channel selection that this channel's upstream
+// cannot accept media (images, files, audio) for the listed models even though
+// the model itself is multimodal. When the request context still carries such
+// content, every listed model stops using this channel and is routed to any
+// other channel that serves it; once the client compresses the context the
+// request is free to use this channel again.
+//
+// The setting describes the channel, so only that channel's own traffic is
+// affected: other channels serving the same model keep receiving multimodal
+// requests. A nil or empty model list disables the hook.
+type MultimodalFallbackConfig struct {
+	Models []string `json:"models,omitempty"`
+}
+
+// NormalizedModels trims the model list and drops empty entries. It returns nil
+// when nothing is configured.
+func (c *MultimodalFallbackConfig) NormalizedModels() []string {
+	if c == nil {
+		return nil
+	}
+	models := make([]string, 0, len(c.Models))
+	seen := make(map[string]struct{}, len(c.Models))
+	for _, model := range c.Models {
+		if model = strings.TrimSpace(model); model == "" {
+			continue
+		}
+		if _, dup := seen[model]; dup {
+			continue
+		}
+		seen[model] = struct{}{}
+		models = append(models, model)
+	}
+	if len(models) == 0 {
+		return nil
+	}
+	return models
+}
+
+// AvoidsModel reports whether multimodal requests for the model must skip this
+// channel.
+func (c *MultimodalFallbackConfig) AvoidsModel(model string) bool {
+	model = strings.TrimSpace(model)
+	if model == "" {
+		return false
+	}
+	return slices.Contains(c.NormalizedModels(), model)
+}
+
+// Validate is the save-time check for the stored model list.
+func (c *MultimodalFallbackConfig) Validate() error {
+	if c == nil {
+		return nil
+	}
+	if len(c.Models) > MaxMultimodalFallbackModels {
+		return fmt.Errorf("multimodal_fallback.models must not exceed %d entries", MaxMultimodalFallbackModels)
+	}
+	for _, model := range c.Models {
+		if len(strings.TrimSpace(model)) > maxMultimodalFallbackModelLength {
+			return fmt.Errorf("multimodal_fallback.models entries must not exceed %d characters", maxMultimodalFallbackModelLength)
+		}
+	}
+	return nil
+}
+
 type ChannelOtherSettings struct {
 	RuntimeAutomaticDisableOverrideEnabled bool   `json:"runtime_automatic_disable_override_enabled,omitempty"`
 	RuntimeAutomaticDisableStatusCodes     string `json:"runtime_automatic_disable_status_codes,omitempty"`
@@ -528,6 +599,9 @@ type ChannelOtherSettings struct {
 	BillingQuery                          *BillingQueryConfig   `json:"billing_query,omitempty"`
 	RatioProbe                            *RatioProbeConfig     `json:"ratio_probe,omitempty"`
 	ImageUpscale                          *ImageUpscaleConfig   `json:"image_upscale,omitempty"`
+	// MultimodalFallback marks models whose multimodal requests must not reach
+	// this channel because its upstream does not accept media content.
+	MultimodalFallback *MultimodalFallbackConfig `json:"multimodal_fallback,omitempty"`
 	// OllamaOpenAIChat routes Ollama chat completions to the OpenAI-compatible
 	// /v1/chat/completions endpoint. When unset, chat completions keep using
 	// the native /api/chat protocol.

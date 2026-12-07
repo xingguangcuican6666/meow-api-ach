@@ -136,20 +136,6 @@ func TestRequestPolicyDatabaseMatrix(t *testing.T) {
 			require.NoError(t, UpdateRequestPolicyOptions(map[string]string{"model_operator_setting.enabled": "false"}))
 			assert.False(t, CurrentRequestPolicy().ModelOperator.Enabled)
 			assert.Equal(t, map[string]int{"gpt-4o": 12}, CurrentRequestPolicy().ModelOperator.ModelChannelMap, "switching the mechanism off keeps the map for a later re-enable")
-			multimodalMap := `{"gpt-4o":[12,13]}`
-			require.NoError(t, UpdateRequestPolicyOptions(map[string]string{"multimodal_routing_setting.enabled": "true", "multimodal_routing_setting.model_channel_map": multimodalMap}))
-			assert.True(t, CurrentRequestPolicy().Multimodal.Enabled)
-			assert.Equal(t, map[string][]int{"gpt-4o": {12, 13}}, CurrentRequestPolicy().Multimodal.ModelChannelMap)
-			loadOptionsFromDatabase()
-			assert.Equal(t, multimodalMap, CurrentRequestPolicy().Options["multimodal_routing_setting.model_channel_map"], "the multimodal map survives a reload")
-			assert.True(t, CurrentRequestPolicy().Multimodal.Enabled, "the multimodal switch survives a reload too")
-			for _, value := range []string{"[", `{"gpt-4o":[0]}`, `{"gpt-4o":[]}`, `{"gpt-4o":[12,12]}`, `{"":[12]}`} {
-				assert.Error(t, UpdateRequestPolicyOptions(map[string]string{"multimodal_routing_setting.model_channel_map": value}), value)
-				assert.Equal(t, multimodalMap, CurrentRequestPolicy().Options["multimodal_routing_setting.model_channel_map"], "a rejected multimodal map keeps the stored one")
-			}
-			multimodalSnapshot := CurrentRequestPolicy()
-			assert.Error(t, UpdateRequestPolicyOptions(map[string]string{"multimodal_routing_setting.unknown": "1"}), "only the documented multimodal fields are accepted")
-			assert.Same(t, multimodalSnapshot, CurrentRequestPolicy())
 		})
 	}
 }

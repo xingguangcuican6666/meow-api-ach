@@ -87,76 +87,6 @@ export function createRoutingPolicySchema(t: TFunction) {
         }
       }),
     }),
-    multimodal_routing_setting: z.object({
-      enabled: z.boolean(),
-      model_channel_map: z.string().superRefine((value, context) => {
-        let parsed: unknown
-        try {
-          parsed = JSON.parse(value)
-        } catch {
-          context.addIssue({
-            code: 'custom',
-            message: t('Invalid JSON format'),
-          })
-          return
-        }
-        if (
-          typeof parsed !== 'object' ||
-          parsed === null ||
-          Array.isArray(parsed)
-        ) {
-          context.addIssue({
-            code: 'custom',
-            message: t('Multimodal routing map must be a JSON object'),
-          })
-          return
-        }
-        for (const [model, channelIds] of Object.entries(parsed)) {
-          if (!model.trim()) {
-            context.addIssue({
-              code: 'custom',
-              message: t('Model name must not be empty'),
-            })
-            return
-          }
-          if (!Array.isArray(channelIds) || channelIds.length === 0) {
-            context.addIssue({
-              code: 'custom',
-              message: t('Add at least one channel for {{model}}', { model }),
-            })
-            return
-          }
-          const seen = new Set<number>()
-          for (const channelId of channelIds) {
-            if (
-              typeof channelId !== 'number' ||
-              !Number.isInteger(channelId) ||
-              channelId <= 0
-            ) {
-              context.addIssue({
-                code: 'custom',
-                message: t(
-                  'Channel id must be a positive integer for {{model}}',
-                  { model }
-                ),
-              })
-              return
-            }
-            if (seen.has(channelId)) {
-              context.addIssue({
-                code: 'custom',
-                message: t('Channel {{id}} is listed twice for {{model}}', {
-                  id: channelId,
-                  model,
-                }),
-              })
-              return
-            }
-            seen.add(channelId)
-          }
-        }
-      }),
-    }),
     routing_setting: z.object({
       last_resort_mode: z.enum(['serve', 'fail_fast']),
       cooldown_enabled: z.boolean(),
@@ -224,11 +154,6 @@ export function routingPolicyFormValues(
       model_channel_map:
         options['model_operator_setting.model_channel_map'] || '{}',
     },
-    multimodal_routing_setting: {
-      enabled: options['multimodal_routing_setting.enabled'] === 'true',
-      model_channel_map:
-        options['multimodal_routing_setting.model_channel_map'] || '{}',
-    },
     routing_setting: {
       last_resort_mode: (options['routing_setting.last_resort_mode'] ||
         'serve') as RoutingPolicyFormValues['routing_setting']['last_resort_mode'],
@@ -276,12 +201,6 @@ export function routingPolicyOptions(
     ...Object.fromEntries(
       Object.entries(values.model_operator_setting).map(([key, value]) => [
         `model_operator_setting.${key}`,
-        String(value),
-      ])
-    ),
-    ...Object.fromEntries(
-      Object.entries(values.multimodal_routing_setting).map(([key, value]) => [
-        `multimodal_routing_setting.${key}`,
         String(value),
       ])
     ),

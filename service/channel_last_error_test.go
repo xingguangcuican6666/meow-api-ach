@@ -166,6 +166,23 @@ func TestListChannelLastErrorsFiltersAndOrders(t *testing.T) {
 	assert.Equal(t, 2, byModel[0].ChannelId)
 }
 
+func TestClearChannelAttemptFailuresDropsOnlyThatChannel(t *testing.T) {
+	resetChannelLastErrors(t)
+	RecordChannelAttemptFailure(nil, 7, "gpt-4o", "gpt-4o", ChannelAttemptError{Message: "a"})
+	RecordChannelAttemptFailure(nil, 7, "gpt-4o-mini", "gpt-4o-mini", ChannelAttemptError{Message: "b"})
+	RecordChannelAttemptFailure(nil, 8, "gpt-4o", "gpt-4o", ChannelAttemptError{Message: "c"})
+
+	ClearChannelAttemptFailures(7)
+
+	remaining := ListChannelLastErrors(ChannelLastErrorFilter{})
+	require.Len(t, remaining, 1, "the disabled channel keeps no rows while other channels are untouched")
+	assert.Equal(t, 8, remaining[0].ChannelId)
+
+	ClearChannelAttemptFailures(0)
+	ClearChannelAttemptFailures(-1)
+	assert.Len(t, ListChannelLastErrors(ChannelLastErrorFilter{}), 1, "an invalid channel id clears nothing")
+}
+
 func TestChannelLastErrorConcurrentAccess(t *testing.T) {
 	resetChannelLastErrors(t)
 	var wg sync.WaitGroup

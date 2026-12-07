@@ -289,6 +289,23 @@ func ClearChannelAttemptFailure(channelId int, model string) {
 	channelLastErrorsMu.Unlock()
 }
 
+// ClearChannelAttemptFailures drops every last-error entry of a channel. A
+// channel that was just disabled (or deleted) has no live pair state left to
+// report: the operator made a decision about the whole channel, so the page
+// must not keep listing its models as current failures.
+func ClearChannelAttemptFailures(channelId int) {
+	if channelId <= 0 {
+		return
+	}
+	channelLastErrorsMu.Lock()
+	defer channelLastErrorsMu.Unlock()
+	for key := range channelLastErrors {
+		if key.channelId == channelId {
+			delete(channelLastErrors, key)
+		}
+	}
+}
+
 // ChannelLastError is one row of the channel error page.
 type ChannelLastError struct {
 	ChannelId         int    `json:"channel_id"`

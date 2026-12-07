@@ -17,7 +17,7 @@ GNU Affero General Public License for more details.
 You should have received a copy of the GNU Affero General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Check, Copy, FlaskConical, Loader2, PowerOff } from 'lucide-react'
+import { Check, Copy, FlaskConical, Loader2, Power, PowerOff } from 'lucide-react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -41,6 +41,9 @@ type ModelErrorRowProps = {
   canEdit: boolean
   onTest: () => void
   onDisable: () => void
+  disabled: boolean
+  isEnabling: boolean
+  onEnable: () => void
 }
 
 export function ModelErrorRow({
@@ -51,6 +54,9 @@ export function ModelErrorRow({
   canEdit,
   onTest,
   onDisable,
+  disabled,
+  isEnabling,
+  onEnable,
 }: ModelErrorRowProps) {
   const { t } = useTranslation()
   const { copiedText, copyToClipboard } = useCopyToClipboard()
@@ -117,29 +123,56 @@ export function ModelErrorRow({
             )}
             {t('Test')}
           </Button>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  size='sm'
-                  variant='outline'
-                  className='text-destructive hover:text-destructive'
-                  disabled={!canEdit || isDisabling}
-                  onClick={onDisable}
-                />
-              }
-            >
-              {isDisabling ? (
-                <Loader2 className='size-3.5 animate-spin' />
-              ) : (
-                <PowerOff className='size-3.5' />
-              )}
-              {t('Disable')}
-            </TooltipTrigger>
-            <TooltipContent side='top'>
-              {t('Disable this channel and stop routing new requests to it.')}
-            </TooltipContent>
-          </Tooltip>
+          {disabled ? (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    size='sm'
+                    variant='outline'
+                    disabled={!canEdit || isEnabling}
+                    onClick={onEnable}
+                  />
+                }
+              >
+                {isEnabling ? (
+                  <Loader2 className='size-3.5 animate-spin' />
+                ) : (
+                  <Power className='size-3.5' />
+                )}
+                {t('Enable')}
+              </TooltipTrigger>
+              <TooltipContent side='top'>
+                {t(
+                  'Turn this channel back on; its error rows stay cleared until it fails again.'
+                )}
+              </TooltipContent>
+            </Tooltip>
+          ) : (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    size='sm'
+                    variant='outline'
+                    className='text-destructive hover:text-destructive'
+                    disabled={!canEdit || isDisabling}
+                    onClick={onDisable}
+                  />
+                }
+              >
+                {isDisabling ? (
+                  <Loader2 className='size-3.5 animate-spin' />
+                ) : (
+                  <PowerOff className='size-3.5' />
+                )}
+                {t('Disable')}
+              </TooltipTrigger>
+              <TooltipContent side='top'>
+                {t('Disable this channel and stop routing new requests to it.')}
+              </TooltipContent>
+            </Tooltip>
+          )}
         </div>
       </div>
       {entry.message && (

@@ -25,6 +25,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/model"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 )
@@ -69,10 +70,24 @@ func RequestHasMultimodalContent(c *gin.Context) bool {
 	return has
 }
 
+// modelAvoidsMultimodalChannels reports whether the channel declared in its own
+// settings that its upstream rejects media for the model. The declaration is
+// per channel and model, so other channels serving the same model keep
+// receiving multimodal requests; a text-only context may use the channel again.
+func modelAvoidsMultimodalChannels(channel *model.Channel, modelName string) bool {
+	if channel == nil {
+		return false
+	}
+	return channel.GetOtherSettings().MultimodalFallback.AvoidsModel(modelName)
+}
+
 // detectMultimodalBody scans the cached JSON body for the conversation
 // carriers of the supported protocols: messages (OpenAI Chat, Claude),
 // contents (Gemini) and input (Responses). Multipart bodies are not scanned.
 func detectMultimodalBody(c *gin.Context) bool {
+	if c.Request == nil {
+		return false
+	}
 	storage, err := common.GetBodyStorage(c)
 	if err != nil {
 		return false

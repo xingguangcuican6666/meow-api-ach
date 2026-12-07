@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -90,6 +91,33 @@ func TestChannelValidateSettingsValidatesRatioProbe(t *testing.T) {
 			BaseURL:       "https://upstream.example",
 			MaxGroupRatio: &maxRatio,
 		},
+	})
+	require.NoError(t, channel.ValidateSettings())
+}
+
+func TestChannelValidateSettingsValidatesMultimodalFallback(t *testing.T) {
+	channel := &Channel{}
+	channel.SetOtherSettings(dto.ChannelOtherSettings{
+		MultimodalFallback: &dto.MultimodalFallbackConfig{
+			Models: make([]string, dto.MaxMultimodalFallbackModels+1),
+		},
+	})
+	err := channel.ValidateSettings()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "multimodal")
+
+	channel.SetOtherSettings(dto.ChannelOtherSettings{
+		MultimodalFallback: &dto.MultimodalFallbackConfig{
+			Models: []string{"deepseek-vl2", strings.Repeat("m", 256)},
+		},
+	})
+	// A single over-long name is rejected even though the list is short.
+	err = channel.ValidateSettings()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "multimodal")
+
+	channel.SetOtherSettings(dto.ChannelOtherSettings{
+		MultimodalFallback: &dto.MultimodalFallbackConfig{Models: []string{"deepseek-vl2", "  ", "deepseek-vl2"}},
 	})
 	require.NoError(t, channel.ValidateSettings())
 }

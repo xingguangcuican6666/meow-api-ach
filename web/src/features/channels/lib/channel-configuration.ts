@@ -112,6 +112,7 @@ const CONFIGURATION_BLOCKS = {
   billingQuery: { section: 'connection', fields: ['billing_query'] },
   ratioProbe: { section: 'other', fields: ['ratio_probe'] },
   imageUpscale: { section: 'other', fields: ['image_upscale'] },
+  multimodalFallback: { section: 'other', fields: ['multimodal_fallback'] },
 } as const satisfies Record<
   string,
   {
@@ -217,6 +218,9 @@ export function getChannelConfigurationState(
     ),
     ratioProbe: Boolean(values.ratio_probe?.enabled),
     imageUpscale: Boolean(values.image_upscale?.enabled),
+    multimodalFallback: Boolean(
+      String(values.multimodal_fallback?.models || '').trim()
+    ),
   }
   const blocks = {} as Record<
     ChannelConfigurationBlock,

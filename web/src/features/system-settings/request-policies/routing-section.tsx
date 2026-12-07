@@ -34,7 +34,6 @@ import { ChannelAffinitySection } from '../general/channel-affinity'
 import { safeNumberFieldProps } from '../utils/numeric-field'
 import { getPolicyConfig, type PolicyConfig } from './api'
 import { ModelOperatorSection } from './model-operator-section'
-import { MultimodalRoutingSection } from './multimodal-routing-section'
 import { policyLabel } from './policy-label'
 import { RetrySection } from './retry-section'
 import {
@@ -111,12 +110,6 @@ function RoutingPolicyEditor(props: { config: PolicyConfig }) {
             JSON.stringify(JSON.parse(previous || '{}'))
           )
         }
-        if (key === 'multimodal_routing_setting.model_channel_map') {
-          return (
-            JSON.stringify(JSON.parse(value)) !==
-            JSON.stringify(JSON.parse(previous || '{}'))
-          )
-        }
         if (key === 'AutomaticRetryStatusCodes') {
           return value !== parseHttpStatusCodeRules(previous).normalized
         }
@@ -170,19 +163,6 @@ function RoutingPolicyEditor(props: { config: PolicyConfig }) {
             render={({ field }) => (
               <FormItem>
                 <ModelOperatorSection
-                  mapJson={field.value}
-                  onMapChange={field.onChange}
-                />
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name='multimodal_routing_setting.model_channel_map'
-            render={({ field }) => (
-              <FormItem>
-                <MultimodalRoutingSection
                   mapJson={field.value}
                   onMapChange={field.onChange}
                 />

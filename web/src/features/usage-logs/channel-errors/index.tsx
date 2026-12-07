@@ -32,6 +32,7 @@ import { ChannelsProvider } from '@/features/channels/components/channels-provid
 import { ChannelMutateDrawer } from '@/features/channels/components/drawers/channel-mutate-drawer'
 import {
   handleDisableChannel,
+  handleEnableChannel,
   handleTestChannel,
 } from '@/features/channels/lib'
 import type { Channel } from '@/features/channels/types'
@@ -51,6 +52,11 @@ import {
   writeCollapsedChannelIds,
 } from './lib/collapse-state'
 import { groupChannelLastErrors } from './lib/group'
+import {
+  mergeRetainedChannels,
+  retainDisabledChannel,
+  type ChannelDisableEntry,
+} from './lib/retained-disable'
 import type { ChannelErrorGroup } from './types'
 
 export function ChannelErrors() {
@@ -81,6 +87,15 @@ export function ChannelErrors() {
   const [disablingGroup, setDisablingGroup] =
     useState<ChannelErrorGroup | null>(null)
   const [isDisabling, setIsDisabling] = useState(false)
+  const [enablingChannelId, setEnablingChannelId] = useState<number | null>(
+    null
+  )
+  // Channels disabled on this page while their rows were visible. The backend
+  // clears their error rows, but their cards stay until the operator leaves
+  // the page so a disable can be undone in place.
+  const [retainedGroups, setRetainedGroups] = useState<
+    Record<number, ChannelDisableEntry>
+  >({})
 
   useEffect(() => {
     writeCollapsedChannelIds(collapsedIds)
@@ -93,9 +108,13 @@ export function ChannelErrors() {
     refetchOnWindowFocus: true,
   })
 
-  const groups = useMemo(
-    () => groupChannelLastErrors(query.data?.items ?? []),
-    [query.data?.items]
+  const { groups, retained: shownRetained } = useMemo(
+    () =>
+      mergeRetainedChannels(
+        groupChannelLastErrors(query.data?.items ?? []),
+        retainedGroups
+      ),
+    [query.data?.items, retainedGroups]
   )
 
   const handleToggle = useCallback((channelId: number, collapsed: boolean) => {
@@ -147,6 +166,7 @@ export function ChannelErrors() {
     setIsDisabling(true)
     try {
       await handleDisableChannel(disablingGroup.channelId, queryClient)
+      setRetainedGroups((prev) => retainDisabledChannel(prev, disablingGroup))
     } finally {
       setIsDisabling(false)
       setDisablingGroup(null)
@@ -155,6 +175,31 @@ export function ChannelErrors() {
       })
     }
   }, [disablingGroup, queryClient])
+
+  const handleEnable = useCallback(
+    async (channelId: number) => {
+      setEnablingChannelId(channelId)
+      try {
+        await handleEnableChannel(channelId, queryClient)
+        // The channel is live again; drop the retained card. A channel that
+        // already failed again reappears from the refreshed live list.
+        setRetainedGroups((prev) => {
+          if (!(channelId in prev)) {
+            return prev
+          }
+          const next = { ...prev }
+          delete next[channelId]
+          return next
+        })
+      } finally {
+        setEnablingChannelId(null)
+        void queryClient.invalidateQueries({
+          queryKey: channelLastErrorsQueryKey,
+        })
+      }
+    },
+    [queryClient]
+  )
 
   if (!canManage || !visible) {
     return (
@@ -193,29 +238,37 @@ export function ChannelErrors() {
     }
     return (
       <div className='flex flex-col gap-3'>
-        {groups.map((group) => (
-          <ChannelErrorGroupCard
-            key={group.channelId}
-            group={group}
-            collapsed={collapsedIds.has(group.channelId)}
-            onToggle={handleToggle}
-            testingModel={
-              testingPair?.channelId === group.channelId
-                ? testingPair.model
-                : null
-            }
-            isDisabling={
-              isDisabling && disablingGroup?.channelId === group.channelId
-            }
-            canTest={canTest}
-            canEdit={canEdit}
-            onTest={(model) =>
-              handleTest(group.channelId, group.channelName, model)
-            }
-            onEdit={(channelId) => void handleEdit(channelId)}
-            onDisable={() => setDisablingGroup(group)}
-          />
-        ))}
+        {groups.map((group) => {
+          // A channel that failed again after being re-enabled is live, so
+          // the live rows win even while its retained entry is still around.
+          const retained = shownRetained[group.channelId]
+          return (
+            <ChannelErrorGroupCard
+              key={group.channelId}
+              group={group}
+              collapsed={collapsedIds.has(group.channelId)}
+              onToggle={handleToggle}
+              testingModel={
+                testingPair?.channelId === group.channelId
+                  ? testingPair.model
+                  : null
+              }
+              isDisabling={
+                isDisabling && disablingGroup?.channelId === group.channelId
+              }
+              disabled={retained !== undefined}
+              isEnabling={enablingChannelId === group.channelId}
+              canTest={canTest}
+              canEdit={canEdit}
+              onTest={(model) =>
+                handleTest(group.channelId, group.channelName, model)
+              }
+              onEdit={(channelId) => void handleEdit(channelId)}
+              onDisable={() => setDisablingGroup(group)}
+              onEnable={(channelId) => void handleEnable(channelId)}
+            />
+          )
+        })}
       </div>
     )
   }

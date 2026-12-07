@@ -39,6 +39,7 @@ import {
   Route,
   Settings,
   SlidersHorizontal,
+  ImageOff,
   Wand2,
 } from 'lucide-react'
 import {
@@ -2871,6 +2872,53 @@ export function ChannelMutateDrawer({
     </div>
   )
 
+  // Channels whose upstream does not accept media even though the model
+  // itself is multimodal: a multimodal request skips these channels and uses
+  // another one serving the same model until the context is text-only again.
+  const multimodalFallbackFields = (
+    <div
+      className={channelConfigurationBlockClassName(
+        configuration.blocks.multimodalFallback,
+        'space-y-4 scroll-mt-4'
+      )}
+    >
+      <CardHeading
+        status={configuration.blocks.multimodalFallback}
+        title={t('Multimodal upstream fallback')}
+        icon={<ImageOff className='size-4' />}
+      />
+      <fieldset
+        disabled={sensitiveLocked}
+        className='space-y-4 disabled:opacity-60'
+      >
+        <FormField
+          control={form.control}
+          name='multimodal_fallback.models'
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>
+                {t('Models that reject media on this channel')}
+              </FormLabel>
+              <FormControl>
+                <Input
+                  placeholder='deepseek-vl2, gpt-4o'
+                  {...field}
+                  value={field.value ?? ''}
+                />
+              </FormControl>
+              <FormDescription>
+                {t(
+                  'Comma-separated models whose multimodal requests must not reach this channel because its upstream does not accept images, files or audio. Requests with media go to another channel serving the model, and return here once the client compresses the context to text only.'
+                )}
+              </FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+      </fieldset>
+    </div>
+  )
+
   const imageUpscaleEnabled = form.watch('image_upscale')?.enabled === true
 
   const imageUpscaleFields = (
@@ -5667,6 +5715,7 @@ export function ChannelMutateDrawer({
             </div>
             {ratioProbeFields}
             {imageUpscaleFields}
+            {multimodalFallbackFields}
             {upstreamModelDetectionFields}
             {notesFields}
           </>

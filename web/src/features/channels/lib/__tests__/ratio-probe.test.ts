@@ -274,3 +274,44 @@ describe('channel ratio probe form settings', () => {
     })
   })
 })
+
+describe('channel multimodal upstream fallback settings', () => {
+  const fallbackForm = (models: string) => ({
+    ...CHANNEL_FORM_DEFAULT_VALUES,
+    name: 'Multimodal fallback channel',
+    type: 1,
+    base_url: 'https://relay.example/v1',
+    key: 'channel-key',
+    models: 'deepseek-vl2',
+    multimodal_fallback: { models },
+  })
+
+  test('saves the declared models trimmed, deduplicated and without blanks', () => {
+    const form = channelFormSchema.parse(
+      fallbackForm(' deepseek-vl2, ,gpt-4o,deepseek-vl2 ')
+    )
+    const settings = JSON.parse(
+      transformFormDataToUpdatePayload(form, 42).settings || '{}'
+    )
+    expect(settings.multimodal_fallback).toEqual({
+      models: ['deepseek-vl2', 'gpt-4o'],
+    })
+  })
+
+  test('an empty list removes the declaration instead of storing an empty one', () => {
+    const form = channelFormSchema.parse(fallbackForm(' , '))
+    const settings = JSON.parse(
+      transformFormDataToUpdatePayload(form, 42).settings || '{}'
+    )
+    expect(settings).not.toHaveProperty('multimodal_fallback')
+  })
+
+  test('loads the stored declaration back into the comma-separated field', () => {
+    const values = transformChannelToFormDefaults(
+      channelWithSettings(
+        JSON.stringify({ multimodal_fallback: { models: ['a', 'b'] } })
+      )
+    )
+    expect(values.multimodal_fallback?.models).toBe('a,b')
+  })
+})

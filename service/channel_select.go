@@ -16,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 )
 
@@ -55,6 +56,9 @@ type RetryParam struct {
 	// A multi-key channel stays selectable while an enabled key remains
 	// untried, because its keys are the retry unit for that channel.
 	TriedKeyIndexes map[int]map[int]struct{}
+	// ExcludedChannelIDs lists channels this request must not select, filled by
+	// the multimodal upstream discriminator for one attempt.
+	ExcludedChannelIDs []int
 	// attempted reports whether any upstream attempt has started for this
 	// request. It separates "no candidate was ever tried" from "every
 	// candidate was tried", which the health ladder treats differently.
@@ -198,11 +202,59 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 		logger.LogDebug(param.Ctx, "model %s routed to sole operator channel #%d", param.ModelName, operator.Id)
 		return operator, alignSelectedGroup(param, selectionGroups(param), operator, param.TokenGroup), nil
 	}
-	if multimodal := tryMultimodalChannel(param, structuralFilters(param)); multimodal != nil {
-		logger.LogDebug(param.Ctx, "model %s routed to multimodal channel #%d", param.ModelName, multimodal.Id)
-		return multimodal, alignSelectedGroup(param, selectionGroups(param), multimodal, param.TokenGroup), nil
-	}
 	return selectChannelWithFilters(param, structuralFilters(param))
+}
+
+// avoidsChannelMultimodalUpstream reports whether the channel declared in its
+// settings that its upstream rejects media for the model, while this request
+// still carries media. Such a channel is skipped entirely while media remains,
+// instead of being attempted and failing upstream.
+func avoidsChannelMultimodalUpstream(param *RetryParam, channel *model.Channel) bool {
+	return param != nil && modelAvoidsMultimodalChannels(channel, param.ModelName) && RequestHasMultimodalContent(param.Ctx)
+}
+
+// applyMultimodalDiscriminator drops the channels whose upstream rejects media
+// for every model the request's name resolves to, including the reasoning
+// suffix variants that selection also matches. An unconditioned channel wins
+// over a conditioned one even when it only serves a normalized name, so a
+// mapped model is never forced onto a channel that refuses its media.
+func applyMultimodalDiscriminator(param *RetryParam, groups []string, filters []dto.ChannelFilter, modelName string) {
+	if param == nil {
+		return
+	}
+	param.ExcludedChannelIDs = nil
+	// A context without a readable body (nil request, test fixtures) cannot carry
+	// media, so the declaration never applies.
+	if param.Ctx == nil || !RequestHasMultimodalContent(param.Ctx) {
+		return
+	}
+	names := []string{param.ModelName}
+	if normalized := ratio_setting.RoutingMatchModelName(param.ModelName); normalized != param.ModelName {
+		names = append(names, normalized)
+	}
+	for _, name := range names {
+		candidates, _, err := model.CandidatesForModel(groups, name, filters)
+		if err != nil || len(candidates) == 0 {
+			continue
+		}
+		var seen, avoiding []int
+		for _, candidate := range candidates {
+			if slices.Contains(seen, candidate.Channel.Id) {
+				continue
+			}
+			seen = append(seen, candidate.Channel.Id)
+			// The declaration may name either the requested model or the
+			// normalized one the pool resolved to, so both are checked.
+			if modelAvoidsMultimodalChannels(candidate.Channel, param.ModelName) || modelAvoidsMultimodalChannels(candidate.Channel, name) {
+				avoiding = append(avoiding, candidate.Channel.Id)
+			}
+		}
+		if len(avoiding) > 0 && len(avoiding) < len(seen) {
+			param.ExcludedChannelIDs = avoiding
+			logger.LogDebug(param.Ctx, "model %s multimodal request skips channels %v whose upstream rejects media", param.ModelName, avoiding)
+			return
+		}
+	}
 }
 
 // selectChannelWithFilters walks the candidate pool and applies the health
@@ -221,6 +273,7 @@ func selectChannelWithFilters(param *RetryParam, filters []dto.ChannelFilter) (*
 			groups = userGroups
 		}
 	}
+	applyMultimodalDiscriminator(param, groups, filters, param.ModelName)
 	selection, err := selectCandidates(param, groups, 0, filters)
 	if err != nil {
 		return nil, param.TokenGroup, err
@@ -239,6 +292,7 @@ func selectAutoGroupChannel(param *RetryParam, filters []dto.ChannelFilter) (*mo
 	if len(autoGroups) == 0 {
 		return nil, param.TokenGroup, errors.New("auto groups is not enabled")
 	}
+	applyMultimodalDiscriminator(param, autoGroups, filters, param.ModelName)
 	startGroupIndex := 0
 	if lastGroupIndex, exists := common.GetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex); exists {
 		if idx, ok := lastGroupIndex.(int); ok {
@@ -348,14 +402,15 @@ func selectCandidates(param *RetryParam, groups []string, retry int, filters []d
 }
 
 func withoutTriedChannels(candidates []model.Candidate, param *RetryParam) []model.Candidate {
-	if len(param.TriedChannelIDs) == 0 {
-		return candidates
-	}
 	kept := make([]model.Candidate, 0, len(candidates))
 	for _, candidate := range candidates {
-		if !param.ChannelExhausted(candidate.Channel) {
-			kept = append(kept, candidate)
+		if param.ChannelExhausted(candidate.Channel) {
+			continue
 		}
+		if slices.Contains(param.ExcludedChannelIDs, candidate.Channel.Id) {
+			continue
+		}
+		kept = append(kept, candidate)
 	}
 	return kept
 }
@@ -507,6 +562,9 @@ func tryModelOperatorChannel(param *RetryParam, filters []dto.ChannelFilter) *mo
 	if !model.IsChannelEnabledForAnyGroupModel(selectionGroups(param), param.ModelName, operatorChannelID) {
 		return nil
 	}
+	if avoidsChannelMultimodalUpstream(param, channel) {
+		return nil
+	}
 	if ok, _ := model.ChannelSatisfiesFilters(channel, param.ModelName, filters); !ok {
 		return nil
 	}
@@ -517,46 +575,6 @@ func tryModelOperatorChannel(param *RetryParam, filters []dto.ChannelFilter) *mo
 		}
 	}
 	return channel
-}
-
-// tryMultimodalChannel prefers the channels an administrator configured for
-// requests whose context still carries images, files or audio. The configured
-// channels are tried in order; the first usable one serves the attempt. An
-// unusable configuration (disabled setting, no mapping, no candidate that is
-// enabled, in the request's group pool, accepted by the request filters and
-// outside the user's breaker/cooldown) returns nil so the default routing
-// continues: the preference must never turn a working request into a failure.
-// The sole-operator mapping runs before this one, because it is an explicit
-// owner pin rather than a preference.
-func tryMultimodalChannel(param *RetryParam, filters []dto.ChannelFilter) *model.Channel {
-	channelIDs := operation_setting.GetMultimodalRoutingSetting().ChannelsForModel(param.ModelName)
-	if len(channelIDs) == 0 || !RequestHasMultimodalContent(param.Ctx) {
-		return nil
-	}
-	groups := selectionGroups(param)
-	// A retry only prefers a multimodal channel it has not exhausted yet, so
-	// every configured key position stays the retry unit for that channel.
-	health := channelSoftExclusions(param, param.ModelName)
-	for _, channelID := range channelIDs {
-		channel, err := model.CacheGetChannel(channelID)
-		if err != nil || channel == nil || channel.Status != common.ChannelStatusEnabled {
-			continue
-		}
-		if param.ChannelExhausted(channel) {
-			continue
-		}
-		if !model.IsChannelEnabledForAnyGroupModel(groups, param.ModelName, channelID) {
-			continue
-		}
-		if ok, _ := model.ChannelSatisfiesFilters(channel, param.ModelName, filters); !ok {
-			continue
-		}
-		if slices.Contains(health.breaker, channel.Id) || health.entries[channel.Id] != 0 {
-			continue
-		}
-		return channel
-	}
-	return nil
 }
 
 // selectionGroups returns the group pool the request may be routed within,
@@ -693,6 +711,9 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 			affinitySatisfied := false
 			if err == nil && preferred != nil && preferred.Status == common.ChannelStatusEnabled && !retry.ChannelTried(preferred.Id) {
 				affinitySatisfied, _ = model.ChannelSatisfiesFilters(preferred, modelName, constraints.Filters)
+				// A sticky session must not pin a multimodal request back to a
+				// channel whose upstream rejects media for the model.
+				affinitySatisfied = affinitySatisfied && !avoidsChannelMultimodalUpstream(retry, preferred)
 			}
 			if affinitySatisfied {
 				if usingGroup == "auto" {

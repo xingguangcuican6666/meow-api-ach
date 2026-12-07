@@ -246,6 +246,12 @@ const imageUpscaleSchema = z.object({
   timeout_seconds: z.number().int().optional(),
 })
 
+const multimodalFallbackSchema = z.object({
+  // Comma-separated model names whose multimodal requests skip this channel
+  // because its upstream does not accept media; stored as an array in settings.
+  models: z.string().optional(),
+})
+
 const ratioProbeSchema = z.object({
   enabled: z.boolean().optional(),
   source: z
@@ -455,6 +461,7 @@ export const channelFormSchema = z
     billing_query: billingQuerySchema.optional(),
     ratio_probe: ratioProbeSchema.optional(),
     image_upscale: imageUpscaleSchema.optional(),
+    multimodal_fallback: multimodalFallbackSchema.optional(),
     other: z.string().optional(),
     // Multi-key options (not sent to backend directly)
     multi_key_mode: z.enum(['single', 'batch', 'multi_to_single']).optional(),
@@ -796,6 +803,9 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
     on_error: IMAGE_UPSCALE_ON_ERROR_FALLBACK,
     timeout_seconds: IMAGE_UPSCALE_DEFAULT_TIMEOUT_SECONDS,
   },
+  multimodal_fallback: {
+    models: '',
+  },
 }
 
 type RatioProbeFormValues = {
@@ -888,6 +898,24 @@ function normalizeBillingQueryFormValues(
   }
 }
 
+type MultimodalFallbackFormValues = z.infer<typeof multimodalFallbackSchema>
+
+const DEFAULT_MULTIMODAL_FALLBACK_FORM_VALUES: MultimodalFallbackFormValues = {
+  models: '',
+}
+
+function normalizeMultimodalFallbackFormValues(
+  value: unknown
+): MultimodalFallbackFormValues {
+  if (!isJsonObjectValue(value)) {
+    return { ...DEFAULT_MULTIMODAL_FALLBACK_FORM_VALUES }
+  }
+  const models = Array.isArray(value.models)
+    ? value.models.filter((model): model is string => typeof model === 'string')
+    : []
+  return { models: models.join(',') }
+}
+
 type ImageUpscaleFormValues = z.infer<typeof imageUpscaleSchema>
 
 const DEFAULT_IMAGE_UPSCALE_FORM_VALUES: ImageUpscaleFormValues = {
@@ -899,7 +927,9 @@ const DEFAULT_IMAGE_UPSCALE_FORM_VALUES: ImageUpscaleFormValues = {
   timeout_seconds: IMAGE_UPSCALE_DEFAULT_TIMEOUT_SECONDS,
 }
 
-function normalizeImageUpscaleFormValues(value: unknown): ImageUpscaleFormValues {
+function normalizeImageUpscaleFormValues(
+  value: unknown
+): ImageUpscaleFormValues {
   if (!isJsonObjectValue(value)) {
     return { ...DEFAULT_IMAGE_UPSCALE_FORM_VALUES }
   }
@@ -925,7 +955,8 @@ function normalizeImageUpscaleFormValues(value: unknown): ImageUpscaleFormValues
   return {
     enabled: value.enabled === true,
     target_channel_id: targetChannelId,
-    target_model: typeof value.target_model === 'string' ? value.target_model : '',
+    target_model:
+      typeof value.target_model === 'string' ? value.target_model : '',
     models: models.join(','),
     on_error: onError,
     timeout_seconds: timeoutSeconds,
@@ -1014,6 +1045,7 @@ export function transformChannelToFormDefaults(
   let billingQuery = { ...DEFAULT_BILLING_QUERY_FORM_VALUES }
   let ratioProbe = { ...DEFAULT_RATIO_PROBE_FORM_VALUES }
   let imageUpscale = { ...DEFAULT_IMAGE_UPSCALE_FORM_VALUES }
+  let multimodalFallback = { ...DEFAULT_MULTIMODAL_FALLBACK_FORM_VALUES }
 
   if (channel.settings) {
     try {
@@ -1046,6 +1078,9 @@ export function transformChannelToFormDefaults(
       billingQuery = normalizeBillingQueryFormValues(parsed.billing_query)
       ratioProbe = normalizeRatioProbeFormValues(parsed.ratio_probe)
       imageUpscale = normalizeImageUpscaleFormValues(parsed.image_upscale)
+      multimodalFallback = normalizeMultimodalFallbackFormValues(
+        parsed.multimodal_fallback
+      )
       automaticDisableOverrideEnabled =
         parsed.runtime_automatic_disable_override_enabled === true ||
         parsed.automatic_disable_override_enabled === true
@@ -1120,6 +1155,7 @@ export function transformChannelToFormDefaults(
     billing_query: billingQuery,
     ratio_probe: ratioProbe,
     image_upscale: imageUpscale,
+    multimodal_fallback: multimodalFallback,
     runtime_automatic_disable_override_enabled: automaticDisableOverrideEnabled,
     runtime_automatic_disable_status_codes: automaticDisableStatusCodes,
     runtime_automatic_disable_keywords: automaticDisableKeywords,
@@ -1227,8 +1263,10 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
 
   if (formData.automatic_retry_override_enabled === true) {
     settingsObj.automatic_retry_override_enabled = true
-    settingsObj.automatic_retry_status_codes = formData.automatic_retry_status_codes?.trim() || ''
-    settingsObj.automatic_retry_keywords = formData.automatic_retry_keywords?.trim() || ''
+    settingsObj.automatic_retry_status_codes =
+      formData.automatic_retry_status_codes?.trim() || ''
+    settingsObj.automatic_retry_keywords =
+      formData.automatic_retry_keywords?.trim() || ''
   } else {
     delete settingsObj.automatic_retry_override_enabled
     delete settingsObj.automatic_retry_status_codes
@@ -1393,6 +1431,22 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
     }
   } else if ('image_upscale' in settingsObj) {
     delete settingsObj.image_upscale
+  }
+
+  // The channel's own declaration that its upstream rejects media for listed
+  // models; selection skips it only while the request still carries media.
+  const fallbackModels = [
+    ...new Set(
+      String(formData.multimodal_fallback?.models || '')
+        .split(',')
+        .map((model) => model.trim())
+        .filter(Boolean)
+    ),
+  ]
+  if (fallbackModels.length > 0) {
+    settingsObj.multimodal_fallback = { models: fallbackModels }
+  } else if ('multimodal_fallback' in settingsObj) {
+    delete settingsObj.multimodal_fallback
   }
 
   return JSON.stringify(settingsObj)

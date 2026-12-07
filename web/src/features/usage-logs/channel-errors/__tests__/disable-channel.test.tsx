@@ -47,9 +47,13 @@ const group: ChannelErrorGroup = {
 function renderCard(props: {
   canEdit?: boolean
   isDisabling?: boolean
+  disabled?: boolean
+  isEnabling?: boolean
   onDisable?: () => void
+  onEnable?: () => void
 }) {
   const onDisable = props.onDisable ?? vi.fn()
+  const onEnable = props.onEnable ?? vi.fn()
   render(
     <ChannelErrorGroupCard
       group={group}
@@ -57,14 +61,17 @@ function renderCard(props: {
       onToggle={vi.fn()}
       testingModel={null}
       isDisabling={props.isDisabling ?? false}
+      disabled={props.disabled ?? false}
+      isEnabling={props.isEnabling ?? false}
       canTest={false}
       canEdit={props.canEdit ?? true}
       onTest={vi.fn()}
       onEdit={vi.fn()}
       onDisable={onDisable}
+      onEnable={onEnable}
     />
   )
-  return { onDisable }
+  return { onDisable, onEnable }
 }
 
 describe('ChannelErrorGroupCard disable action', () => {
@@ -77,7 +84,7 @@ describe('ChannelErrorGroupCard disable action', () => {
     expect(headerActions).not.toBeNull()
     await user.click(
       within(headerActions as HTMLElement).getByRole('button', {
-        name: /Disable/,
+        name: /^Disable$/,
       })
     )
 
@@ -87,7 +94,9 @@ describe('ChannelErrorGroupCard disable action', () => {
   test('asks the group callback from a model row too', async () => {
     const user = userEvent.setup()
     const { onDisable } = renderCard({})
-    const disableButtons = screen.getAllByRole('button', { name: /Disable/ })
+    const disableButtons = screen.getAllByRole('button', {
+      name: /^Disable$/,
+    })
 
     await user.click(disableButtons.at(-1) as HTMLElement)
 
@@ -96,14 +105,54 @@ describe('ChannelErrorGroupCard disable action', () => {
 
   test('disables the controls without edit permission', () => {
     renderCard({ canEdit: false })
-    for (const button of screen.getAllByRole('button', { name: /Disable/ })) {
+    for (const button of screen.getAllByRole('button', {
+      name: /^Disable$/,
+    })) {
       expect(button).toBeDisabled()
     }
   })
 
   test('keeps the controls disabled while the request runs', () => {
     renderCard({ isDisabling: true })
-    for (const button of screen.getAllByRole('button', { name: /Disable/ })) {
+    for (const button of screen.getAllByRole('button', {
+      name: /^Disable$/,
+    })) {
+      expect(button).toBeDisabled()
+    }
+  })
+})
+
+describe('ChannelErrorGroupCard retained disabled channel', () => {
+  test('shows an enable action instead of disable while retained', async () => {
+    const user = userEvent.setup()
+    const { onEnable } = renderCard({ disabled: true })
+
+    expect(
+      screen.queryAllByRole('button', { name: /^Disable$/ })
+    ).toHaveLength(0)
+    expect(screen.getByText('Disabled')).toBeTruthy()
+
+    const enableButtons = screen.getAllByRole('button', { name: /^Enable$/ })
+    expect(enableButtons).toHaveLength(2)
+    await user.click(enableButtons[0])
+
+    expect(onEnable).toHaveBeenCalledWith(7)
+  })
+
+  test('offers enable from a model row as well', async () => {
+    const user = userEvent.setup()
+    const { onEnable } = renderCard({ disabled: true })
+
+    await user.click(
+      screen.getAllByRole('button', { name: /^Enable$/ }).at(-1) as HTMLElement
+    )
+
+    expect(onEnable).toHaveBeenCalledWith(7)
+  })
+
+  test('disables the enable controls without edit permission', () => {
+    renderCard({ disabled: true, canEdit: false })
+    for (const button of screen.getAllByRole('button', { name: /^Enable$/ })) {
       expect(button).toBeDisabled()
     }
   })

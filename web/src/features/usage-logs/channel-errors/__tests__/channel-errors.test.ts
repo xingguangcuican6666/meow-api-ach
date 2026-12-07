@@ -27,6 +27,10 @@ import {
   writeCollapsedChannelIds,
 } from '../lib/collapse-state'
 import { groupChannelLastErrors } from '../lib/group'
+import {
+  mergeRetainedChannels,
+  retainDisabledChannel,
+} from '../lib/retained-disable'
 import type { ChannelLastError } from '../types'
 
 function entry(
@@ -116,5 +120,55 @@ describe('collapse state', () => {
 
   test('defaults to expanded when storage is empty', () => {
     assert.equal(readCollapsedChannelIds().size, 0)
+  })
+})
+
+describe('retained disabled channels', () => {
+  const group = (
+    channelId: number,
+    model: string
+  ): ReturnType<typeof groupChannelLastErrors>[number] => ({
+    channelId,
+    channelName: `channel-${channelId}`,
+    entries: [entry(channelId, model, 10)],
+  })
+
+  test('keeps a disabled card visible after its rows are cleared', () => {
+    const retained = retainDisabledChannel({}, group(7, 'aa'))
+    const merged = mergeRetainedChannels([], retained)
+    assert.deepEqual(
+      merged.groups.map((item) => item.channelId),
+      [7]
+    )
+    assert.deepEqual(
+      merged.groups[0].entries.map((item) => item.model),
+      ['aa']
+    )
+  })
+
+  test('places retained cards above the live list and keeps live order', () => {
+    const retained = retainDisabledChannel({}, group(9, 'aa'))
+    const live = [group(3, 'b'), group(5, 'c')]
+    const merged = mergeRetainedChannels(live, retained)
+    assert.deepEqual(
+      merged.groups.map((item) => item.channelId),
+      [9, 3, 5]
+    )
+  })
+
+  test('a channel that failed again drops its retained copy', () => {
+    const retained = retainDisabledChannel({}, group(7, 'old'))
+    const merged = mergeRetainedChannels([group(7, 'new')], retained)
+    assert.deepEqual(
+      merged.groups[0].entries.map((item) => item.model),
+      ['new']
+    )
+    assert.deepEqual(merged.retained, {})
+  })
+
+  test('keeps the first snapshot when disabled twice', () => {
+    const first = retainDisabledChannel({}, group(7, 'aa'))
+    const second = retainDisabledChannel(first, group(7, 'bb'))
+    assert.equal(second, first)
   })
 })
