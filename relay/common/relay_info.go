@@ -281,6 +281,15 @@ func (info *RelayInfo) InitChannelMeta(c *gin.Context) {
 	if channelType == constant.ChannelTypeAzure {
 		channelMeta.ApiVersion = GetAPIVersion(c)
 	}
+	// A multimodal fallback may continue the request under another model; the
+	// selection recorded it in the request context. The pinned model is applied
+	// here, after the channel identity is rebuilt, because an earlier attempt's
+	// channel meta is discarded and the upstream model otherwise resets to the
+	// requested one. Channel model mapping still takes precedence below.
+	if fallbackModel := common.GetContextKeyString(c, constant.ContextKeyMultimodalFallbackModel); fallbackModel != "" {
+		channelMeta.UpstreamModelName = fallbackModel
+		channelMeta.IsModelMapped = true
+	}
 	if channelType == constant.ChannelTypeVertexAi {
 		channelMeta.ApiVersion = c.GetString("region")
 	}

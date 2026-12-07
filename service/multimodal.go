@@ -73,15 +73,20 @@ func RequestHasMultimodalContent(c *gin.Context) bool {
 
 // ApplyMultimodalFallbackModel pins the upstream model of a multimodal
 // fallback attempt whose target names a different model. The selection records
-// it in the request context; the relay info is applied once the attempt's
-// channel is known, because the relay info is built before any selection. A
-// later attempt on another channel never keeps the previous pinned model.
+// it in the request context; the relay info is built before any selection, so
+// this runs once the attempt's channel is known. When the relay info has no
+// channel meta yet, InitChannelMeta applies the pin itself; when it does, the
+// pin is written here. A later attempt on another channel never keeps the
+// previous pinned model because InitChannelMeta starts from the requested
+// model.
 func ApplyMultimodalFallbackModel(c *gin.Context, info *relaycommon.RelayInfo) {
 	if c == nil || info == nil {
 		return
 	}
 	upstreamModel := common.GetContextKeyString(c, constant.ContextKeyMultimodalFallbackModel)
-	if upstreamModel == "" {
+	if upstreamModel == "" || info.ChannelMeta == nil {
+		// InitChannelMeta replaces the whole channel meta and reads the pin from
+		// the request context itself, so there is nothing to write here yet.
 		return
 	}
 	info.UpstreamModelName = upstreamModel
