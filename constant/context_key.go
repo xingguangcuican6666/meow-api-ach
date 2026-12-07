@@ -56,6 +56,11 @@ const (
 	// fallback target whose rule names a different model than the request. It
 	// is applied to the relay info when the attempt's channel is selected.
 	ContextKeyMultimodalFallbackModel ContextKey = "multimodal_fallback_model"
+	// ContextKeyMultimodalSourceChannel records the channel whose fallback rule
+	// moved a media-carrying request. Every later attempt follows that rule even
+	// though the server rebuilds the attempt history for each one, so the same
+	// request never gets served by a channel that refuses media for the model.
+	ContextKeyMultimodalSourceChannel ContextKey = "multimodal_source_channel"
 
 	/* user related keys */
 	ContextKeyUserId      ContextKey = "id"

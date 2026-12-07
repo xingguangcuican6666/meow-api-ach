@@ -17,6 +17,7 @@ import (
 	relaydto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 )
 
@@ -56,9 +57,14 @@ type RetryParam struct {
 	// A multi-key channel stays selectable while an enabled key remains
 	// untried, because its keys are the retry unit for that channel.
 	TriedKeyIndexes map[int]map[int]struct{}
-	// ExcludedChannelIDs lists channels this request must not select, filled by
-	// the multimodal upstream discriminator for one attempt.
+	// ExcludedChannelIDs lists channels this request must not select, such as
+	// the channel a multimodal fallback is leaving.
 	ExcludedChannelIDs []int
+	// PreferMultimodalFallback keeps the normal walk away from channels whose
+	// rules cover the model while the request still carries media. It separates
+	// the distributor's first selection, which may have served the request
+	// before the rule could run, from every later attempt.
+	PreferMultimodalFallback bool
 	// attempted reports whether any upstream attempt has started for this
 	// request. It separates "no candidate was ever tried" from "every
 	// candidate was tried", which the health ladder treats differently.
@@ -199,6 +205,12 @@ func structuralFilters(param *RetryParam) []dto.ChannelFilter {
 func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, error) {
 	common.SetContextKey(param.Ctx, constant.ContextKeyChannelFallback, model.FallbackNone)
 	common.SetContextKey(param.Ctx, constant.ContextKeyMultimodalFallbackModel, "")
+	// A retry arrives as a fresh RetryParam, but the request context still
+	// remembers which channel's rule moved it, so the whole request follows the
+	// same routing even when no attempt of this selection ran before.
+	if followsMultimodalFallback(param) {
+		param.PreferMultimodalFallback = true
+	}
 	if operator := tryModelOperatorChannel(param, structuralFilters(param)); operator != nil {
 		logger.LogDebug(param.Ctx, "model %s routed to sole operator channel #%d", param.ModelName, operator.Id)
 		return operator, alignSelectedGroup(param, selectionGroups(param), operator, param.TokenGroup), nil
@@ -220,8 +232,8 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 // text-only context, or the retry of an attempt that already used a fallback
 // target, returns nil and keeps the default routing.
 //
-// The rule belongs to the channel the distributor selected at attempt 0, or
-// to the first channel the request attempted. A target either pins a channel
+// The rule belongs to the channel the request builder recorded as its source.
+// A target either pins a channel
 // (keeping the requested model or naming a different one on that channel) or
 // names only a model, in which case the request is re-routed as a fresh request
 // for that model through the gateway's candidate walk.
@@ -231,15 +243,22 @@ func resolveMultimodalFallbackChannel(param *RetryParam, filters []dto.ChannelFi
 	}
 	source, ok := requestSourceChannel(param)
 	if !ok || source == nil {
-		return nil, "", nil
+		// The distributor selects the first channel before any attempt exists,
+		// so a media request that can only be served by conditioned channels
+		// takes the rule of the most preferred of them right here.
+		source = poolSourceChannel(param, filters)
+		if source == nil {
+			return nil, "", nil
+		}
 	}
 	targets := source.GetOtherSettings().MultimodalFallback.TargetsForModel(param.ModelName)
 	if len(targets) == 0 {
 		return nil, "", nil
 	}
-	// The request leaves the source channel for good while it still carries
-	// media, whichever target answers; the regular walk must not serve it again.
-	applyMultimodalDiscriminator(param, selectionGroups(param), filters, param.ModelName)
+	// From here on every attempt of this request follows the rule: the
+	// regular walk no longer offers channels that refuse media for the model.
+	param.PreferMultimodalFallback = true
+	common.SetContextKey(param.Ctx, constant.ContextKeyMultimodalSourceChannel, source.Id)
 	for _, target := range targets {
 		if !target.SelectsChannel() {
 			// A model-only target is routed like a fresh request for that model.
@@ -279,7 +298,11 @@ func selectFallbackModelChannel(param *RetryParam, targetModel string, filters [
 	if len(groups) == 0 {
 		return nil, "", nil
 	}
-	selection, err := selectCandidatesForModel(param, groups, 0, targetModel, filters)
+	// A channel that declares its own rule for the target model would only move
+	// the request again, so it is not a usable destination either.
+	selection, err := selectCandidatesWith(param, groups, 0, filters, targetModel, func(channel *model.Channel) bool {
+		return modelAvoidsMultimodalChannels(channel, targetModel)
+	})
 	if err != nil || selection == nil {
 		return nil, "", err
 	}
@@ -323,10 +346,96 @@ func usableMultimodalFallbackTarget(param *RetryParam, source *model.Channel, ta
 // rule to follow.
 func requestSourceChannel(param *RetryParam) (*model.Channel, bool) {
 	selected, ok := common.GetContextKeyType[*model.Channel](param.Ctx, constant.ContextKeySelectedChannel)
-	if !ok || selected == nil || !param.ChannelTried(selected.Id) {
+	if ok && selected != nil && param.ChannelTried(selected.Id) {
+		return selected, true
+	}
+	// The distributor's first selection runs before any attempt exists, so the
+	// attempt history cannot name the channel. The live pool decides instead.
+	source := poolSourceChannel(param, structuralFilters(param))
+	if source == nil {
 		return nil, false
 	}
-	return selected, true
+	return source, true
+}
+
+// poolSourceChannel returns the channel whose fallback rule governs a
+// media-carrying request that has not reached any channel yet. A conditioned
+// channel is only the source when no unconditioned channel of a higher
+// priority could serve the model; otherwise normal routing would never have
+// chosen it. Within the same priority the conditioned channel wins, so the
+// outcome does not depend on the weighted draw.
+func poolSourceChannel(param *RetryParam, filters []dto.ChannelFilter) *model.Channel {
+	groups := selectionGroups(param)
+	if len(groups) == 0 {
+		return nil
+	}
+	candidates, _, err := model.CandidatesForModel(groups, param.ModelName, filters)
+	if err != nil || len(candidates) == 0 {
+		if normalized := ratio_setting.RoutingMatchModelName(param.ModelName); normalized != param.ModelName {
+			candidates, _, err = model.CandidatesForModel(groups, normalized, filters)
+		}
+		if err != nil || len(candidates) == 0 {
+			return nil
+		}
+	}
+	var source *model.Channel
+	sourcePriority := int64(0)
+	var unconditionalPriority int64
+	hasUnconditional := false
+	for _, candidate := range candidates {
+		if !modelAvoidsMultimodalChannels(candidate.Channel, param.ModelName) {
+			if !hasUnconditional || candidate.Priority > unconditionalPriority {
+				unconditionalPriority = candidate.Priority
+				hasUnconditional = true
+			}
+			continue
+		}
+		if source == nil || candidate.Priority > sourcePriority {
+			source = candidate.Channel
+			sourcePriority = candidate.Priority
+		}
+	}
+	if source == nil || (hasUnconditional && unconditionalPriority > sourcePriority) {
+		return nil
+	}
+	return source
+}
+
+// conditionedExhausted reports whether a candidate is unusable because it is a
+// channel whose fallback rule covers this media-carrying request. The channel
+// the request is currently leaving stays excluded through ExcludedChannelIDs.
+func conditionedExhausted(param *RetryParam) func(*model.Channel) bool {
+	return func(channel *model.Channel) bool {
+		if param == nil || channel == nil || param.Ctx == nil || !RequestHasMultimodalContent(param.Ctx) {
+			return false
+		}
+		return modelAvoidsMultimodalChannels(channel, param.ModelName)
+	}
+}
+
+// followsMultimodalFallback reports whether an earlier selection of this
+// request already moved it under a channel's multimodal fallback rule.
+func followsMultimodalFallback(param *RetryParam) bool {
+	if param == nil || param.Ctx == nil {
+		return false
+	}
+	sourceId, ok := common.GetContextKeyType[int](param.Ctx, constant.ContextKeyMultimodalSourceChannel)
+	return ok && sourceId > 0
+}
+
+// multimodalPoolAvoids reports whether a media-carrying request must not stay
+// on channel: the channel refuses media for the model and no unconditioned
+// channel of a higher priority can serve it. Sticky session affinity must not
+// pin such a request back to the channel its rule moves it away from.
+func multimodalPoolAvoids(param *RetryParam, channel *model.Channel) bool {
+	if param == nil || param.Ctx == nil || !RequestHasMultimodalContent(param.Ctx) {
+		return false
+	}
+	if !modelAvoidsMultimodalChannels(channel, param.ModelName) {
+		return false
+	}
+	source := poolSourceChannel(param, structuralFilters(param))
+	return source != nil && source.Id == channel.Id
 }
 
 // appliesToMultimodalFallback reports whether the channel's fallback rule
@@ -338,25 +447,6 @@ func appliesToMultimodalFallback(param *RetryParam, channel *model.Channel) bool
 	}
 	source, ok := requestSourceChannel(param)
 	return ok && source.Id == channel.Id && modelAvoidsMultimodalChannels(channel, param.ModelName)
-}
-
-// applyMultimodalDiscriminator keeps the source channel out of the candidate
-// walk while this request still carries media, so a fallback that declared no
-// usable target never loops back to the channel the administrator moved the
-// request away from. Other channels serving the model stay eligible.
-func applyMultimodalDiscriminator(param *RetryParam, groups []string, filters []dto.ChannelFilter, _ string) {
-	if param == nil || param.Ctx == nil || !RequestHasMultimodalContent(param.Ctx) {
-		return
-	}
-	source, ok := requestSourceChannel(param)
-	if !ok || source == nil || !modelAvoidsMultimodalChannels(source, param.ModelName) {
-		return
-	}
-	if len(param.ExcludedChannelIDs) == 1 && param.ExcludedChannelIDs[0] == source.Id {
-		return
-	}
-	param.ExcludedChannelIDs = []int{source.Id}
-	logger.LogDebug(param.Ctx, "model %s multimodal request leaves source channel #%d for the normal candidate walk", param.ModelName, source.Id)
 }
 
 // selectChannelWithFilters walks the candidate pool and applies the health
@@ -375,10 +465,15 @@ func selectChannelWithFilters(param *RetryParam, filters []dto.ChannelFilter) (*
 			groups = userGroups
 		}
 	}
-	applyMultimodalDiscriminator(param, groups, filters, param.ModelName)
 	selection, err := selectCandidates(param, groups, 0, filters)
 	if err != nil {
 		return nil, param.TokenGroup, err
+	}
+	if selection == nil && param.PreferMultimodalFallback {
+		selection, err = selectCandidatesWith(param, groups, 0, filters, param.ModelName, conditionedExhausted(param))
+		if err != nil {
+			return nil, param.TokenGroup, err
+		}
 	}
 	if selection == nil {
 		return nil, param.TokenGroup, nil
@@ -394,7 +489,6 @@ func selectAutoGroupChannel(param *RetryParam, filters []dto.ChannelFilter) (*mo
 	if len(autoGroups) == 0 {
 		return nil, param.TokenGroup, errors.New("auto groups is not enabled")
 	}
-	applyMultimodalDiscriminator(param, autoGroups, filters, param.ModelName)
 	startGroupIndex := 0
 	if lastGroupIndex, exists := common.GetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex); exists {
 		if idx, ok := lastGroupIndex.(int); ok {
@@ -414,6 +508,9 @@ func selectAutoGroupChannel(param *RetryParam, filters []dto.ChannelFilter) (*mo
 		// offered must not mark a healthy later pick as a fallback.
 		common.SetContextKey(param.Ctx, constant.ContextKeyChannelFallback, model.FallbackNone)
 		selection, selectErr := selectCandidates(param, []string{autoGroup}, priorityRetry, filters)
+		if selection == nil && selectErr == nil && param.PreferMultimodalFallback {
+			selection, selectErr = selectCandidatesWith(param, []string{autoGroup}, priorityRetry, filters, param.ModelName, conditionedExhausted(param))
+		}
 		if selectErr != nil {
 			// A later group may still answer when this one is emptied by the
 			// user breaker; the walk keeps climbing and reports the error only
@@ -469,17 +566,20 @@ func selectAutoGroupChannel(param *RetryParam, filters []dto.ChannelFilter) (*mo
 // when only breaker-excluded candidates remain it serves one only after this
 // request has already attempted a channel.
 func selectCandidates(param *RetryParam, groups []string, retry int, filters []dto.ChannelFilter) (*model.Candidate, error) {
-	return selectCandidatesForModel(param, groups, retry, param.ModelName, filters)
+	return selectCandidatesWith(param, groups, retry, filters, param.ModelName, nil)
 }
 
-// selectCandidatesForModel runs selectCandidates for modelName, which is the
-// requested model except for a model-only multimodal fallback target.
-func selectCandidatesForModel(param *RetryParam, groups []string, retry int, modelName string, filters []dto.ChannelFilter) (*model.Candidate, error) {
+// selectCandidatesWith runs the health ladder for modelName, which is the
+// requested model except for a model-only multimodal fallback target, and
+// drops the candidates unavailable reports as unusable.
+func selectCandidatesWith(param *RetryParam, groups []string, retry int, filters []dto.ChannelFilter, modelName string, unavailable func(*model.Channel) bool) (*model.Candidate, error) {
 	candidates, matchedModel, err := model.CandidatesForModel(groups, modelName, filters)
 	if err != nil {
 		return nil, err
 	}
-	candidates = withoutTriedChannels(candidates, param)
+	candidates = filterCandidates(candidates, param, func(channel *model.Channel) bool {
+		return param.ChannelExhausted(channel) || (unavailable != nil && unavailable(channel))
+	})
 	if len(candidates) == 0 {
 		return nil, nil
 	}
@@ -510,9 +610,15 @@ func selectCandidatesForModel(param *RetryParam, groups []string, retry int, mod
 }
 
 func withoutTriedChannels(candidates []model.Candidate, param *RetryParam) []model.Candidate {
+	return filterCandidates(candidates, param, param.ChannelExhausted)
+}
+
+// filterCandidates drops the candidates param already excluded and the ones
+// exhausted reports as unusable for this request.
+func filterCandidates(candidates []model.Candidate, param *RetryParam, exhausted func(*model.Channel) bool) []model.Candidate {
 	kept := make([]model.Candidate, 0, len(candidates))
 	for _, candidate := range candidates {
-		if param.ChannelExhausted(candidate.Channel) {
+		if exhausted != nil && exhausted(candidate.Channel) {
 			continue
 		}
 		if slices.Contains(param.ExcludedChannelIDs, candidate.Channel.Id) {
@@ -821,7 +927,7 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 				affinitySatisfied, _ = model.ChannelSatisfiesFilters(preferred, modelName, constraints.Filters)
 				// A sticky session must not pin this multimodal request back to
 				// the channel it is falling back from.
-				affinitySatisfied = affinitySatisfied && !appliesToMultimodalFallback(retry, preferred)
+				affinitySatisfied = affinitySatisfied && !appliesToMultimodalFallback(retry, preferred) && !multimodalPoolAvoids(retry, preferred)
 			}
 			if affinitySatisfied {
 				if usingGroup == "auto" {

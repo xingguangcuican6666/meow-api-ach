@@ -1145,6 +1145,100 @@ func TestCacheGetRandomSatisfiedChannelReroutesModelOnlyFallbackTarget(t *testin
 	assert.Empty(t, common.GetContextKeyString(missing.Ctx, constant.ContextKeyMultimodalFallbackModel))
 }
 
+// The distributor selects a channel before any attempt exists, so the first
+// attempt of a media request starts from a fresh RetryParam: it has no attempt
+// history and no selected source channel. The rule must still apply.
+func TestCacheGetRandomSatisfiedChannelAppliesFallbackBeforeAnyAttempt(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	setupModelOperatorSetting(t)
+	resetChannelHealthForTest(t)
+	const modelName = "multimodal-fresh-source-model"
+	const targetModel = "multimodal-fresh-target-model"
+	// The source channel is the only candidate for the requested model, so any
+	// attempt would land on it.
+	createChannelSelectAutoGroupsChannelAt(t, db, 2761, "default", modelName, 40, 100)
+	createChannelSelectAutoGroupsChannelAt(t, db, 2762, "default", targetModel, 20, 100)
+	setChannelMultimodalFallback(t, db, 2761, dto.MultimodalFallbackRule{
+		Model:   modelName,
+		Targets: []dto.MultimodalFallbackTarget{{Model: targetModel}},
+	})
+	model.InitChannelCache()
+
+	// The distributor's first selection: nothing attempted, no cached source.
+	param := newMultimodalFallbackParam("default", modelName, true)
+	channel, _, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, 2762, channel.Id)
+	assert.Equal(t, targetModel, common.GetContextKeyString(param.Ctx, constant.ContextKeyMultimodalFallbackModel))
+}
+
+// A media request whose pool holds only channels that refuse media for the
+// model cannot be served by the requested model; the most preferred such
+// channel's rule decides where it goes.
+func TestCacheGetRandomSatisfiedChannelUsesFallbackWhenPoolIsConditioned(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	setupModelOperatorSetting(t)
+	resetChannelHealthForTest(t)
+	const modelName = "multimodal-conditioned-model"
+	const targetModel = "multimodal-conditioned-target"
+	createChannelSelectAutoGroupsChannelAt(t, db, 2771, "default", modelName, 40, 100)
+	createChannelSelectAutoGroupsChannelAt(t, db, 2772, "default", modelName, 30, 100)
+	createChannelSelectAutoGroupsChannelAt(t, db, 2773, "default", targetModel, 10, 100)
+	for _, id := range []int{2771, 2772} {
+		setChannelMultimodalFallback(t, db, id, dto.MultimodalFallbackRule{
+			Model:   modelName,
+			Targets: []dto.MultimodalFallbackTarget{{Model: targetModel}},
+		})
+	}
+	model.InitChannelCache()
+
+	param := newMultimodalFallbackParam("default", modelName, true)
+	channel, _, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, 2773, channel.Id)
+
+	// A text-only request keeps the conditioned channels.
+	textOnly := newMultimodalFallbackParam("default", modelName, false)
+	channel, _, err = CacheGetRandomSatisfiedChannel(textOnly)
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Contains(t, []int{2771, 2772}, channel.Id)
+}
+
+// While a media request is following a fallback, the regular walk must not
+// serve it on another channel that also refuses media for the model.
+func TestCacheGetRandomSatisfiedChannelHoldsConditionedChannelsAfterFallback(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	setupModelOperatorSetting(t)
+	resetChannelHealthForTest(t)
+	const modelName = "multimodal-held-model"
+	const targetModel = "multimodal-held-target"
+	createChannelSelectAutoGroupsChannelAt(t, db, 2781, "default", modelName, 40, 100)
+	createChannelSelectAutoGroupsChannelAt(t, db, 2782, "default", modelName, 30, 100)
+	createChannelSelectAutoGroupsChannelAt(t, db, 2783, "default", targetModel, 10, 100)
+	createChannelSelectAutoGroupsChannelAt(t, db, 2784, "default", targetModel, 5, 100)
+	for _, id := range []int{2781, 2782} {
+		setChannelMultimodalFallback(t, db, id, dto.MultimodalFallbackRule{
+			Model:   modelName,
+			Targets: []dto.MultimodalFallbackTarget{{Model: targetModel}},
+		})
+	}
+	model.InitChannelCache()
+
+	// Attempt 0 already moved to 2783; the target's channel failed and the
+	// retry must pick the other target-model channel, not a conditioned one.
+	param := newMultimodalFallbackParam("default", modelName, true)
+	param.PreferMultimodalFallback = true
+	param.MarkAttempt(mustCacheChannel(t, 2783))
+
+	channel, _, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, 2784, channel.Id)
+}
+
 func TestCacheGetRandomSatisfiedChannelSkipsCooledFallbackTargetModel(t *testing.T) {
 	db := setupChannelSelectAutoGroupsTest(t)
 	setupModelOperatorSetting(t)
