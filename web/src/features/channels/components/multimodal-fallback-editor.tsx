@@ -53,9 +53,9 @@ type MultimodalFallbackEditorProps = {
 
 /**
  * Ordered fallback targets for this channel's multimodal requests: for every
- * source model the administrator lists the channels (and optionally the
- * upstream model) a media-carrying request must use instead, in priority
- * order.
+ * source model the administrator lists, in priority order, the destinations a
+ * media-carrying request must use instead. A destination pins a channel, names
+ * a replacement model that the gateway routes on its own, or both.
  */
 export function MultimodalFallbackEditor(props: MultimodalFallbackEditorProps) {
   const { t } = useTranslation()
@@ -101,7 +101,7 @@ export function MultimodalFallbackEditor(props: MultimodalFallbackEditorProps) {
       >
         <p className='text-muted-foreground text-sm'>
           {t(
-            'When a request for one of the models below still carries images, files or audio, it goes to the first usable target instead of this channel. Text-only requests keep using this channel.'
+            'When a request for one of the models below still carries images, files or audio, it goes to the first usable target instead of this channel. Leave the channel empty to send it to the target model through normal routing. Text-only requests keep using this channel.'
           )}
         </p>
         {(rules ?? []).length === 0 ? (
@@ -109,7 +109,7 @@ export function MultimodalFallbackEditor(props: MultimodalFallbackEditorProps) {
             icon={ImageOff}
             title={t('No multimodal fallback configured')}
             description={t(
-              'Add a model, then pick the channels that should handle its multimodal requests.'
+              'Add a model, then pick a channel, a replacement model, or both for its multimodal requests.'
             )}
             className='min-h-32'
           />
@@ -181,7 +181,7 @@ export function MultimodalFallbackEditor(props: MultimodalFallbackEditorProps) {
                                   onValueChange={(value) =>
                                     field.onChange(value ? Number(value) : 0)
                                   }
-                                  placeholder={t('Select a channel')}
+                                  placeholder={t('Any channel')}
                                   aria-label={t('Target channel')}
                                 />
                               </FormControl>

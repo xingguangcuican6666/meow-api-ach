@@ -1105,6 +1105,46 @@ func TestCacheGetRandomSatisfiedChannelPinsFallbackTargetModel(t *testing.T) {
 	assert.Empty(t, common.GetContextKeyString(fallback.Ctx, constant.ContextKeyMultimodalFallbackModel))
 }
 
+func TestCacheGetRandomSatisfiedChannelReroutesModelOnlyFallbackTarget(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	setupModelOperatorSetting(t)
+	resetChannelHealthForTest(t)
+	const modelName = "multimodal-source-model"
+	const targetModel = "multimodal-routed-model"
+	createChannelSelectAutoGroupsChannelAt(t, db, 2751, "default", modelName, 40, 100)
+	// Only the target model's channel serves the replacement model, so the
+	// regular walk must select it after the model changes.
+	createChannelSelectAutoGroupsChannelAt(t, db, 2752, "default", targetModel, 20, 100)
+	setChannelMultimodalFallback(t, db, 2751, dto.MultimodalFallbackRule{
+		Model:   modelName,
+		Targets: []dto.MultimodalFallbackTarget{{Model: targetModel}},
+	})
+	model.InitChannelCache()
+
+	param := newMultimodalFallbackParam("default", modelName, true)
+	common.SetContextKey(param.Ctx, constant.ContextKeySelectedChannel, mustCacheChannel(t, 2751))
+	param.MarkAttempt(mustCacheChannel(t, 2751))
+
+	channel, _, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, 2752, channel.Id, "a model-only target is routed like a fresh request for that model")
+	assert.Equal(t, targetModel, common.GetContextKeyString(param.Ctx, constant.ContextKeyMultimodalFallbackModel))
+
+	// Without any channel serving the replacement model the target is skipped
+	// and the regular walk keeps the requested model.
+	missing := newMultimodalFallbackParam("default", modelName, true)
+	common.SetContextKey(missing.Ctx, constant.ContextKeySelectedChannel, mustCacheChannel(t, 2751))
+	missing.MarkAttempt(mustCacheChannel(t, 2751))
+	common.SetContextKey(missing.Ctx, constant.ContextKeyMultimodalFallbackModel, "")
+	require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", 2752).Update("status", common.ChannelStatusManuallyDisabled).Error)
+	model.InitChannelCache()
+	channel, _, err = CacheGetRandomSatisfiedChannel(missing)
+	require.NoError(t, err)
+	assert.Nil(t, channel, "the source channel is not retried, and no other channel serves the requested model")
+	assert.Empty(t, common.GetContextKeyString(missing.Ctx, constant.ContextKeyMultimodalFallbackModel))
+}
+
 func TestCacheGetRandomSatisfiedChannelSkipsCooledFallbackTargetModel(t *testing.T) {
 	db := setupChannelSelectAutoGroupsTest(t)
 	setupModelOperatorSetting(t)

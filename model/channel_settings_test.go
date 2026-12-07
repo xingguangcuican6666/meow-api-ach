@@ -149,7 +149,8 @@ func TestMultimodalFallbackTargetsForModelKeepsConfiguredOrder(t *testing.T) {
 			Model: " deepseek-vl2 ",
 			Targets: []dto.MultimodalFallbackTarget{
 				{ChannelID: 21},
-				{ChannelID: 0, Model: "no-channel"},
+				{ChannelID: 0},
+				{ChannelID: 0, Model: " deepseek-v3 "},
 				{ChannelID: 23, Model: " gpt-4o "},
 				{ChannelID: 21},
 			},
@@ -159,10 +160,14 @@ func TestMultimodalFallbackTargetsForModelKeepsConfiguredOrder(t *testing.T) {
 	assert.Nil(t, config.TargetsForModel("gpt-4o-2024"))
 	assert.Equal(t, []dto.MultimodalFallbackTarget{
 		{ChannelID: 21},
+		{Model: "deepseek-v3"},
 		{ChannelID: 23, Model: "gpt-4o"},
 	}, config.TargetsForModel("deepseek-vl2"))
 	assert.Equal(t, "gpt-4o", (dto.MultimodalFallbackTarget{ChannelID: 23}).UpstreamModel("gpt-4o"))
 	assert.Equal(t, "gpt-4o", (dto.MultimodalFallbackTarget{ChannelID: 23, Model: "gpt-4o"}).UpstreamModel("deepseek-vl2"))
+	assert.Equal(t, "deepseek-v3", (dto.MultimodalFallbackTarget{Model: "deepseek-v3"}).UpstreamModel("deepseek-vl2"))
+	assert.False(t, (dto.MultimodalFallbackTarget{Model: "deepseek-v3"}).SelectsChannel())
+	assert.True(t, (dto.MultimodalFallbackTarget{ChannelID: 23}).SelectsChannel())
 }
 
 func TestAdvancedCustomChannelRequiresModelListRouteOnlyWhenUpdateChecksEnabled(t *testing.T) {

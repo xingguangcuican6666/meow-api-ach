@@ -502,11 +502,12 @@ const (
 // the first usable target of its rule instead. Once the client compresses the
 // context back to text only, the channel is used normally again.
 //
-// Targets are an explicit priority list, never an automatic candidate search:
-// a target is "the same model on another channel" (empty Model) or "this
-// specific model on that channel" (Model set). Only this channel's own traffic
-// is affected; other channels serving the same model keep receiving multimodal
-// requests. An empty rule list disables the hook.
+// Targets are an explicit priority list, never an automatic candidate search.
+// A target names only a model, which is then routed through the gateway's own
+// channel selection exactly as if the client had requested it, or a channel
+// (optionally with a different model) that must receive the request. Only this
+// channel's own traffic is affected; other channels serving the same model keep
+// receiving multimodal requests. An empty rule list disables the hook.
 type MultimodalFallbackConfig struct {
 	Rules []MultimodalFallbackRule `json:"rules,omitempty"`
 }
@@ -518,20 +519,27 @@ type MultimodalFallbackRule struct {
 	Targets []MultimodalFallbackTarget `json:"targets"`
 }
 
-// MultimodalFallbackTarget is one fallback destination: a channel and,
-// optionally, the upstream model to use on it. An empty Model keeps the
-// requested model.
+// MultimodalFallbackTarget is one fallback destination. With ChannelID set the
+// request must use that channel, receiving Model when it is set or the same
+// model otherwise. With ChannelID zero and Model set the request continues
+// under that model and is routed by the gateway's regular channel selection.
 type MultimodalFallbackTarget struct {
-	ChannelID int    `json:"channel_id"`
+	ChannelID int    `json:"channel_id,omitempty"`
 	Model     string `json:"model,omitempty"`
 }
 
-// UpstreamModel returns the model the target channel receives.
+// UpstreamModel returns the model the request continues under.
 func (t MultimodalFallbackTarget) UpstreamModel(requestedModel string) string {
 	if model := strings.TrimSpace(t.Model); model != "" {
 		return model
 	}
 	return strings.TrimSpace(requestedModel)
+}
+
+// SelectsChannel reports whether the target pins a specific channel instead of
+// letting the gateway route the target model.
+func (t MultimodalFallbackTarget) SelectsChannel() bool {
+	return t.ChannelID > 0
 }
 
 // NormalizedRules trims the rules, drops empty entries and de-duplicates rules
@@ -555,10 +563,13 @@ func (c *MultimodalFallbackConfig) NormalizedRules() []MultimodalFallbackRule {
 		targets := make([]MultimodalFallbackTarget, 0, len(rule.Targets))
 		seenTargets := make(map[MultimodalFallbackTarget]struct{}, len(rule.Targets))
 		for _, target := range rule.Targets {
-			if target.ChannelID <= 0 {
+			if target.ChannelID < 0 {
 				continue
 			}
 			target.Model = strings.TrimSpace(target.Model)
+			if target.ChannelID == 0 && target.Model == "" {
+				continue
+			}
 			if _, dup := seenTargets[target]; dup {
 				continue
 			}

@@ -299,7 +299,8 @@ describe('channel multimodal upstream fallback settings', () => {
           targets: [
             { channel_id: 7, model: ' deepseek-vl2 ' },
             { channel_id: 9, model: ' gpt-4o ' },
-            { channel_id: 0, model: 'dropped' },
+            { channel_id: 0, model: ' deepseek-v3 ' },
+            { channel_id: 0, model: '  ' },
           ],
         },
       ])
@@ -314,17 +315,18 @@ describe('channel multimodal upstream fallback settings', () => {
           targets: [
             { channel_id: 7, model: 'deepseek-vl2' },
             { channel_id: 9, model: 'gpt-4o' },
+            { model: 'deepseek-v3' },
           ],
         },
       ],
     })
   })
 
-  test('drops rules without a model or without a target channel', () => {
+  test('drops rules without a model or without a usable target', () => {
     const form = channelFormSchema.parse(
       fallbackForm([
         { model: '', targets: [{ channel_id: 7 }] },
-        { model: 'deepseek-vl2', targets: [{ channel_id: 0 }] },
+        { model: 'deepseek-vl2', targets: [{ channel_id: 0 }, { model: '' }] },
       ])
     )
     const settings = JSON.parse(
@@ -344,6 +346,7 @@ describe('channel multimodal upstream fallback settings', () => {
                 targets: [
                   { channel_id: 7 },
                   { channel_id: 9, model: 'gpt-4o' },
+                  { model: 'deepseek-v3' },
                 ],
               },
             ],
@@ -357,6 +360,7 @@ describe('channel multimodal upstream fallback settings', () => {
         targets: [
           { channel_id: 7, model: '' },
           { channel_id: 9, model: 'gpt-4o' },
+          { channel_id: 0, model: 'deepseek-v3' },
         ],
       },
     ])

@@ -247,9 +247,9 @@ const imageUpscaleSchema = z.object({
 })
 
 const multimodalFallbackTargetSchema = z.object({
-  // The target channel id; 0 lets the row stay editable while the user picks.
+  // The target channel id; 0 lets the gateway route the target model instead.
   channel_id: z.number().int().nonnegative().optional(),
-  // Empty keeps the requested model on the target channel.
+  // Empty keeps the requested model, and without a channel the gateway routes it.
   model: z.string().optional(),
 })
 
@@ -1456,17 +1456,24 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
   }
 
   // Ordered fallback targets per source model: a multimodal request that hits
-  // this channel goes to the first usable target instead. Empty rows and an
-  // empty channel id are dropped; an empty rule list removes the setting.
+  // this channel goes to the first usable target instead. A target names a
+  // channel, a replacement model routed by the gateway, or both; rows with
+  // neither are dropped. An empty rule list removes the setting.
   const fallbackRules = (formData.multimodal_fallback?.rules ?? [])
     .map((rule) => ({
       model: rule.model?.trim() || '',
       targets: (rule.targets ?? [])
-        .filter((target) => (target.channel_id ?? 0) > 0)
-        .map((target) => ({
-          channel_id: Math.trunc(target.channel_id ?? 0),
-          model: target.model?.trim() || '',
-        })),
+        .map((target) => {
+          const channelId = Math.trunc(target.channel_id ?? 0)
+          const model = target.model?.trim() || ''
+          if (channelId <= 0) {
+            return model ? { model } : null
+          }
+          return model
+            ? { channel_id: channelId, model }
+            : { channel_id: channelId }
+        })
+        .filter((target) => target !== null),
     }))
     .filter((rule) => rule.model !== '' && rule.targets.length > 0)
   if (fallbackRules.length > 0) {

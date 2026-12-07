@@ -203,8 +203,12 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 		logger.LogDebug(param.Ctx, "model %s routed to sole operator channel #%d", param.ModelName, operator.Id)
 		return operator, alignSelectedGroup(param, selectionGroups(param), operator, param.TokenGroup), nil
 	}
-	if fallback := resolveMultimodalFallbackChannel(param, structuralFilters(param)); fallback != nil {
-		return fallback.Channel, alignSelectedGroup(param, selectionGroups(param), fallback.Channel, param.TokenGroup), nil
+	fallback, fallbackGroup, err := resolveMultimodalFallbackChannel(param, structuralFilters(param))
+	if err != nil {
+		return nil, fallbackGroup, err
+	}
+	if fallback != nil {
+		return fallback, alignSelectedGroup(param, selectionGroups(param), fallback, param.TokenGroup), nil
 	}
 	return selectChannelWithFilters(param, structuralFilters(param))
 }
@@ -217,22 +221,41 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 // target, returns nil and keeps the default routing.
 //
 // The rule belongs to the channel the distributor selected at attempt 0, or
-// to the first channel the request attempted. A target keeps the requested
-// model (empty target model) or names a different upstream model to use on the
-// target channel.
-func resolveMultimodalFallbackChannel(param *RetryParam, filters []dto.ChannelFilter) *model.Candidate {
+// to the first channel the request attempted. A target either pins a channel
+// (keeping the requested model or naming a different one on that channel) or
+// names only a model, in which case the request is re-routed as a fresh request
+// for that model through the gateway's candidate walk.
+func resolveMultimodalFallbackChannel(param *RetryParam, filters []dto.ChannelFilter) (*model.Channel, string, error) {
 	if param == nil || param.Ctx == nil || !RequestHasMultimodalContent(param.Ctx) {
-		return nil
+		return nil, "", nil
 	}
 	source, ok := requestSourceChannel(param)
 	if !ok || source == nil {
-		return nil
+		return nil, "", nil
 	}
 	targets := source.GetOtherSettings().MultimodalFallback.TargetsForModel(param.ModelName)
 	if len(targets) == 0 {
-		return nil
+		return nil, "", nil
 	}
+	// The request leaves the source channel for good while it still carries
+	// media, whichever target answers; the regular walk must not serve it again.
+	applyMultimodalDiscriminator(param, selectionGroups(param), filters, param.ModelName)
 	for _, target := range targets {
+		if !target.SelectsChannel() {
+			// A model-only target is routed like a fresh request for that model.
+			// The source channel is already excluded, so the walk cannot loop.
+			upstreamModel := target.UpstreamModel(param.ModelName)
+			if upstreamModel == param.ModelName {
+				continue
+			}
+			channel, matchedModel, err := selectFallbackModelChannel(param, upstreamModel, filters)
+			if err != nil || channel == nil {
+				continue
+			}
+			common.SetContextKey(param.Ctx, constant.ContextKeyMultimodalFallbackModel, upstreamModel)
+			logger.LogDebug(param.Ctx, "model %s multimodal request continues as %s on channel #%d (matched %s)", param.ModelName, upstreamModel, channel.Id, matchedModel)
+			return channel, param.TokenGroup, nil
+		}
 		candidate, upstreamModel := usableMultimodalFallbackTarget(param, source, target, filters)
 		if candidate == nil {
 			continue
@@ -241,15 +264,31 @@ func resolveMultimodalFallbackChannel(param *RetryParam, filters []dto.ChannelFi
 			common.SetContextKey(param.Ctx, constant.ContextKeyMultimodalFallbackModel, upstreamModel)
 		}
 		logger.LogDebug(param.Ctx, "model %s multimodal request falls back from channel #%d to channel #%d upstream model %s", param.ModelName, source.Id, candidate.Channel.Id, upstreamModel)
-		return candidate
+		return candidate.Channel, candidate.Group, nil
 	}
-	logger.LogDebug(param.Ctx, "model %s multimodal fallback from channel #%d has no usable channel", param.ModelName, source.Id)
-	return nil
+	logger.LogDebug(param.Ctx, "model %s multimodal fallback from channel #%d has no usable target", param.ModelName, source.Id)
+	return nil, "", nil
+}
+
+// selectFallbackModelChannel selects the channel a model-only fallback target
+// re-routes the request to. It walks the request's regular group pool for the
+// target model and applies the same health ladder as a fresh request, keyed by
+// the target model rather than the requested one.
+func selectFallbackModelChannel(param *RetryParam, targetModel string, filters []dto.ChannelFilter) (*model.Channel, string, error) {
+	groups := selectionGroups(param)
+	if len(groups) == 0 {
+		return nil, "", nil
+	}
+	selection, err := selectCandidatesForModel(param, groups, 0, targetModel, filters)
+	if err != nil || selection == nil {
+		return nil, "", err
+	}
+	return selection.Channel, selection.Group, nil
 }
 
 // usableMultimodalFallbackTarget reports the resolvable candidate of one
-// target, or nil when the target cannot serve this attempt: the channel is
-// gone or disabled, already exhausted for this request, rejected by the
+// channel target, or nil when the target cannot serve this attempt: the channel
+// is gone or disabled, already exhausted for this request, rejected by the
 // request's channel filters, outside the request's group pool, or cooling down
 // for the upstream model it would use.
 func usableMultimodalFallbackTarget(param *RetryParam, source *model.Channel, target relaydto.MultimodalFallbackTarget, filters []dto.ChannelFilter) (*model.Candidate, string) {
@@ -430,7 +469,13 @@ func selectAutoGroupChannel(param *RetryParam, filters []dto.ChannelFilter) (*mo
 // when only breaker-excluded candidates remain it serves one only after this
 // request has already attempted a channel.
 func selectCandidates(param *RetryParam, groups []string, retry int, filters []dto.ChannelFilter) (*model.Candidate, error) {
-	candidates, matchedModel, err := model.CandidatesForModel(groups, param.ModelName, filters)
+	return selectCandidatesForModel(param, groups, retry, param.ModelName, filters)
+}
+
+// selectCandidatesForModel runs selectCandidates for modelName, which is the
+// requested model except for a model-only multimodal fallback target.
+func selectCandidatesForModel(param *RetryParam, groups []string, retry int, modelName string, filters []dto.ChannelFilter) (*model.Candidate, error) {
+	candidates, matchedModel, err := model.CandidatesForModel(groups, modelName, filters)
 	if err != nil {
 		return nil, err
 	}
