@@ -881,4 +881,24 @@ export const STATIC_I18N_KEYS = [
   'OAuth application enabled successfully',
   'OAuth application disabled successfully',
   'Client secret regenerated successfully',
+  // relay-ui Web Components read translated labels at runtime through
+  // RelayUI.configure(), so these keys never appear inside a literal t() call.
+  'Chat model',
+  'Embedding model',
+  'Vision model',
+  'No model selected',
+  'API key not configured',
+  'Show API key',
+  'Copy API key',
+  'Copied!',
+  'Failed to copy',
+  'Token quota',
+  'No limit set',
+  'High latency',
+  'Unnamed channel',
+  'Copy code',
+  'CODE',
+  // relay-ui console mode entry points.
+  'Try the new console',
+  'Back to classic console',
 ] as const

@@ -35,6 +35,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { BadgeListCell } from '@/components/data-table'
 import { GroupBadge } from '@/components/group-badge'
 import { ProviderBadge } from '@/components/provider-badge'
+import { RelayChannel } from '@/components/relay-ui/elements'
 import { StatusBadge, type StatusBadgeProps } from '@/components/status-badge'
 import { TableId } from '@/components/table-id'
 import { TruncatedText } from '@/components/truncated-text'
@@ -46,6 +47,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { useIsRelayUi } from '@/context/console-mode-provider'
 import { toIntlLocale } from '@/i18n/languages'
 import {
   formatCurrencyFromUSD,
@@ -83,6 +85,7 @@ import {
   isTagAggregateRow,
   type TagRow,
 } from '../lib'
+import { relayChannelStatus } from '../lib/relay-channel-status'
 import { parseUpstreamUpdateMeta } from '../lib/upstream-update-utils'
 import type { Channel } from '../types'
 import { ChannelRowActionsLayoutContext } from './channel-row-actions-context'
@@ -622,6 +625,7 @@ export function useChannelsColumns(
 ): ColumnDef<Channel>[] {
   const { t, i18n } = useTranslation()
   const { sensitiveVisible } = useChannels()
+  const isRelay = useIsRelayUi()
   const enableSelection = options.enableSelection ?? true
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   // The column definitions only depend on the translation function, the active
@@ -1185,6 +1189,18 @@ export function useChannelsColumns(
           const responseTime = row.getValue('response_time') as number
           const config = getResponseTimeConfig(responseTime)
 
+          if (isRelay) {
+            // The response column doubles as the card view's health cell, so
+            // the vendored element shows the channel name plus its status.
+            return (
+              <RelayChannel
+                name={row.original.name}
+                status={relayChannelStatus(responseTime)}
+                latency={responseTime > 0 ? responseTime : undefined}
+              />
+            )
+          }
+
           return (
             <StatusBadge
               label={formatResponseTime(responseTime, t)}
@@ -1264,6 +1280,6 @@ export function useChannelsColumns(
         meta: { pinned: 'right' as const },
       },
     ],
-    [enableSelection, t, locale, sensitiveVisible]
+    [enableSelection, t, locale, sensitiveVisible, isRelay]
   )
 }

@@ -20,6 +20,7 @@ import { AlertTriangle, Route } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
+import { RelayModel } from '@/components/relay-ui/elements'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -27,6 +28,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
+import { useIsRelayUi } from '@/context/console-mode-provider'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { resolveModelProvider } from '@/lib/model-provider'
 import { cn } from '@/lib/utils'
@@ -42,6 +44,10 @@ interface ModelBadgeProps {
   className?: string
   wrapText?: boolean
   onInspect?: () => void
+}
+
+function providerForModel(modelName: string): string | undefined {
+  return resolveModelProvider(modelName)?.label ?? undefined
 }
 
 function ModelBadgeContent(props: ModelBadgeProps & { copyable: boolean }) {
@@ -92,6 +98,7 @@ function ModelBadgeContent(props: ModelBadgeProps & { copyable: boolean }) {
 
 export function ModelBadge(props: ModelBadgeProps) {
   const { t } = useTranslation()
+  const isRelay = useIsRelayUi()
   const mismatch = isResponseModelMismatch(props.responseModel)
   const responseModelLabel =
     mismatch && props.responseModel
@@ -111,6 +118,45 @@ export function ModelBadge(props: ModelBadgeProps) {
           props.responseModel.upstream_model !==
             props.responseModel.requested_model))
     )
+
+  // Relay mode lets the vendored element draw the simple model tag. Rows with
+  // routing details keep the classic popover/inspect flow that owns them.
+  if (isRelay && !hasDetails) {
+    if (props.onInspect) {
+      return (
+        <Button
+          variant='ghost'
+          aria-label={modelLabel}
+          onClick={props.onInspect}
+          className='h-auto min-h-8 max-w-full min-w-0 justify-start gap-1 px-0 py-0 text-left font-normal whitespace-normal'
+        >
+          <RelayModel
+            model={props.modelName}
+            provider={providerForModel(props.modelName)}
+          />
+        </Button>
+      )
+    }
+    return (
+      <div
+        className={cn(
+          'flex max-w-full min-w-0 items-center gap-1',
+          props.className
+        )}
+      >
+        <RelayModel
+          model={props.modelName}
+          provider={providerForModel(props.modelName)}
+        />
+        <CopyButton
+          value={props.modelName}
+          aria-label={t('Copy model name')}
+          className='size-6'
+          iconClassName='size-3'
+        />
+      </div>
+    )
+  }
 
   if (!hasDetails) {
     if (props.onInspect) {

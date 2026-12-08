@@ -36,8 +36,10 @@ import {
   StaticDataTable,
   staticDataTableClassNames as tableStyles,
 } from '@/components/data-table'
+import { RelayCode } from '@/components/relay-ui/elements'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useIsRelayUi } from '@/context/console-mode-provider'
 import { useStatus } from '@/hooks/use-status'
 
 import {
@@ -445,6 +447,7 @@ function CodeSamplesSection(props: {
   endpointMap: Record<string, { path?: string; method?: string }>
 }) {
   const { t } = useTranslation()
+  const isRelay = useIsRelayUi()
   const { status } = useStatus()
 
   const baseUrl = useMemo(() => {
@@ -532,9 +535,15 @@ function CodeSamplesSection(props: {
       </div>
 
       <div className='mt-3'>
-        <CodeBlock code={code} language={LANG_HIGHLIGHT[lang]}>
-          <CodeBlockCopyButton />
-        </CodeBlock>
+        {isRelay ? (
+          // Static samples only: anything the user can edit still uses the
+          // CodeMirror-based block for syntax highlighting.
+          <RelayCode language={LANG_LABELS[lang]} code={code} />
+        ) : (
+          <CodeBlock code={code} language={LANG_HIGHLIGHT[lang]}>
+            <CodeBlockCopyButton />
+          </CodeBlock>
+        )}
       </div>
 
       <p className='text-muted-foreground mt-2 text-xs'>

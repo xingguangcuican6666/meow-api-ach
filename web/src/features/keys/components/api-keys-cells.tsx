@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 
 import { BadgeCell } from '@/components/data-table'
 import { MaskedValueTrigger } from '@/components/masked-value-display'
+import { RelayKey } from '@/components/relay-ui/elements'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -35,6 +36,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { useIsRelayUi } from '@/context/console-mode-provider'
 import { copyToClipboard } from '@/lib/copy-to-clipboard'
 
 import type { ApiKey } from '../types'
@@ -42,6 +44,7 @@ import { useApiKeys } from './api-keys-provider'
 
 export function ApiKeyCell({ apiKey }: { apiKey: ApiKey }) {
   const { t } = useTranslation()
+  const isRelay = useIsRelayUi()
   const {
     resolveRealKey,
     resolvedKeys,
@@ -82,6 +85,32 @@ export function ApiKeyCell({ apiKey }: { apiKey: ApiKey }) {
   } else if (isCopied) {
     copyIcon = <Check className='size-3.5 text-green-600' />
     copyTooltip = t('Copied!')
+  }
+
+  if (isRelay) {
+    // The relay-ui key element only ever receives the suffix: the full key
+    // stays behind the existing lazy resolve + clipboard copy path.
+    return (
+      <div className='flex max-w-full min-w-0 items-center gap-1'>
+        <RelayKey suffix={apiKey.key.slice(-4)} />
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant='ghost'
+                size='icon'
+                className='size-7 shrink-0'
+                onClick={handleCopy}
+                disabled={isLoading}
+              />
+            }
+          >
+            {copyIcon}
+          </TooltipTrigger>
+          <TooltipContent>{copyTooltip}</TooltipContent>
+        </Tooltip>
+      </div>
+    )
   }
 
   return (

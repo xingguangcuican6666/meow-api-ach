@@ -19,7 +19,9 @@ For commercial licensing, please contact support@quantumnous.com
 import { useTranslation } from 'react-i18next'
 
 import { QuotaDetailsPopover } from '@/components/quota-details-popover'
+import { RelayQuota } from '@/components/relay-ui/elements'
 import { Progress } from '@/components/ui/progress'
+import { useIsRelayUi } from '@/context/console-mode-provider'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatQuotaWithCurrency, getCurrencyDisplay } from '@/lib/currency'
 import { cn } from '@/lib/utils'
@@ -36,6 +38,7 @@ type ApiKeyQuotaCellProps = {
 
 export function ApiKeyQuotaCell(props: ApiKeyQuotaCellProps) {
   const { t, i18n } = useTranslation()
+  const isRelay = useIsRelayUi()
   useSystemConfigStore((state) => state.config.currency)
   const { meta: currency } = getCurrencyDisplay()
   const quotaUnit = currency.kind === 'tokens' ? t('Tokens') : currency.symbol
@@ -110,6 +113,7 @@ export function ApiKeyQuotaCell(props: ApiKeyQuotaCellProps) {
       }
       triggerClassName={props.variant === 'card' ? 'py-0' : undefined}
       afterTrigger={
+        !isRelay &&
         !props.apiKey.unlimited_quota && (
           <Progress
             value={percentage}
@@ -131,40 +135,55 @@ export function ApiKeyQuotaCell(props: ApiKeyQuotaCellProps) {
             : 'grid-cols-2'
         )}
       >
-        {props.variant === 'card' && (
-          <span className='text-muted-foreground'>
-            {t('Remaining')}
-            <span className='ml-1'>({quotaUnit})</span>
-          </span>
+        {isRelay ? (
+          <div className='col-span-full'>
+            <RelayQuota
+              used={used}
+              limit={props.apiKey.unlimited_quota ? undefined : total}
+              label={t('Remaining')}
+              unit={quotaUnit}
+            />
+          </div>
+        ) : (
+          <>
+            {props.variant === 'card' && (
+              <span className='text-muted-foreground'>
+                {t('Remaining')}
+                <span className='ml-1'>({quotaUnit})</span>
+              </span>
+            )}
+            <span
+              className={cn(
+                'min-w-0 truncate',
+                props.variant === 'card'
+                  ? 'text-right text-sm leading-5 font-normal'
+                  : 'text-left font-medium',
+                !props.apiKey.unlimited_quota && 'tabular-nums',
+                !props.apiKey.unlimited_quota &&
+                  remaining < 0 &&
+                  'text-destructive',
+                remaining === 0 &&
+                  !props.apiKey.unlimited_quota &&
+                  'text-muted-foreground'
+              )}
+            >
+              {props.apiKey.unlimited_quota
+                ? t('Unlimited')
+                : formattedRemaining}
+            </span>
+            {props.variant === 'card' && (
+              <span className='text-muted-foreground'>{t('Used amount')}</span>
+            )}
+            <span
+              className={cn(
+                'text-muted-foreground min-w-0 truncate text-right tabular-nums',
+                props.variant === 'card' && 'text-sm leading-5 font-normal'
+              )}
+            >
+              {formattedUsed}
+            </span>
+          </>
         )}
-        <span
-          className={cn(
-            'min-w-0 truncate',
-            props.variant === 'card'
-              ? 'text-right text-sm leading-5 font-normal'
-              : 'text-left font-medium',
-            !props.apiKey.unlimited_quota && 'tabular-nums',
-            !props.apiKey.unlimited_quota &&
-              remaining < 0 &&
-              'text-destructive',
-            remaining === 0 &&
-              !props.apiKey.unlimited_quota &&
-              'text-muted-foreground'
-          )}
-        >
-          {props.apiKey.unlimited_quota ? t('Unlimited') : formattedRemaining}
-        </span>
-        {props.variant === 'card' && (
-          <span className='text-muted-foreground'>{t('Used amount')}</span>
-        )}
-        <span
-          className={cn(
-            'text-muted-foreground min-w-0 truncate text-right tabular-nums',
-            props.variant === 'card' && 'text-sm leading-5 font-normal'
-          )}
-        >
-          {formattedUsed}
-        </span>
       </span>
     </QuotaDetailsPopover>
   )

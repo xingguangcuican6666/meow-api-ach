@@ -1,0 +1,97 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react'
+
+import { useTheme } from '@/context/theme-provider'
+import {
+  applyConsoleMode,
+  readConsoleMode,
+  type ConsoleMode,
+  writeConsoleMode,
+} from '@/lib/console-mode'
+
+type ConsoleModeContextValue = {
+  mode: ConsoleMode
+  isRelay: boolean
+  setMode: (mode: ConsoleMode) => void
+  toggleMode: () => void
+}
+
+const ConsoleModeContext = createContext<ConsoleModeContextValue>({
+  mode: 'classic',
+  isRelay: false,
+  setMode: () => {},
+  toggleMode: () => {},
+})
+
+export function ConsoleModeProvider(props: { children: React.ReactNode }) {
+  const [mode, _setMode] = useState<ConsoleMode>(readConsoleMode)
+  const { resolvedTheme } = useTheme()
+
+  // The relay-ui stylesheet selects its tokens through `data-theme`, while the
+  // project switches light/dark with a class. Mirror the resolved theme so both
+  // selectors agree; the attribute is only meaningful in relay mode.
+  useEffect(() => {
+    applyConsoleMode(mode)
+    const root = document.documentElement
+    root.dataset.ui = mode
+    if (mode === 'relay') {
+      root.dataset.theme = resolvedTheme
+    } else {
+      delete root.dataset.theme
+    }
+  }, [mode, resolvedTheme])
+
+  const setMode = useCallback((next: ConsoleMode) => {
+    writeConsoleMode(next)
+    _setMode(next)
+  }, [])
+
+  const toggleMode = useCallback(() => {
+    setMode(readConsoleMode() === 'relay' ? 'classic' : 'relay')
+  }, [setMode])
+
+  const value = useMemo<ConsoleModeContextValue>(
+    () => ({ mode, isRelay: mode === 'relay', setMode, toggleMode }),
+    [mode, setMode, toggleMode]
+  )
+
+  return (
+    <ConsoleModeContext.Provider value={value}>
+      {props.children}
+    </ConsoleModeContext.Provider>
+  )
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function useConsoleMode(): ConsoleModeContextValue {
+  return useContext(ConsoleModeContext)
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function useIsRelayUi(): boolean {
+  return useContext(ConsoleModeContext).isRelay
+}

@@ -21,6 +21,7 @@
     ".tanstack",
     ".eslintrc.cjs",
     "src/components/ui",
+    "src/components/relay-ui/vendor",
     "src/routeTree.gen.ts"
   ],
   "rules": {

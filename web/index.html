@@ -20,5 +20,25 @@
 
   <body>
     <div id="root" translate="no" class="notranslate"></div>
+    <script>
+      // Restore the console mode before React mounts so a refresh in the new
+      // console does not flash the classic layout first. Mirrors
+      // src/lib/console-mode.ts and src/context/theme-provider.tsx.
+      ;(function () {
+        try {
+          var mode = window.localStorage.getItem('newapi:ui:v1:console-mode')
+          if (mode !== 'relay') return
+          var root = document.documentElement
+          root.dataset.ui = 'relay'
+          if (document.body) document.body.dataset.ui = 'relay'
+          var pref = window.localStorage.getItem('newapi:theme:v1:mode')
+          var dark =
+            pref === 'dark' ||
+            (pref !== 'light' &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches)
+          root.dataset.theme = dark ? 'dark' : 'light'
+        } catch {}
+      })()
+    </script>
   </body>
 </html>

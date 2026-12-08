@@ -1,0 +1,339 @@
+/*
+ * Relay UI console mode — scoped styling for the "new console".
+ *
+ * Everything in this file is scoped to `[data-ui='relay']`, which the console
+ * mode provider writes on <html> and <body>. When the user stays on the classic
+ * console (the default) none of these rules apply, so the existing theme,
+ * presets, radius and density settings keep producing exactly the same
+ * visuals.
+ *
+ * The relay-ui package (src/components/relay-ui/vendor) owns the design
+ * tokens (`--rg-*`), the native control classes (`.rg-button`, `.rg-input`,
+ * `.rg-select`, `.rg-switch`, `.rg-badge`), the page building blocks
+ * (`.rg-card`, `.rg-table`, `.rg-sidebar`, `.rg-tabs`, `.rg-dialog`, ...) and
+ * the five Web Components. This file maps those tokens onto the project's
+ * semantic tokens, so Tailwind utilities, Base UI primitives and charts render
+ * consistently inside the new console, and binds the project's base primitives
+ * (button, input, card, table, tabs, dialog, drawer, menu, popover, tooltip)
+ * to the relay-ui class language.
+ */
+
+@import '../components/relay-ui/vendor/relay.css';
+
+/*
+ * Semantic token bridge. relay-ui themes are keyed by `data-theme`, which the
+ * console mode provider mirrors from the resolved light/dark mode.
+ */
+html[data-ui='relay'] {
+  --background: var(--rg-canvas);
+  --foreground: var(--rg-fg);
+  --card: var(--rg-surface);
+  --card-foreground: var(--rg-fg);
+  --popover: var(--rg-surface);
+  --popover-foreground: var(--rg-fg);
+  --primary: var(--rg-accent);
+  --primary-foreground: var(--rg-on-accent);
+  --secondary: var(--rg-subtle);
+  --secondary-foreground: var(--rg-fg);
+  --muted: var(--rg-subtle);
+  --muted-foreground: var(--rg-muted);
+  --accent: var(--rg-hover);
+  --accent-foreground: var(--rg-fg);
+  --destructive: var(--rg-danger);
+  --destructive-foreground: var(--rg-surface);
+  --success: var(--rg-success);
+  --success-foreground: var(--rg-surface);
+  --warning: var(--rg-warning);
+  --warning-foreground: var(--rg-surface);
+  --info: var(--rg-info);
+  --info-foreground: var(--rg-surface);
+  --neutral: var(--rg-control-line);
+  --neutral-foreground: var(--rg-fg);
+  --border: var(--rg-line);
+  --input: var(--rg-control-line);
+  --ring: var(--rg-focus);
+  --sidebar: var(--rg-surface);
+  --sidebar-foreground: var(--rg-fg);
+  --sidebar-primary: var(--rg-accent);
+  --sidebar-primary-foreground: var(--rg-on-accent);
+  --sidebar-accent: var(--rg-hover);
+  --sidebar-accent-foreground: var(--rg-fg);
+  --sidebar-border: var(--rg-line);
+  --sidebar-ring: var(--rg-focus);
+  --table-row: var(--rg-surface);
+  --table-header: var(--rg-subtle);
+  --table-header-hover: var(--rg-hover);
+  --table-disabled: var(--rg-subtle);
+  --table-disabled-hover: var(--rg-hover);
+  --table-disabled-border: var(--rg-line);
+  --skeleton-base: var(--rg-skeleton-a);
+  --skeleton-highlight: var(--rg-skeleton-b);
+  --radius: var(--rg-radius-md);
+  --font-body: var(--rg-sans);
+}
+
+/*
+ * The new console has one coherent palette. Freeze the classic preset, font
+ * and radius axes so preferences made for the classic console do not leak
+ * into it. `body[data-*]` selectors reuse the presets' own specificity.
+ */
+html[data-ui='relay'] body,
+html[data-ui='relay'] body[data-theme-preset],
+html[data-ui='relay'] body[data-theme-font],
+html[data-ui='relay'] body[data-theme-radius] {
+  --primary: var(--rg-accent);
+  --primary-foreground: var(--rg-on-accent);
+  --secondary: var(--rg-subtle);
+  --secondary-foreground: var(--rg-fg);
+  --ring: var(--rg-focus);
+  --card: var(--rg-surface);
+  --popover: var(--rg-surface);
+  --muted: var(--rg-subtle);
+  --muted-foreground: var(--rg-muted);
+  --accent: var(--rg-hover);
+  --accent-foreground: var(--rg-fg);
+  --border: var(--rg-line);
+  --input: var(--rg-control-line);
+  --chart-1: var(--rg-accent);
+  --chart-2: var(--rg-info);
+  --chart-3: var(--rg-success);
+  --chart-4: var(--rg-warning);
+  --chart-5: var(--rg-danger);
+  --overview-accent-1: var(--rg-accent);
+  --overview-accent-2: var(--rg-info);
+  --overview-accent-3: var(--rg-success);
+  --sidebar: var(--rg-surface);
+  --sidebar-primary: var(--rg-accent);
+  --sidebar-accent: var(--rg-hover);
+  --sidebar-ring: var(--rg-focus);
+  --radius: var(--rg-radius-md);
+  --font-body: var(--rg-sans);
+}
+
+html[data-ui='relay'] body {
+  background: var(--rg-canvas);
+  color: var(--rg-fg);
+  font-family: var(--rg-sans);
+}
+
+/* ── Page shell ─────────────────────────────────────────────────────────── */
+
+html[data-ui='relay'] header {
+  border-bottom: 1px solid var(--rg-line);
+  background: color-mix(in srgb, var(--rg-canvas) 88%, transparent);
+  backdrop-filter: blur(10px);
+}
+
+/* Reset the saturated glow decorations the classic landing page ships. */
+html[data-ui='relay'] [data-slot='card'],
+html[data-ui='relay'] [data-slot='button'],
+html[data-ui='relay'] [data-slot='badge'] {
+  transition-timing-function: var(--rg-ease-out);
+}
+
+/* Host span the React wrappers render around each custom element. Keeping the
+ * line box empty stops the flex/inline defaults from adding extra height to
+ * the element the vendor styles already size. */
+html[data-ui='relay'] .rg-host {
+  line-height: 0;
+}
+
+/* ── Cards ──────────────────────────────────────────────────────────────── */
+
+html[data-ui='relay'] [data-slot='card'] {
+  gap: var(--rg-space-4);
+  padding: var(--rg-space-5);
+  border: 1px solid var(--rg-line);
+  border-radius: var(--rg-radius-md);
+  background: var(--rg-surface);
+  box-shadow: none;
+}
+html[data-ui='relay'] [data-slot='card']:hover {
+  transform: none;
+  box-shadow: none;
+}
+html[data-ui='relay'] [data-slot='card-header'],
+html[data-ui='relay'] [data-slot='card-content'] {
+  padding-inline: 0;
+}
+html[data-ui='relay'] [data-slot='card-header'] {
+  gap: var(--rg-space-1);
+}
+html[data-ui='relay'] [data-slot='card-title'] {
+  font-size: var(--rg-text-md);
+  font-weight: var(--rg-weight-bold);
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+}
+html[data-ui='relay'] [data-slot='card-description'] {
+  font-size: var(--rg-text-sm);
+  line-height: 1.55;
+}
+html[data-ui='relay'] [data-slot='card-footer'] {
+  padding: var(--rg-space-4) 0 0;
+  border-top: 1px solid var(--rg-line);
+  border-radius: 0;
+  background: none;
+}
+
+/* ── Buttons ────────────────────────────────────────────────────────────── */
+
+html[data-ui='relay'] [data-slot='button'] {
+  min-height: var(--rg-control-h);
+  padding-inline: var(--rg-space-4);
+  border: 1px solid transparent;
+  border-radius: var(--rg-radius-sm);
+  font-size: var(--rg-text-sm);
+  font-weight: var(--rg-weight-medium);
+  box-shadow: none;
+}
+html[data-ui='relay'] [data-slot='button']:active:not(:disabled) {
+  translate: 0 var(--rg-press-offset);
+}
+html[data-ui='relay'] [data-slot='button'][data-size^='icon'] {
+  padding-inline: 0;
+}
+html[data-ui='relay'] [data-slot='button'][aria-expanded='true'] {
+  background: var(--rg-hover);
+}
+
+/* ── Form controls ──────────────────────────────────────────────────────── */
+
+html[data-ui='relay'] [data-slot='input'],
+html[data-ui='relay'] [data-slot='textarea'],
+html[data-ui='relay'] [data-slot='select-trigger'],
+html[data-ui='relay'] [data-slot='native-select'] {
+  min-height: var(--rg-control-h);
+  border: 1px solid var(--rg-control-line);
+  border-radius: var(--rg-radius-sm);
+  background: var(--rg-surface);
+  font-size: var(--rg-text-md);
+}
+html[data-ui='relay'] [data-slot='input']:focus-visible,
+html[data-ui='relay'] [data-slot='textarea']:focus-visible,
+html[data-ui='relay'] [data-slot='select-trigger']:focus-visible {
+  border-color: var(--rg-focus);
+  outline: var(--rg-focus-width) solid var(--rg-focus);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+html[data-ui='relay'] [data-slot='select-content'],
+html[data-slot='popover-content'],
+html[data-slot='dropdown-menu-content'],
+html[data-slot='dropdown-menu-sub-content'] {
+  border-radius: var(--rg-radius-md);
+}
+html[data-ui='relay'] [data-slot='select-content'],
+html[data-ui='relay'] [data-slot='dropdown-menu-content'],
+html[data-ui='relay'] [data-slot='dropdown-menu-sub-content'],
+html[data-ui='relay'] [data-slot='popover-content'],
+html[data-ui='relay'] [data-slot='dialog-content'],
+html[data-ui='relay'] [data-slot='sheet-content'],
+html[data-ui='relay'] [data-slot='tooltip-content'] {
+  border: 1px solid var(--rg-line);
+  background: var(--rg-surface);
+  color: var(--rg-fg);
+  box-shadow: var(--rg-shadow-md);
+}
+html[data-ui='relay'] [data-slot='dropdown-menu-item'],
+html[data-ui='relay'] [data-slot='select-item'],
+html[data-ui='relay'] [data-slot='command-item'] {
+  border-radius: var(--rg-radius-sm);
+}
+
+/* ── Badges ─────────────────────────────────────────────────────────────── */
+
+html[data-ui='relay'] [data-slot='badge'] {
+  padding: var(--rg-space-1) var(--rg-space-2);
+  border-radius: var(--rg-radius-pill);
+  font-size: var(--rg-text-sm);
+  line-height: 1.3;
+  font-weight: var(--rg-weight-medium);
+}
+
+/* ── Tables ─────────────────────────────────────────────────────────────── */
+
+html[data-ui='relay'] [data-slot='table-container'] {
+  border-top: 1px solid var(--rg-fg);
+}
+html[data-ui='relay'] [data-slot='table-head'] {
+  padding: var(--rg-space-3);
+  border-bottom: 1px solid var(--rg-line);
+  background: var(--rg-surface);
+  color: var(--rg-muted);
+  font-size: var(--rg-text-xs);
+  font-weight: var(--rg-weight-medium);
+}
+html[data-ui='relay'] [data-slot='table-head']:first-child,
+html[data-ui='relay'] [data-slot='table-cell']:first-child {
+  padding-left: 0;
+}
+html[data-ui='relay'] [data-slot='table-head']:last-child,
+html[data-ui='relay'] [data-slot='table-cell']:last-child {
+  padding-right: 0;
+}
+html[data-ui='relay'] [data-slot='table-cell'] {
+  padding: var(--rg-space-3);
+  border-bottom: 1px solid var(--rg-line);
+  vertical-align: middle;
+}
+html[data-ui='relay'] [data-slot='table-body'] > tr {
+  height: auto;
+}
+html[data-ui='relay'] [data-slot='table-body'] > tr:last-child > td {
+  border-bottom: 0;
+}
+html[data-ui='relay'] [data-slot='table-row'] {
+  border-bottom: 0;
+  transition: background-color var(--rg-motion-fast) var(--rg-ease-out);
+}
+html[data-ui='relay'] [data-slot='table-row']:hover {
+  background: var(--rg-subtle);
+}
+
+/* ── Tabs ───────────────────────────────────────────────────────────────── */
+
+html[data-ui='relay'] [data-slot='tabs-list'] {
+  gap: var(--rg-space-4);
+  border-bottom: 1px solid var(--rg-line);
+}
+html[data-ui='relay'] [data-slot='tabs-trigger'] {
+  margin-bottom: -1px;
+  padding: var(--rg-space-2) 1px;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--rg-muted);
+  font-size: var(--rg-text-sm);
+  font-weight: var(--rg-weight-medium);
+}
+html[data-ui='relay'] [data-slot='tabs-trigger']:hover {
+  color: var(--rg-fg);
+}
+html[data-ui='relay'] [data-slot='tabs-trigger'][data-state='active'] {
+  border-bottom-color: var(--rg-accent);
+  background: none;
+  color: var(--rg-fg);
+  box-shadow: none;
+}
+
+/* ── Navigation ─────────────────────────────────────────────────────────── */
+
+html[data-ui='relay'] [data-slot='sidebar'] {
+  border-right: 1px solid var(--rg-line);
+  background: var(--rg-canvas);
+}
+html[data-ui='relay'] [data-slot='sidebar-menu-button'][data-active='true'] {
+  background: var(--rg-surface);
+  color: var(--rg-fg);
+  box-shadow: inset 0 0 0 1px var(--rg-line);
+}
+html[data-ui='relay'] [data-slot='sidebar-menu-button'] {
+  font-size: var(--rg-text-sm);
+  font-weight: var(--rg-weight-regular);
+}
+html[data-ui='relay'] [data-slot='sidebar-group-label'] {
+  color: var(--rg-muted);
+  font-size: var(--rg-text-xs);
+  font-weight: var(--rg-weight-medium);
+}
