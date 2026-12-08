@@ -23,12 +23,15 @@ package service
 import (
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	pindto "github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -243,4 +246,37 @@ func TestShouldRetryChannelErrorForcedRetryRules(t *testing.T) {
 			assert.Equal(t, test.want, ShouldRetryChannelError(test.err, test.settings))
 		})
 	}
+}
+
+// A channel-scoped forced retry is the operator's own retry rule. It must not
+// be starved by the request-wide attempt budget: a request whose earlier
+// attempts already used every global retry would otherwise give up on the
+// error the rule names and hand that error to the client. Hard stops still win,
+// because a pinned channel or an unrepeatable request cannot be retried at all.
+func TestShouldRetryRelayErrorForcedChannelRetrySurvivesExhaustedBudget(t *testing.T) {
+	forced := &dto.ChannelOtherSettings{
+		AutomaticRetryOverrideEnabled: true,
+		AutomaticRetryStatusCodes:     "400-499",
+	}
+	forbidden := types.NewErrorWithStatusCode(errors.New("forbidden"), types.ErrorCodeBadResponseStatusCode, http.StatusForbidden)
+	gin.SetMode(gin.TestMode)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+
+	assert.True(t, ShouldRetryRelayError(c, forbidden, 0, forced),
+		"a matching forced retry keeps its attempt after the global budget is exhausted")
+	assert.False(t, ShouldRetryRelayError(c, forbidden, 0, &dto.ChannelOtherSettings{}),
+		"without the override an exhausted budget still stops the request")
+
+	// The decision log names the rule that allowed the attempt.
+	assert.Equal(t, PolicyDecision{Action: "retry", Reason: "channel_forced_retry", Source: "channel"}, DecideRelayRetry(c, forbidden, 0, forced))
+	// Without the rule the budget remains the reason to stop.
+	assert.Equal(t, PolicyDecision{Action: "stop", Reason: "attempt_budget_exhausted", Source: "global"}, DecideRelayRetry(c, forbidden, 0, nil))
+
+	// A non-repeatable error is not revived by the rule.
+	assert.False(t, ShouldRetryRelayError(c, types.NewError(errors.New("bad request"), types.ErrorCodeInvalidRequest, types.ErrOptionWithSkipRetry()), 0, forced))
+
+	// Neither is a pinned single-attempt channel.
+	pinned, _ := gin.CreateTestContext(httptest.NewRecorder())
+	GetChannelConstraints(pinned).AddPin(pindto.ChannelPin{ChannelId: 1, Source: pindto.PinSourceToken, Rank: pindto.PinRankToken, RetryMode: pindto.PinRetrySingleAttempt})
+	assert.False(t, ShouldRetryRelayError(pinned, forbidden, 0, forced))
 }

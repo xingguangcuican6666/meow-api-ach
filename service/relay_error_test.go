@@ -164,7 +164,7 @@ func TestDecideRelayRetryReasons(t *testing.T) {
 			if tc.setup != nil {
 				tc.setup(c)
 			}
-			decision := DecideRelayRetry(c, tc.err, tc.retries)
+			decision := DecideRelayRetry(c, tc.err, tc.retries, nil)
 			assert.Equal(t, tc.want, decision)
 			assert.Equal(t, tc.want.Action == "retry", ShouldRetryRelayError(c, tc.err, tc.retries, nil))
 		})
@@ -194,7 +194,7 @@ func TestRequestPolicyEventsReachLogAdminInfo(t *testing.T) {
 	state := RequestPolicy(c)
 	state.BeginAttempt(&model.Channel{Id: 7}, "default")
 	apiErr := types.NewOpenAIError(errors.New("invalid credential"), types.ErrorCodeBadResponseStatusCode, http.StatusUnauthorized)
-	RecordPolicyFailure(c, 7, apiErr, DecideRelayRetry(c, apiErr, 0))
+	RecordPolicyFailure(c, 7, apiErr, DecideRelayRetry(c, apiErr, 0, nil))
 
 	failed := model.NewLogOther()
 	AppendRelayLogAdminInfo(c, nil, failed)
@@ -208,7 +208,7 @@ func TestRequestPolicyEventsReachLogAdminInfo(t *testing.T) {
 	assert.Equal(t, PolicyDecision{Action: "stop", Reason: "attempt_budget_exhausted", Source: "global"}, events[2].Decision)
 	assert.Equal(t, "channel_disable_requested", events[2].Health, "the health entry follows the automatic disable rules")
 	common.SetContextKey(c, constant.ContextKeyChannelIsMultiKey, true)
-	RecordPolicyFailure(c, 7, apiErr, DecideRelayRetry(c, apiErr, 0))
+	RecordPolicyFailure(c, 7, apiErr, DecideRelayRetry(c, apiErr, 0, nil))
 	assert.Equal(t, "key_disable_requested", state.Events()[4].Health)
 
 	state.BeginAttempt(&model.Channel{Id: 8}, "default")
@@ -229,4 +229,24 @@ func TestRequestPolicyEventsReachLogAdminInfo(t *testing.T) {
 	other := model.NewLogOther()
 	AppendRelayLogAdminInfo(untouched, nil, other)
 	assert.NotContains(t, other.Snapshot()["admin_info"], "request_policy", "requests without decisions do not carry an empty record")
+}
+
+// A channel's forced-retry rule repeats the errored attempt on the channel that
+// dispatched it, so the caller must keep that channel instead of selecting a
+// new one. The decision names the rule, which is what the retry loop reads to
+// hold the channel and to grant the attempt beyond the global budget.
+func TestShouldRetryRelayErrorForcedRetryNamesTheRule(t *testing.T) {
+	forced := &kitdto.ChannelOtherSettings{
+		AutomaticRetryOverrideEnabled: true,
+		AutomaticRetryStatusCodes:     "400-499",
+	}
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	forbidden := types.NewErrorWithStatusCode(errors.New("forbidden"), types.ErrorCodeBadResponseStatusCode, http.StatusForbidden)
+
+	decision := DecideRelayRetry(c, forbidden, 2, forced)
+	assert.Equal(t, PolicyDecision{Action: "retry", Reason: "channel_forced_retry", Source: "channel"}, decision)
+
+	// The global status rule keeps its own reason, so a caller can tell the two
+	// retry sources apart.
+	assert.Equal(t, "retry_status_matched", DecideRelayRetry(c, forbidden, 2, nil).Reason)
 }

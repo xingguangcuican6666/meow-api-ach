@@ -184,13 +184,21 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	// attemptedOnce marks the very first upstream attempt of the request, the
 	// only one that feeds the per-user channel breaker.
 	attemptedOnce := false
+	// channelForcedAttempt marks an attempt granted by the selected channel's
+	// own forced-retry rule after the global retry budget was spent. The
+	// channel is kept for it: the rule asks to repeat the error on the channel
+	// that produced it, and selection would only move the request elsewhere.
+	// The rule never grants more extra attempts than the global budget does, so
+	// a channel that keeps failing cannot hold the request forever.
+	channelForcedAttempt := false
+	channelForcedRetries := 0
 
-	for ; retryParam.GetRetry() <= model.CurrentRequestPolicy().Routing.RetryTimes; retryParam.IncreaseRetry() {
+	for ; retryParam.GetRetry() <= model.CurrentRequestPolicy().Routing.RetryTimes || channelForcedAttempt; retryParam.IncreaseRetry() {
 		relayInfo.StreamStatus = nil
 		relayInfo.PerformanceBusinessRejection = false
 		relayInfo.PerformanceOutputTokens = 0
 		relayInfo.RetryIndex = retryParam.GetRetry()
-		if !retrySameChannel || channel == nil {
+		if !channelForcedAttempt && (!retrySameChannel || channel == nil) {
 			selectedChannel, channelErr := getChannel(c, relayInfo, retryParam)
 			if channelErr != nil {
 				if retryParam.Attempted() && newAPIError != nil {
@@ -324,7 +332,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		if disabledNow {
 			autoDisabledError = newAPIError
 		}
-		decision := service.DecideRelayRetry(c, newAPIError, model.CurrentRequestPolicy().Routing.RetryTimes-retryParam.GetRetry())
+		decision := service.DecideRelayRetry(c, newAPIError, model.CurrentRequestPolicy().Routing.RetryTimes-retryParam.GetRetry(), &channelSettings)
 		service.RecordPolicyFailure(c, channel.Id, newAPIError, decision)
 
 		// A failed mapping-queue entry moves to the next one on the same
@@ -352,8 +360,20 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 
 		retrySameChannel = types.IsEmptyResponseRetryError(newAPIError) && helper.EmptyResponseRetryInPlaceEnabled(relayInfo)
 
+		forcedRetry := !retrySameChannel && service.ShouldRetryChannelError(newAPIError, &channelSettings)
+		forcedBudget := retryParam.GetRetry() >= model.CurrentRequestPolicy().Routing.RetryTimes &&
+			channelForcedRetries < model.CurrentRequestPolicy().Routing.RetryTimes
 		if !service.ShouldRetryRelayError(c, newAPIError, model.CurrentRequestPolicy().Routing.RetryTimes-retryParam.GetRetry(), &channelSettings) {
 			break
+		}
+		if len(modelMappingQueue) > 0 {
+			continue
+		}
+		// A forced retry may grant attempts beyond the global budget; the next
+		// failure re-evaluates the rule from scratch.
+		channelForcedAttempt = forcedRetry && forcedBudget
+		if channelForcedAttempt {
+			channelForcedRetries++
 		}
 	}
 
@@ -1129,7 +1149,7 @@ func decideTaskRetry(c *gin.Context, taskErr *taskdto.TaskError, retryTimes int)
 	}
 	stop := service.PolicyDecision{Action: "stop", Source: "system"}
 	retry := service.PolicyDecision{Action: "retry", Reason: "retry_status_matched", Source: "system"}
-	decision := service.DecideRelayRetry(c, taskSubmissionAPIError(taskErr), retryTimes)
+	decision := service.DecideRelayRetry(c, taskSubmissionAPIError(taskErr), retryTimes, nil)
 	switch decision.Reason {
 	case "strict_session", "pinned_channel", "attempt_budget_exhausted":
 		return decision

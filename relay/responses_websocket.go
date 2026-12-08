@@ -389,7 +389,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 						service.RecordUserChannelFailure(userId, channel.Id, string(apiErr.GetErrorCode()), apiErr.Error())
 					}
 				}
-				decision := service.DecideRelayRetry(c, apiErr, appmodel.CurrentRequestPolicy().Routing.RetryTimes-retry.GetRetry())
+				decision := service.DecideRelayRetry(c, apiErr, appmodel.CurrentRequestPolicy().Routing.RetryTimes-retry.GetRetry(), &channelSettings)
 				service.RecordPolicyFailure(c, channel.Id, apiErr, decision)
 				service.ProcessChannelError(c, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, info.ApiKey, channel.GetAutoBan()), apiErr, &channelSettings, true, info)
 				if service.ShouldRetryRelayError(c, apiErr, appmodel.CurrentRequestPolicy().Routing.RetryTimes-retry.GetRetry(), &channelSettings) {

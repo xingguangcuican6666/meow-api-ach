@@ -19,7 +19,10 @@ import (
 
 // DecideRelayRetry is the single retry decision for relay attempts. The reason
 // is recorded in the request policy decision events of the log details.
-func DecideRelayRetry(c *gin.Context, err *types.NewAPIError, retryTimes int) PolicyDecision {
+// channelSettings carries the selected channel's forced-retry rule, which the
+// global attempt budget does not replace; callers that only need the decision
+// pass nil.
+func DecideRelayRetry(c *gin.Context, err *types.NewAPIError, retryTimes int, channelSettings *dto.ChannelOtherSettings) PolicyDecision {
 	if err == nil {
 		return PolicyDecision{Action: "stop", Reason: "request_completed", Source: "system"}
 	}
@@ -40,6 +43,12 @@ func DecideRelayRetry(c *gin.Context, err *types.NewAPIError, retryTimes int) Po
 		return PolicyDecision{Action: "stop", Reason: "non_retryable_error", Source: "system"}
 	}
 	if retryTimes <= 0 {
+		// The global budget bounds the automatic status-code retry, not the
+		// operator's own per-channel rule: a channel that asks to retry every
+		// 400-499 must not lose the attempt because earlier retries were spent.
+		if ShouldRetryChannelError(err, channelSettings) {
+			return PolicyDecision{Action: "retry", Reason: "channel_forced_retry", Source: "channel"}
+		}
 		return PolicyDecision{Action: "stop", Reason: "attempt_budget_exhausted", Source: "global"}
 	}
 	code := err.StatusCode
@@ -53,6 +62,11 @@ func DecideRelayRetry(c *gin.Context, err *types.NewAPIError, retryTimes int) Po
 		return PolicyDecision{Action: "stop", Reason: "system_retry_exclusion", Source: "system"}
 	}
 	if operation_setting.ShouldRetryByStatusCode(code) {
+		// A matching channel rule is what keeps the request on the channel and
+		// may grant the attempt beyond the budget, so it is named first.
+		if ShouldRetryChannelError(err, channelSettings) {
+			return PolicyDecision{Action: "retry", Reason: "channel_forced_retry", Source: "channel"}
+		}
 		return PolicyDecision{Action: "retry", Reason: "retry_status_matched", Source: "global"}
 	}
 	return PolicyDecision{Action: "stop", Reason: "status_not_retryable", Source: "global"}
@@ -63,7 +77,7 @@ func DecideRelayRetry(c *gin.Context, err *types.NewAPIError, retryTimes int) Po
 // authoritative; otherwise the channel-scoped forced retry and empty-response
 // retry-in-place rule may still request a retry.
 func ShouldRetryRelayError(c *gin.Context, openaiErr *types.NewAPIError, retryTimes int, channelSettings *dto.ChannelOtherSettings) bool {
-	decision := DecideRelayRetry(c, openaiErr, retryTimes)
+	decision := DecideRelayRetry(c, openaiErr, retryTimes, channelSettings)
 	if decision.Action == "retry" {
 		return true
 	}
