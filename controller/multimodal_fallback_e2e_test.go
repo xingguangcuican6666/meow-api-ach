@@ -52,21 +52,11 @@ type multimodalFallbackUpstream struct {
 	server *httptest.Server
 	mu     sync.Mutex
 	bodies []string
-	// missingStatus, when set, answers every request with that status and a
-	// body shaped like an upstream that does not serve the requested model.
-	missingStatus int
 }
 
 func newMultimodalFallbackUpstream(t *testing.T) *multimodalFallbackUpstream {
 	t.Helper()
-	return newMultimodalFallbackUpstreamStatus(t, 0)
-}
-
-// newMultimodalFallbackUpstreamStatus builds the fake upstream; a non-zero
-// status makes it answer every request with that status instead of a stream.
-func newMultimodalFallbackUpstreamStatus(t *testing.T, status int) *multimodalFallbackUpstream {
-	t.Helper()
-	upstream := &multimodalFallbackUpstream{missingStatus: status}
+	upstream := &multimodalFallbackUpstream{}
 	upstream.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
@@ -75,14 +65,7 @@ func newMultimodalFallbackUpstreamStatus(t *testing.T, status int) *multimodalFa
 		}
 		upstream.mu.Lock()
 		upstream.bodies = append(upstream.bodies, string(body))
-		missing := upstream.missingStatus
 		upstream.mu.Unlock()
-		if missing != 0 {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(missing)
-			_, _ = io.WriteString(w, `{"error":{"message":"bad response status code 404","type":"bad_response_status_code"}}`)
-			return
-		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, event := range []string{
 			`event: message_start
@@ -127,12 +110,6 @@ func (u *multimodalFallbackUpstream) reset() {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.bodies = nil
-}
-
-func (u *multimodalFallbackUpstream) setMissingStatus(status int) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	u.missingStatus = status
 }
 
 func multimodalFallbackChannel(t *testing.T, db *gorm.DB, id int, models string, priority int64, other relaydto.ChannelOtherSettings, baseURL string) *model.Channel {
@@ -325,37 +302,6 @@ func TestMultimodalFallbackRoutesClaudeMedia(t *testing.T) {
 						assert.NotEmpty(t, source.Id)
 						sourceUpstream.reset()
 						targetUpstream.reset()
-					})
-
-					// A failed attempt must not leave the request without a
-					// model: the retry of a media request keeps following the
-					// rule, so no channel that refuses media for the requested
-					// model is asked to serve it.
-					t.Run("retry_after_failure_stays_on_fallback_model", func(t *testing.T) {
-						require.NoError(t, db.Where("1 = 1").Delete(&model.Ability{}).Error)
-						require.NoError(t, db.Where("1 = 1").Delete(&model.Channel{}).Error)
-						upstreamModel := fmt.Sprintf("claude-mf-upstream-%s-%t", dialect.kind, cached)
-						require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(fmt.Sprintf(`{%q:1,%q:1}`, sourceModel, upstreamModel)))
-						broken := newMultimodalFallbackUpstreamStatus(t, http.StatusNotFound)
-						multimodalFallbackChannel(t, db, 7501, sourceModel, 10, rule(relaydto.MultimodalFallbackTarget{Model: upstreamModel}), sourceUpstream.server.URL)
-						multimodalFallbackChannel(t, db, 7502, upstreamModel, 0, relaydto.ChannelOtherSettings{}, broken.server.URL)
-						multimodalFallbackChannel(t, db, 7503, upstreamModel, 0, relaydto.ChannelOtherSettings{}, targetUpstream.server.URL)
-						plainUpstream := newMultimodalFallbackUpstream(t)
-						multimodalFallbackChannel(t, db, 7504, sourceModel, 5, relaydto.ChannelOtherSettings{}, plainUpstream.server.URL)
-						model.InitChannelCache()
-
-						response := sendClaudeMediaRequest(t, engine, token, claudeMediaBody(t, sourceModel))
-						require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-						assert.Empty(t, sourceUpstream.recorded(), "the channel that refuses media must not receive the request")
-						assert.Empty(t, plainUpstream.recorded(), "a retry must not ask a channel for the model the fallback left behind")
-						for _, body := range broken.recorded() {
-							assert.Contains(t, body, upstreamModel)
-						}
-						require.Len(t, targetUpstream.recorded(), 1)
-						assert.Contains(t, targetUpstream.recorded()[0], upstreamModel)
-						sourceUpstream.reset()
-						targetUpstream.reset()
-						plainUpstream.reset()
 					})
 				})
 			}

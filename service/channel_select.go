@@ -255,7 +255,6 @@ func resolveMultimodalFallbackChannel(param *RetryParam, filters []dto.ChannelFi
 		}
 	}
 	targets := multimodalFallbackTargets(source, param.ModelName)
-	logger.LogDebug(param.Ctx, "multimodal|resolve id=%s model=%s retry=%d source=%d targets=%d", common.GetContextKeyString(param.Ctx, common.RequestIdKey), param.ModelName, param.GetRetry(), source.Id, len(targets))
 	if len(targets) == 0 {
 		return nil, "", nil
 	}

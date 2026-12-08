@@ -25,7 +25,6 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
-	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relaydto "github.com/QuantumNous/new-api/relaykit/dto"
@@ -71,7 +70,6 @@ func RequestHasMultimodalContent(c *gin.Context) bool {
 	}
 	has := detectMultimodalBody(c)
 	common.SetContextKey(c, constant.ContextKeyRequestHasMultimodal, has)
-	logger.LogDebug(c, "multimodal|detect id=%s has_media=%t path=%s", c.GetString(common.RequestIdKey), has, c.Request.URL.Path)
 	return has
 }
 
@@ -153,7 +151,6 @@ func detectMultimodalBody(c *gin.Context) bool {
 	}
 	storage, err := common.GetBodyStorage(c)
 	if err != nil {
-		logger.LogDebug(c, "multimodal|detect-storage-error id=%s err=%v", c.GetString(common.RequestIdKey), err)
 		return false
 	}
 	body, err := storage.Bytes()
