@@ -263,6 +263,28 @@ func TestMultimodalFallbackRoutesClaudeMedia(t *testing.T) {
 						targetUpstream.reset()
 					})
 
+					// The gateway routes suffixed spellings of a model to the same
+					// channel, so a rule written for the base model must also cover
+					// them.
+					t.Run("suffixed_model_takes_fallback", func(t *testing.T) {
+						require.NoError(t, db.Where("1 = 1").Delete(&model.Ability{}).Error)
+						require.NoError(t, db.Where("1 = 1").Delete(&model.Channel{}).Error)
+						multimodalFallbackChannel(t, db, 7401, sourceModel, 10, rule(relaydto.MultimodalFallbackTarget{Model: targetModel}), sourceUpstream.server.URL)
+						multimodalFallbackChannel(t, db, 7402, targetModel, 0, relaydto.ChannelOtherSettings{}, targetUpstream.server.URL)
+						model.InitChannelCache()
+
+						for _, requested := range []string{sourceModel + "-thinking", sourceModel + "@thinking:on"} {
+							response := sendClaudeMediaRequest(t, engine, token, claudeMediaBody(t, requested))
+							require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+							sourceBodies, targetBodies := sourceUpstream.recorded(), targetUpstream.recorded()
+							assert.Empty(t, sourceBodies, "requested model %q: source channel must not receive the media request", requested)
+							require.Len(t, targetBodies, 1, "requested model %q: target upstream must receive the request", requested)
+							assert.Contains(t, targetBodies[0], targetModel)
+							sourceUpstream.reset()
+							targetUpstream.reset()
+						}
+					})
+
 					// A text-only context keeps using the channel that declared the rule.
 					t.Run("text_stays", func(t *testing.T) {
 						require.NoError(t, db.Where("1 = 1").Delete(&model.Ability{}).Error)

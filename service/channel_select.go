@@ -251,7 +251,7 @@ func resolveMultimodalFallbackChannel(param *RetryParam, filters []dto.ChannelFi
 			return nil, "", nil
 		}
 	}
-	targets := source.GetOtherSettings().MultimodalFallback.TargetsForModel(param.ModelName)
+	targets := multimodalFallbackTargets(source, param.ModelName)
 	if len(targets) == 0 {
 		return nil, "", nil
 	}

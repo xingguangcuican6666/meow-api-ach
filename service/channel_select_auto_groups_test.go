@@ -1145,6 +1145,40 @@ func TestCacheGetRandomSatisfiedChannelReroutesModelOnlyFallbackTarget(t *testin
 	assert.Empty(t, common.GetContextKeyString(missing.Ctx, constant.ContextKeyMultimodalFallbackModel))
 }
 
+func TestCacheGetRandomSatisfiedChannelMatchesFallbackRuleByBaseModelName(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	setupModelOperatorSetting(t)
+	resetChannelHealthForTest(t)
+	const modelName = "claude-multimodal-named-model"
+	const targetModel = "claude-multimodal-named-target"
+	// The requested model carries a reasoning spelling; the channel cache folds
+	// it onto the base model, so the request lands on the channel that declares
+	// the rule for the base model.
+	createChannelSelectAutoGroupsChannelAt(t, db, 2791, "default", modelName, 40, 100)
+	createChannelSelectAutoGroupsChannelAt(t, db, 2792, "default", targetModel, 10, 100)
+	setChannelMultimodalFallback(t, db, 2791, dto.MultimodalFallbackRule{
+		Model:   modelName,
+		Targets: []dto.MultimodalFallbackTarget{{Model: targetModel}},
+	})
+	model.InitChannelCache()
+
+	for _, requested := range []string{modelName + "@thinking:on", modelName + "-thinking"} {
+		param := newMultimodalFallbackParam("default", requested, true)
+		channel, _, err := CacheGetRandomSatisfiedChannel(param)
+		require.NoError(t, err)
+		require.NotNil(t, channel, "requested model %q must take the rule of its base model", requested)
+		assert.Equal(t, 2792, channel.Id)
+		assert.Equal(t, targetModel, common.GetContextKeyString(param.Ctx, constant.ContextKeyMultimodalFallbackModel))
+
+		// A text-only request in the same spelling keeps the declaring channel.
+		textOnly := newMultimodalFallbackParam("default", requested, false)
+		channel, _, err = CacheGetRandomSatisfiedChannel(textOnly)
+		require.NoError(t, err)
+		require.NotNil(t, channel)
+		assert.Equal(t, 2791, channel.Id)
+	}
+}
+
 // The distributor selects a channel before any attempt exists, so the first
 // attempt of a media request starts from a fresh RetryParam: it has no attempt
 // history and no selected source channel. The rule must still apply.

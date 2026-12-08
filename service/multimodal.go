@@ -27,6 +27,8 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	relaydto "github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 )
@@ -99,10 +101,45 @@ func ApplyMultimodalFallbackModel(c *gin.Context, info *relaycommon.RelayInfo) {
 // model keep receiving multimodal requests; a text-only context may use the
 // channel again.
 func modelAvoidsMultimodalChannels(channel *model.Channel, modelName string) bool {
+	return len(multimodalFallbackTargets(channel, modelName)) > 0
+}
+
+// multimodalFallbackTargets returns the channel's fallback targets for the
+// requested model. Channel selection and model pricing fold
+// "model@thinking:on" and the legacy "-thinking"/effort spellings onto the
+// base model, so a rule written for the base model must cover those requests
+// too; otherwise a media request served through a suffixed spelling stays on
+// the channel that cannot accept it. The requested spelling wins, then the
+// routing-matching name, then the wildcard-matching name, so an explicit rule
+// is never shadowed by a broader one.
+func multimodalFallbackTargets(channel *model.Channel, modelName string) []relaydto.MultimodalFallbackTarget {
 	if channel == nil {
-		return false
+		return nil
 	}
-	return len(channel.GetOtherSettings().MultimodalFallback.TargetsForModel(modelName)) > 0
+	config := channel.GetOtherSettings().MultimodalFallback
+	if config == nil {
+		return nil
+	}
+	if targets := config.TargetsForModel(modelName); len(targets) > 0 {
+		return targets
+	}
+	seen := make(map[string]struct{}, 2)
+	for _, candidate := range []string{
+		ratio_setting.RoutingMatchModelName(modelName),
+		ratio_setting.FormatMatchingModelName(modelName),
+	} {
+		if candidate == "" || candidate == modelName {
+			continue
+		}
+		if _, dup := seen[candidate]; dup {
+			continue
+		}
+		seen[candidate] = struct{}{}
+		if targets := config.TargetsForModel(candidate); len(targets) > 0 {
+			return targets
+		}
+	}
+	return nil
 }
 
 // detectMultimodalBody scans the cached JSON body for the conversation
