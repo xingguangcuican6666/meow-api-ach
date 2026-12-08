@@ -157,6 +157,17 @@ func TestModelMappedHelperKeepsMultimodalFallbackModel(t *testing.T) {
 	info.ChannelMeta = &relaycommon.ChannelMeta{UpstreamModelName: fallback, IsModelMapped: true}
 
 	require.NoError(t, ModelMappedHelper(c, info, request))
-	assert.Equal(t, fallback, info.UpstreamModelName)
-	assert.Equal(t, fallback, request.Model)
+	assert.Equal(t, "upstream-fallback", info.UpstreamModelName)
+	assert.Equal(t, "upstream-fallback", request.Model)
+	assert.True(t, info.IsModelMapped)
+
+	// Without a mapping for the fallback model the fallback model is sent as is.
+	c2, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c2.Set("model_mapping", `{"client-model":"client-model"}`)
+	common.SetContextKey(c2, constant.ContextKeyMultimodalFallbackModel, fallback)
+	request2 := &dto.GeneralOpenAIRequest{Model: requested}
+	info2 := &relaycommon.RelayInfo{OriginModelName: requested}
+	require.NoError(t, ModelMappedHelper(c2, info2, request2))
+	assert.Equal(t, fallback, info2.UpstreamModelName)
+	assert.Equal(t, fallback, request2.Model)
 }

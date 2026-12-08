@@ -100,10 +100,21 @@ func ModelMappedHelper(c *gin.Context, info *relaycommon.RelayInfo, request dto.
 			return fmt.Errorf("unmarshal_model_mapping_failed")
 		}
 
+		// The request left its requested model under a channel's multimodal
+		// fallback rule: the upstream of this attempt serves the fallback
+		// model, so the mapping chain starts there. A target channel that only
+		// serves the fallback model rejects the requested one, and a mapping
+		// that folded the fallback model back onto the requested model would
+		// undo the rule.
+		fallbackModel := rootcommon.GetContextKeyString(c, constant.ContextKeyMultimodalFallbackModel)
+		chainStart := info.OriginModelName
+		if fallbackModel != "" {
+			chainStart = fallbackModel
+		}
 		// 支持链式模型重定向，最终使用链尾的模型。Values that are mapping
 		// queues (JSON arrays) decode to no string here and are driven by the
 		// per-attempt queue override instead.
-		currentModel := info.OriginModelName
+		currentModel := chainStart
 		visitedModels := map[string]bool{
 			currentModel: true,
 		}
@@ -122,8 +133,8 @@ func ModelMappedHelper(c *gin.Context, info *relaycommon.RelayInfo, request dto.
 				// 模型重定向循环检测，避免无限循环
 				if visitedModels[mappedModel] {
 					if mappedModel == currentModel {
-						if currentModel == info.OriginModelName {
-							info.IsModelMapped = false
+						if currentModel == chainStart {
+							info.IsModelMapped = fallbackModel != ""
 							break
 						}
 
@@ -139,19 +150,15 @@ func ModelMappedHelper(c *gin.Context, info *relaycommon.RelayInfo, request dto.
 				break
 			}
 		}
-		if info.IsModelMapped {
+		if info.IsModelMapped || fallbackModel != "" {
 			info.UpstreamModelName = currentModel
 		}
 	}
 
-	// The request left its requested model under a channel's multimodal
-	// fallback rule. The upstream of every later attempt serves the fallback
-	// model, so the mapping may translate that model but must never pull the
-	// request back to the requested one: the target channel refuses media for
-	// the requested model, and the requested model would fail there with
-	// "model not found" while the fallback model is the one it serves.
+	// A fallback model stays the upstream model even when the channel declares
+	// no mapping for it.
 	if fallbackModel := rootcommon.GetContextKeyString(c, constant.ContextKeyMultimodalFallbackModel); fallbackModel != "" &&
-		info.UpstreamModelName != fallbackModel {
+		info.UpstreamModelName == info.OriginModelName {
 		info.UpstreamModelName = fallbackModel
 		info.IsModelMapped = true
 	}
