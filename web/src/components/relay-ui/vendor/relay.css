@@ -1,6 +1,5 @@
 @import url('./tokens.css');
-@import url('./relay-core.css');
-@import url('./relay-overlay.css');
+@import url('./advanced.css');
 
 .rg-button,
 .rg-input,

@@ -1,5 +1,8 @@
 /*
-Copyright (C) 2023-2026 QuantumNous
+Copyright (C) 2023-2026 xingguangcuican6666
+
+This file is part of new-api, which is licensed under the GNU Affero General
+Public License v3.0. Original project: https://github.com/QuantumNous/new-api
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU Affero General Public License as
@@ -13,13 +16,13 @@ GNU Affero General Public License for more details.
 
 You should have received a copy of the GNU Affero General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
-
-For commercial licensing, please contact support@quantumnous.com
 */
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+import { ConsoleShell } from '@/components/console-shell'
 import {
   ConsoleModeProvider,
   useConsoleMode,
@@ -40,7 +43,24 @@ function ModeControls() {
       <button type='button' onClick={() => setMode('relay')}>
         Relay
       </button>
+      <SearchInput />
+      <ConsoleShell>
+        <button type='button'>Page action</button>
+      </ConsoleShell>
     </>
+  )
+}
+
+// A controlled field whose value must survive a console switch: both consoles
+// render the same route tree, so switching must not remount the page.
+function SearchInput() {
+  const [value, setValue] = useState('')
+  return (
+    <input
+      aria-label='Search'
+      value={value}
+      onChange={(event) => setValue(event.target.value)}
+    />
   )
 }
 
@@ -140,5 +160,26 @@ describe('console mode', () => {
     await user.keyboard('{Meta>}{Shift>}C{/Shift}{/Meta}')
     expect(screen.getByLabelText('Console mode')).toHaveTextContent('classic')
     expect(localStorage.getItem(CONSOLE_MODE_STORAGE_KEY)).toBeNull()
+  })
+
+  it('keeps the same page frame and route content mounted across the switch', async () => {
+    const user = userEvent.setup()
+
+    const view = render(<Fixture />)
+    await user.type(screen.getByLabelText('Search'), 'gpt-5')
+
+    const classicFrame = view.container.querySelector('[data-console]')
+    expect(classicFrame).toHaveAttribute('data-console', 'classic')
+    expect(screen.getByRole('button', { name: 'Page action' })).toBeVisible()
+
+    await user.keyboard('{Control>}{Shift>}C{/Shift}{/Control}')
+
+    expect(view.container.querySelector('[data-console]')).toHaveAttribute(
+      'data-console',
+      'relay'
+    )
+    expect(screen.getByRole('button', { name: 'Page action' })).toBeVisible()
+    // Same route instance, not a remount: typed state survives the switch.
+    expect(screen.getByLabelText('Search')).toHaveValue('gpt-5')
   })
 })

@@ -1,50 +1,90 @@
 /*
-relay-ui 0.2.1 — Web Components and native controls for an AI gateway console.
+relay-ui 0.3.0 — Web Components and native controls for an AI gateway console.
 
-Vendored verbatim from the "relay-ui-0.2.0" package supplied by the project
-owner (package reports version 0.2.1). Files: tokens.css, relay.css,
-relay-core.css, relay-overlay.css, relay.js, pages.js.
+Vendored from the "relay-ui-0.3.0" package supplied by the project owner.
+Files: tokens.css, relay.css, advanced.css, relay.js.
 
-Modifications in this file are limited to making user-facing strings and
-number formatting injectable through RelayUI.configure(), so the host project
-i18n (and locale-aware number formatting) stays authoritative. Visual styles
-and component behavior are unchanged.
+Modifications are limited to making user-facing strings and number/collation
+locale injectable through RelayUI.configure(), so the host project i18n and
+locale-aware formatting stay authoritative. Visual styles and component
+behavior are unchanged. The host must call configure() before components
+render their labels; English defaults apply until then.
 */
 ;(() => {
   'use strict'
-  // Translated strings and the number locale are injected by the host through
-  // RelayUI.configure(). These defaults only apply before the first configure().
+  if (window.RelayUI?.version === '0.3.0') return
+  // Host-provided labels and locale. The host injects translated strings through
+  // RelayUI.configure(); these English defaults only apply before the first call.
   const defaultLabels = {
+    copied: 'Copied!',
+    copyFailedHint: 'Copy failed, select the text manually',
     chat: 'Chat model',
     embedding: 'Embedding model',
     vision: 'Vision model',
-    model: 'Model',
     noModel: 'No model selected',
     noKey: 'API key not configured',
     showKey: 'Show API key',
     hideKey: 'Hide API key',
     copyKey: 'Copy API key',
-    copied: 'Copied!',
-    copyFailed: 'Failed to copy',
     quotaLabel: 'Token quota',
+    quotaUnit: 'tokens',
     noLimit: 'No limit set',
     healthy: 'Available',
     degraded: 'High latency',
     offline: 'Offline',
     unknown: 'Not tested',
     unnamedChannel: 'Unnamed channel',
-    copyCode: 'Copy code',
     codeLanguage: 'CODE',
+    copyCode: 'Copy code',
+    perPage: 'Per page',
+    previousPage: 'Previous page',
+    nextPage: 'Next page',
+    pageRange: '{from}\u2013{to} / {total} total',
+    pageEmpty: '0 total',
+    pagination: 'Pagination',
+    paginationFor: '{label} pagination',
+    searchRecords: 'Search records',
+    sortBy: 'Sort by {column}',
+    selectAllRows: 'Select all rows on this page',
+    selectRow: 'Select row',
+    selectRowNamed: 'Select {name}',
+    dataTable: 'Data table',
+    tableScrollable: '{label}, scrolls horizontally',
+    loading: 'Loading\u2026',
+    loadFailed: 'Failed to load',
+    retry: 'Retry',
+    noMatches: 'No matching records',
+    noRecords: 'No records',
+    selectedCount: '{count} selected',
+    tabs: 'Tabs',
+    closeNotification: 'Close notification',
+    invalidFormat: 'Check the input format',
+    fieldRequired: 'Fill in this field',
+    rangeUnder: 'Must be at least {value}',
+    rangeOver: 'Must be at most {value}',
   }
-  let labels = defaultLabels
-  let numberLocale = 'en'
-  let numberFormat = new Intl.NumberFormat(numberLocale, {
-    maximumFractionDigits: 2,
-  })
-  function label(key) {
-    return Object.hasOwn(labels, key) ? labels[key] : defaultLabels[key]
+  let labels = {}
+  let numberFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 2 })
+  let collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
+  // The host configures labels and locale after the script loads, so every
+  // mounted component has to redraw the strings it already rendered.
+  const mounted = new Set()
+  function L(key, values) {
+    const template = Object.hasOwn(labels, key)
+      ? labels[key]
+      : defaultLabels[key]
+    if (!values) return template
+    return template.replace(/\{(\w+)\}/g, (match, name) =>
+      Object.hasOwn(values, name) ? String(values[name]) : match
+    )
   }
   const icons = {
+    table:
+      '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M9 9v11"/>',
+    card: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M6 9h6M6 14h12"/>',
+    edit: '<path d="m4 16-1 5 5-1L20 8l-4-4zM13.5 6.5l4 4"/>',
+    power: '<path d="M12 2v9M7 5.5a8 8 0 1 0 10 0"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.2"/>',
     grid: '<rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/>',
     layers: '<path d="m3 8 9-5 9 5-9 5-9-5Zm0 4 9 5 9-5M3 16l9 5 9-5"/>',
     guide:
@@ -87,40 +127,6 @@ and component behavior are unchanged.
     terminal:
       '<rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="m6.5 9 3 3-3 3m6 0h4"/>',
     hash: '<path d="M9 3 6 21m12-18-3 18M3.5 9h17m-18 6h17"/>',
-    chevron: '<path d="m7 9.5 5 5 5-5"/>',
-    chevronLeft: '<path d="m14.5 6-6 6 6 6"/>',
-    chevronRight: '<path d="m9.5 6 6 6-6 6"/>',
-    more: '<circle cx="5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.3" fill="currentColor" stroke="none"/>',
-    trash:
-      '<path d="M4 6.5h16M9.5 6.5V4.5h5v2M6 6.5l1 13.5h10l1-13.5M10 10.5v6m4-6v6"/>',
-    edit: '<path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17zM13.5 7l3 3"/>',
-    filter: '<path d="M3.5 5h17l-6.5 8v6l-4 2v-8z"/>',
-    settings:
-      '<circle cx="12" cy="12" r="2.8"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6m9.6 9.6 1.6 1.6M5.6 18.4l1.6-1.6m9.6-9.6 1.6-1.6"/>',
-    users:
-      '<circle cx="9" cy="8.5" r="3.3"/><path d="M3 19.5c0-3 2.7-5 6-5s6 2 6 5M16 5.6a3.3 3.3 0 0 1 0 5.8M17.5 14.8c2.1.6 3.5 2.2 3.5 4.7"/>',
-    activity: '<path d="M3 12h3.5L9 4.5 13 19l2.5-7H21"/>',
-    docs: '<path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/>',
-    bell: '<path d="M6 16V10a6 6 0 0 1 12 0v6l1.5 2.5h-15zM10 21h4"/>',
-    logout: '<path d="M14 4h-8v16h8M17 8.5 20.5 12 17 15.5M10 12h10"/>',
-    calendar:
-      '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M8 3v4m8-4v4M3.5 10h17"/>',
-    clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
-    shield:
-      '<path d="M12 3 5 6v5.5c0 4.4 3 8 7 9.5 4-1.5 7-5.1 7-9.5V6z"/><path d="m9 12 2 2 4-4.5"/>',
-    refresh:
-      '<path d="M20 11A8 8 0 0 0 6.3 6.3L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 13.7 4.7L20 15.5M20 20v-4.5h-4.5"/>',
-    route:
-      '<circle cx="5" cy="6" r="2.2"/><circle cx="19" cy="18" r="2.2"/><path d="M7.2 6H13a3 3 0 0 1 0 6H9a3 3 0 0 0 0 6h7.8"/>',
-    home: '<path d="m3.5 10.5 8.5-7 8.5 7V20h-6v-5.5h-5V20h-6z"/>',
-    billing:
-      '<rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 10h19M6 14.5h3"/>',
-    webhook:
-      '<path d="M9 8.5a3.5 3.5 0 1 1 2.6 5.9c-.9 1.6-1.8 2.6-3.1 4.6h5M15 15.5a3.5 3.5 0 1 0-1 4.5M18.5 8.5a3.5 3.5 0 0 0-6-1.5"/>',
-    inbox:
-      '<path d="M3 13.5 6 4h12l3 9.5V20H3z"/><path d="M3 13.5h5l1 2.5h6l1-2.5h5"/>',
-    play: '<path d="M8 5.5v13l10-6.5z"/>',
-    pause: '<path d="M8.5 5.5v13m7-13v13"/>',
   }
   function icon(name) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
@@ -189,7 +195,7 @@ and component behavior are unchanged.
     let reset
     button.addEventListener('click', async () => {
       const ok = await copyText(getValue())
-      const result = ok ? label('copied') : label('copyFailed')
+      const result = ok ? L('copied') : L('copyFailedHint')
       if (!button.isConnected) return
       button.dataset.result = ok ? 'success' : 'error'
       button.replaceChildren(feedbackIcon(ok ? 'check' : 'close'))
@@ -214,20 +220,27 @@ and component behavior are unchanged.
   }
   class ReactiveElement extends HTMLElement {
     connectedCallback() {
+      mounted.add(this)
       this.render()
+    }
+    disconnectedCallback() {
+      mounted.delete(this)
     }
     attributeChangedCallback(name, before, after) {
       if (before !== after && this.isConnected) this.render()
+    }
+    redraw() {
+      if (this.isConnected) this.render()
     }
   }
   class ModelTag extends ReactiveElement {
     static observedAttributes = ['model', 'kind', 'provider']
     render() {
       const kind = this.getAttribute('kind') || 'chat'
-      const labelsByKind = {
-        chat: label('chat'),
-        embedding: label('embedding'),
-        vision: label('vision'),
+      const labels = {
+        chat: L('chat'),
+        embedding: L('embedding'),
+        vision: L('vision'),
       }
       if (!this.mark) {
         const root = element('span', 'rg-model')
@@ -247,10 +260,8 @@ and component behavior are unchanged.
         this.mark.dataset.kind = kind
       }
       const id = this.getAttribute('model')
-      const typeLabel = Object.hasOwn(labelsByKind, kind)
-        ? labelsByKind[kind]
-        : label('model')
-      this.nameText.textContent = id || label('noModel')
+      const typeLabel = Object.hasOwn(labels, kind) ? labels[kind] : L('model')
+      this.nameText.textContent = id || L('noModel')
       this.detail.hidden = !id
       this.detail.textContent = id
         ? [this.getAttribute('provider'), typeLabel].filter(Boolean).join(' · ')
@@ -265,22 +276,22 @@ and component behavior are unchanged.
         ? value.slice(-4)
         : (this.getAttribute('suffix') || '').slice(-4)
       let revealed = false
-      const masked = last ? '•••• •••• ' + last : label('noKey')
+      const masked = last ? '•••• •••• ' + last : L('noKey')
       const root = element('span', 'rg-key')
       const code = element('code', '', masked)
       root.append(code)
       if (value) {
-        const toggle = iconButton(label('showKey'), 'eye')
+        const toggle = iconButton(L('showKey'), 'eye')
         toggle.setAttribute('aria-pressed', 'false')
         toggle.addEventListener('click', () => {
           revealed = !revealed
           code.textContent = revealed ? value : masked
           toggle.setAttribute('aria-pressed', String(revealed))
-          toggle.title = revealed ? label('hideKey') : label('showKey')
+          toggle.title = revealed ? L('hideKey') : L('showKey')
           toggle.setAttribute('aria-label', toggle.title)
           toggle.replaceChildren(feedbackIcon(revealed ? 'hidden' : 'eye'))
         })
-        root.append(toggle, ...copyControl(() => value, label('copyKey')))
+        root.append(toggle, ...copyControl(() => value, L('copyKey')))
       }
       this.replaceChildren(root)
     }
@@ -294,8 +305,8 @@ and component behavior are unchanged.
     render() {
       const used = nonNegativeNumber(this.getAttribute('used'))
       const limit = nonNegativeNumber(this.getAttribute('limit'))
-      const title = this.getAttribute('label') || label('quotaLabel')
-      const unit = this.getAttribute('unit') ?? 'tokens'
+      const label = this.getAttribute('label') || L('quotaLabel')
+      const unit = this.getAttribute('unit') ?? L('quotaUnit')
       const ratio = limit > 0 ? Math.round((used / limit) * 100) : null
       if (!this.track) {
         this.meter = element('div', 'rg-quota')
@@ -313,14 +324,13 @@ and component behavior are unchanged.
         this.replaceChildren(this.meter)
       }
       this.meter.toggleAttribute('data-over', limit > 0 && used >= limit)
-      this.caption.textContent = title
-      this.percentage.textContent =
-        ratio === null ? label('noLimit') : ratio + '%'
+      this.caption.textContent = label
+      this.percentage.textContent = ratio === null ? L('noLimit') : ratio + '%'
       this.track.hidden = ratio === null
       if (ratio !== null) {
         this.progress.max = limit
         this.progress.value = Math.min(used, limit)
-        this.progress.setAttribute('aria-label', title)
+        this.progress.setAttribute('aria-label', label)
         this.progress.setAttribute('aria-valuetext', ratio + '%')
         this.fill.style.transform = 'scaleX(' + Math.min(1, used / limit) + ')'
       }
@@ -335,13 +345,13 @@ and component behavior are unchanged.
     static observedAttributes = ['name', 'status', 'latency']
     render() {
       const states = {
-        healthy: [label('healthy'), 'success'],
-        degraded: [label('degraded'), 'warning'],
-        offline: [label('offline'), 'danger'],
-        unknown: [label('unknown'), 'neutral'],
+        healthy: [L('healthy'), 'success'],
+        degraded: [L('degraded'), 'warning'],
+        offline: [L('offline'), 'danger'],
+        unknown: [L('unknown'), 'neutral'],
       }
       const status = this.getAttribute('status') || 'unknown'
-      const [statusText, tone] = Object.hasOwn(states, status)
+      const [label, tone] = Object.hasOwn(states, status)
         ? states[status]
         : states.unknown
       if (!this.badge) {
@@ -358,7 +368,7 @@ and component behavior are unchanged.
         this.replaceChildren(root)
       }
       this.nameText.textContent =
-        this.getAttribute('name') || label('unnamedChannel')
+        this.getAttribute('name') || L('unnamedChannel')
       const latency = this.getAttribute('latency')
       const timed =
         latency?.trim() &&
@@ -370,7 +380,7 @@ and component behavior are unchanged.
         ? numberFormat.format(Number(latency)) + ' ms'
         : ''
       this.badge.dataset.tone = tone
-      this.badge.textContent = statusText
+      this.badge.textContent = label
     }
   }
   class CodeBlock extends ReactiveElement {
@@ -387,12 +397,8 @@ and component behavior are unchanged.
       const root = element('div', 'rg-code')
       const head = element('div', 'rg-code-head')
       head.append(
-        element(
-          'span',
-          '',
-          this.getAttribute('language') || label('codeLanguage')
-        ),
-        ...copyControl(() => this.value, label('copyCode'))
+        element('span', '', this.getAttribute('language') || L('codeLanguage')),
+        ...copyControl(() => this.value, L('copyCode'))
       )
       const pre = element('pre')
       pre.tabIndex = 0
@@ -401,43 +407,873 @@ and component behavior are unchanged.
       this.replaceChildren(root)
     }
   }
+  let sequence = 0
+  const nextId = () => 'rg-ui-' + ++sequence
+  const int = (raw, fallback, minimum = 1) => {
+    const value = Number(raw)
+    return raw != null &&
+      raw !== '' &&
+      Number.isSafeInteger(value) &&
+      value >= minimum
+      ? value
+      : fallback
+  }
+  function action(label, variant = 'secondary') {
+    const button = element('button', 'rg-button', label)
+    button.type = 'button'
+    button.dataset.variant = variant
+    button.dataset.size = 'sm'
+    return button
+  }
+  function signal(target, name, detail, cancelable = false) {
+    return target.dispatchEvent(
+      new CustomEvent(name, {
+        detail,
+        bubbles: true,
+        composed: true,
+        cancelable,
+      })
+    )
+  }
+
+  class Pagination extends ReactiveElement {
+    static observedAttributes = ['total', 'page', 'page-size', 'sizes', 'label']
+    render() {
+      if (!this.nav) {
+        this.nav = element('nav', 'rg-pager')
+        this.range = element('span', 'rg-pager-range')
+        this.range.setAttribute('aria-live', 'polite')
+        this.sizeLabel = element('label', 'rg-pager-size', L('perPage'))
+        const wrap = element('span', 'rg-select-wrap')
+        this.sizeSelect = element('select', 'rg-select')
+        wrap.append(this.sizeSelect)
+        this.sizeLabel.append(wrap)
+        this.prev = action(L('previousPage'))
+        this.next = action(L('nextPage'))
+        this.position = element('span', 'rg-pager-position')
+        const controls = element('div', 'rg-pager-controls')
+        controls.append(this.sizeLabel, this.prev, this.position, this.next)
+        this.nav.append(this.range, controls)
+        this.replaceChildren(this.nav)
+        this.prev.addEventListener('click', () =>
+          this.change(this.page - 1, this.size)
+        )
+        this.next.addEventListener('click', () =>
+          this.change(this.page + 1, this.size)
+        )
+        this.sizeSelect.addEventListener('change', () =>
+          this.change(1, Number(this.sizeSelect.value))
+        )
+      }
+      // The pager chrome is built once, so the host-provided labels have to be
+      // re-read on every render; the interface language can change at runtime.
+      this.sizeLabel.firstChild.textContent = L('perPage')
+      this.prev.textContent = L('previousPage')
+      this.next.textContent = L('nextPage')
+      const total = int(this.getAttribute('total'), 0, 0)
+      this.size = int(this.getAttribute('page-size'), 10)
+      const pages = Math.max(1, Math.ceil(total / this.size))
+      this.page = Math.min(pages, int(this.getAttribute('page'), 1))
+      this.nav.setAttribute(
+        'aria-label',
+        this.getAttribute('label') || L('pagination')
+      )
+      this.range.textContent = total
+        ? L('pageRange', {
+            from: (this.page - 1) * this.size + 1,
+            to: Math.min(this.page * this.size, total),
+            total,
+          })
+        : L('pageEmpty')
+      this.position.textContent =
+        (total ? this.page : 0) + ' / ' + (total ? pages : 0)
+      this.prev.disabled = this.page <= 1
+      this.next.disabled = this.page >= pages
+      const sizes = [
+        ...new Set(
+          (this.getAttribute('sizes') || '')
+            .split(',')
+            .map((s) => int(s.trim(), 0))
+            .filter(Boolean)
+            .concat(this.size)
+        ),
+      ].sort((a, b) => a - b)
+      this.sizeLabel.hidden = sizes.length < 2
+      if (this.sizeSelect.dataset.options !== sizes.join(',')) {
+        this.sizeSelect.replaceChildren(
+          ...sizes.map((size) => new Option(String(size), String(size)))
+        )
+        this.sizeSelect.dataset.options = sizes.join(',')
+      }
+      this.sizeSelect.value = String(this.size)
+    }
+    change(page, size) {
+      this.setAttribute('page-size', String(size))
+      this.setAttribute('page', String(page))
+      signal(this, 'rg-page-change', { page: this.page, pageSize: this.size })
+    }
+  }
+
+  class DataTable extends HTMLElement {
+    static observedAttributes = [
+      'state',
+      'page-size',
+      'sizes',
+      'label',
+      'searchable',
+      'selectable',
+    ]
+    constructor() {
+      super()
+      this.selected = new Set()
+      this.page = 1
+      this.query = ''
+      this.rows = []
+    }
+    connectedCallback() {
+      mounted.add(this)
+      queueMicrotask(() => {
+        if (this.isConnected) this.refresh()
+      })
+    }
+    disconnectedCallback() {
+      mounted.delete(this)
+    }
+    attributeChangedCallback(name, before, after) {
+      if (!this.table || before === after) return
+      if (name === 'page-size') this.page = 1
+      if (name === 'selectable') this.refresh()
+      else this.paint()
+    }
+    redraw() {
+      if (this.table) {
+        this.applyLabels()
+        this.paint()
+      }
+    }
+    // The strings that the table builds once — the search box, the sort
+    // buttons and the selection checkboxes — have to be re-read whenever the
+    // host changes the interface language.
+    applyLabels() {
+      this.search.placeholder = L('searchRecords')
+      this.search.setAttribute('aria-label', L('searchRecords'))
+      for (const th of this.table.tHead.rows[0].querySelectorAll(
+        'th[data-sort]'
+      )) {
+        const button = th.querySelector('button[data-rg-sort]')
+        if (button)
+          button.setAttribute(
+            'aria-label',
+            L('sortBy', { column: button.textContent.trim() })
+          )
+      }
+      if (this.all) this.all.setAttribute('aria-label', L('selectAllRows'))
+      for (const [row, box] of this.boxes || []) {
+        box.setAttribute(
+          'aria-label',
+          L('selectRowNamed', { name: row.dataset.label || row.dataset.id })
+        )
+      }
+    }
+    get selectedIds() {
+      return [...this.selected]
+    }
+    clearSelection() {
+      this.selected.clear()
+      this.paint()
+      this.announceSelection()
+    }
+    setFilter(predicate) {
+      this.filterRow = typeof predicate === 'function' ? predicate : null
+      this.page = 1
+      this.paint()
+    }
+    announceSelection() {
+      signal(this, 'rg-selection-change', { ids: this.selectedIds })
+    }
+    setup(table) {
+      this.table = table
+      this.table.classList.add('rg-data-table')
+      this.toolbar = element('div', 'rg-table-toolbar')
+      this.search = element('input', 'rg-input')
+      this.search.type = 'search'
+      this.search.placeholder = L('searchRecords')
+      this.search.setAttribute('aria-label', L('searchRecords'))
+      this.search.addEventListener('input', () => {
+        this.query = this.search.value.trim().toLocaleLowerCase()
+        this.page = 1
+        this.paint()
+      })
+      const tools = this.querySelector(':scope > [data-rg-tools]')
+      this.toolbar.append(this.search)
+      if (tools) this.toolbar.append(tools)
+      this.countSelected = element('span', 'rg-selected-count')
+      this.toolbar.append(this.countSelected)
+      this.scroll = element('div', 'rg-table-scroll')
+      this.scroll.tabIndex = 0
+      this.scroll.setAttribute('role', 'region')
+      table.before(this.toolbar, this.scroll)
+      this.scroll.append(table)
+      this.pager = document.createElement('rg-pagination')
+      this.scroll.after(this.pager)
+      this.pager.addEventListener('rg-page-change', (e) => {
+        if (e.detail.pageSize !== int(this.getAttribute('page-size'), 10))
+          this.setAttribute('page-size', String(e.detail.pageSize))
+        this.page = e.detail.page
+        this.paint()
+      })
+      this.table.addEventListener('click', (e) => {
+        const sort = e.target.closest('button[data-rg-sort]')
+        if (sort && sort.closest('table') === table) {
+          const th = sort.closest('th')
+          this.desc = this.sortHeading === th && !this.desc
+          this.sortHeading = th
+          this.page = 1
+          this.paint()
+        }
+      })
+      this.table.addEventListener('change', (e) => {
+        const box = e.target
+        if (
+          !(box instanceof HTMLInputElement) ||
+          !box.matches('input[data-rg-check]') ||
+          box.closest('table') !== table
+        )
+          return
+        const rows = box === this.all ? this.visible : [box.closest('tr')]
+        for (const row of rows) {
+          const id = row.dataset.id
+          if (box.checked) this.selected.add(id)
+          else this.selected.delete(id)
+        }
+        this.updateChecks()
+        this.announceSelection()
+      })
+    }
+    checkBox(label) {
+      const box = element('input', 'rg-check')
+      box.type = 'checkbox'
+      box.dataset.rgCheck = ''
+      box.setAttribute('aria-label', label)
+      return box
+    }
+    refresh() {
+      if (!this.table) {
+        const table = this.querySelector(':scope > table')
+        if (!table?.tHead?.rows.length || !table.tBodies.length) return
+        this.setup(table)
+      }
+      const head = this.table.tHead.rows[0]
+      this.body = this.table.tBodies[0]
+      this.messageRow?.remove()
+      this.rows = [...this.body.rows]
+      for (const th of head.querySelectorAll('th[data-sort]')) {
+        if (th.querySelector('button[data-rg-sort]')) continue
+        const title = th.textContent.trim()
+        const button = element('button', 'rg-sort-button', title)
+        button.type = 'button'
+        button.dataset.rgSort = ''
+        button.setAttribute('aria-label', L('sortBy', { column: title }))
+        const mark = element('span', 'rg-sort-mark')
+        mark.setAttribute('aria-hidden', 'true')
+        button.append(mark)
+        th.replaceChildren(button)
+      }
+      const selectable = this.hasAttribute('selectable')
+      if (selectable && !this.all) {
+        const th = element('th', 'rg-select-cell')
+        th.scope = 'col'
+        this.all = this.checkBox(L('selectAllRows'))
+        th.append(this.all)
+        head.prepend(th)
+      } else if (!selectable && this.all) {
+        this.all.parentElement.remove()
+        this.all = null
+        this.selected.clear()
+      }
+      const keys = new Set()
+      this.boxes = new Map()
+      for (const row of this.rows) {
+        if (!row.dataset.id) row.dataset.id = nextId()
+        keys.add(row.dataset.id)
+        let cell = row.querySelector(':scope > .rg-select-cell')
+        if (selectable) {
+          if (!cell) {
+            cell = element('td', 'rg-select-cell')
+            cell.append(this.checkBox(L('selectRow')))
+            row.prepend(cell)
+          }
+          const box = cell.firstElementChild
+          box.setAttribute(
+            'aria-label',
+            L('selectRowNamed', { name: row.dataset.label || row.dataset.id })
+          )
+          this.boxes.set(row, box)
+        } else if (cell) cell.remove()
+      }
+      for (const id of this.selected)
+        if (!keys.has(id)) this.selected.delete(id)
+      this.messageRow = element('tr')
+      this.messageCell = element('td', 'rg-table-message')
+      this.messageRow.append(this.messageCell)
+      this.body.append(this.messageRow)
+      this.applyLabels()
+      this.paint()
+    }
+    paint() {
+      if (!this.messageCell) return
+      const label =
+        this.getAttribute('label') ||
+        this.table.caption?.textContent ||
+        L('dataTable')
+      this.scroll.setAttribute('aria-label', L('tableScrollable', { label }))
+      this.search.hidden = !this.hasAttribute('searchable')
+      const query = this.search.hidden ? '' : this.query
+      const rows = this.rows.filter(
+        (row) =>
+          (!this.filterRow || this.filterRow(row)) &&
+          (!query ||
+            [...row.cells].some(
+              (cell) =>
+                !cell.hasAttribute('data-no-search') &&
+                cell.textContent.toLocaleLowerCase().includes(query)
+            ))
+      )
+      const head = this.table.tHead.rows[0]
+      for (const th of head.cells) {
+        if (th === this.sortHeading)
+          th.setAttribute('aria-sort', this.desc ? 'descending' : 'ascending')
+        else th.removeAttribute('aria-sort')
+      }
+      if (this.sortHeading?.parentElement === head) {
+        const col = this.sortHeading.cellIndex
+        const numeric = this.sortHeading.dataset.sort === 'number'
+        const value = (row) =>
+          row.cells[col]?.dataset.value ??
+          row.cells[col]?.textContent.trim() ??
+          ''
+        rows.sort((a, b) => {
+          const left = value(a),
+            right = value(b)
+          const cmp = numeric
+            ? (Number(left) || 0) - (Number(right) || 0)
+            : collator.compare(left, right)
+          return this.desc ? -cmp : cmp
+        })
+      }
+      const size = int(this.getAttribute('page-size'), 10)
+      const state = this.getAttribute('state') || 'ready'
+      const total = state === 'ready' ? rows.length : 0
+      this.page = Math.min(
+        Math.max(this.page, 1),
+        Math.max(1, Math.ceil(total / size))
+      )
+      this.visible = total
+        ? rows.slice((this.page - 1) * size, this.page * size)
+        : []
+      const shown = new Set(this.visible)
+      for (const row of this.rows) row.hidden = !shown.has(row)
+      // Reorder only when sorting changes the visible sequence. Ordinary selection keeps cell focus.
+      const visibleInDom = [...this.body.rows].filter((row) => shown.has(row))
+      if (this.visible.some((row, i) => row !== visibleInDom[i]))
+        for (const row of this.visible)
+          this.body.insertBefore(row, this.messageRow)
+      this.messageRow.hidden = this.visible.length > 0
+      this.messageCell.colSpan = head.cells.length
+      this.table.setAttribute('aria-busy', String(state === 'loading'))
+      if (!this.messageRow.hidden) {
+        const message =
+          state === 'loading'
+            ? L('loading')
+            : state === 'error'
+              ? L('loadFailed')
+              : this.rows.length
+                ? L('noMatches')
+                : L('noRecords')
+        this.messageCell.textContent = message
+        if (state === 'error') {
+          const retry = action(L('retry'), 'quiet')
+          retry.addEventListener('click', () => signal(this, 'rg-retry', {}))
+          this.messageCell.append(' ', retry)
+        }
+      }
+      const attrs = {
+        total,
+        page: this.page,
+        'page-size': size,
+        sizes: this.getAttribute('sizes') || '',
+        label: L('paginationFor', { label }),
+      }
+      for (const [key, value] of Object.entries(attrs))
+        if (this.pager.getAttribute(key) !== String(value))
+          this.pager.setAttribute(key, String(value))
+      this.updateChecks()
+    }
+    updateChecks() {
+      for (const [row, box] of this.boxes || []) {
+        box.checked = this.selected.has(row.dataset.id)
+        row.toggleAttribute('data-selected', box.checked)
+      }
+      if (this.all) {
+        const count = this.visible.filter((row) =>
+          this.selected.has(row.dataset.id)
+        ).length
+        this.all.disabled = !this.visible.length
+        this.all.checked = !!count && count === this.visible.length
+        this.all.indeterminate = count > 0 && count < this.visible.length
+      }
+      this.countSelected.hidden = !this.selected.size
+      this.countSelected.textContent = this.selected.size
+        ? L('selectedCount', { count: this.selected.size })
+        : ''
+      this.toolbar.hidden =
+        this.search.hidden &&
+        !this.toolbar.querySelector('[data-rg-tools]') &&
+        !this.selected.size
+    }
+  }
+  class Tabs extends HTMLElement {
+    static observedAttributes = ['value', 'label']
+    connectedCallback() {
+      mounted.add(this)
+      queueMicrotask(() => {
+        if (!this.isConnected) return
+        if (!this.list) {
+          this.list = element('div', 'rg-tab-list')
+          this.list.setAttribute('role', 'tablist')
+          this.prepend(this.list)
+          this.list.addEventListener('click', (e) => {
+            const b = e.target.closest('[role=tab]')
+            if (b) this.select(b)
+          })
+          this.list.addEventListener('keydown', (e) => {
+            const buttons = [
+              ...this.list.querySelectorAll('button:not(:disabled)'),
+            ]
+            if (!buttons.includes(e.target)) return
+            const i = buttons.indexOf(e.target),
+              last = buttons.length - 1
+            const positions = {
+              Home: 0,
+              End: last,
+              ArrowLeft: (i + last) % buttons.length,
+              ArrowRight: (i + 1) % buttons.length,
+            }
+            if (Object.hasOwn(positions, e.key)) {
+              e.preventDefault()
+              const b = buttons[positions[e.key]]
+              b.focus()
+              this.select(b)
+            }
+          })
+          this.observer = new MutationObserver((records) => {
+            if (
+              records.some(
+                (r) =>
+                  (r.type === 'childList' && r.target === this) ||
+                  (r.type === 'attributes' &&
+                    r.target.parentElement === this &&
+                    r.target !== this.list)
+              )
+            )
+              this.refresh()
+          })
+        }
+        this.refresh()
+        this.observer.observe(this, {
+          childList: true,
+          attributes: true,
+          subtree: true,
+          attributeFilter: ['data-tab', 'data-label', 'data-disabled'],
+        })
+      })
+    }
+    disconnectedCallback() {
+      mounted.delete(this)
+      this.observer?.disconnect()
+    }
+    attributeChangedCallback() {
+      if (this.panels) this.sync()
+    }
+    redraw() {
+      if (this.panels) this.sync()
+    }
+    refresh() {
+      const focusKey = this.list.contains(document.activeElement)
+        ? document.activeElement.dataset.key
+        : null
+      this.panels = [...this.children].filter((el) =>
+        el.hasAttribute('data-tab')
+      )
+      this.list.replaceChildren(
+        ...this.panels.map((panel) => {
+          if (!panel.id) panel.id = nextId()
+          const b = element(
+            'button',
+            'rg-tab',
+            panel.dataset.label || panel.dataset.tab
+          )
+          b.type = 'button'
+          b.dataset.key = panel.dataset.tab
+          b.id = nextId()
+          b.setAttribute('role', 'tab')
+          b.setAttribute('aria-controls', panel.id)
+          b.disabled = panel.hasAttribute('data-disabled')
+          panel.setAttribute('role', 'tabpanel')
+          panel.setAttribute('aria-labelledby', b.id)
+          panel.tabIndex = 0
+          return b
+        })
+      )
+      this.sync()
+      if (focusKey)
+        (
+          [...this.list.children].find(
+            (b) => b.dataset.key === focusKey && !b.disabled
+          ) || this.list.querySelector('[aria-selected="true"]')
+        )?.focus()
+    }
+    sync() {
+      this.list.setAttribute(
+        'aria-label',
+        this.getAttribute('label') || L('tabs')
+      )
+      const buttons = [...this.list.children]
+      const active =
+        buttons.find(
+          (b) => !b.disabled && b.dataset.key === this.getAttribute('value')
+        ) || buttons.find((b) => !b.disabled)
+      buttons.forEach((b, i) => {
+        const on = b === active
+        b.tabIndex = on ? 0 : -1
+        b.setAttribute('aria-selected', String(on))
+        this.panels[i].hidden = !on
+      })
+    }
+    select(b) {
+      if (b.disabled || b.getAttribute('aria-selected') === 'true') return
+      this.setAttribute('value', b.dataset.key)
+      signal(this, 'rg-tab-change', { value: b.dataset.key })
+    }
+  }
+
+  class Popover extends HTMLElement {
+    connectedCallback() {
+      queueMicrotask(() => {
+        if (this.isConnected) this.setup()
+      })
+    }
+    setup() {
+      const button = this.querySelector(':scope > button'),
+        panel = this.querySelector(':scope > [popover]')
+      if (!button || !panel) return
+      this.cleanup?.abort()
+      this.cleanup = new AbortController()
+      const options = { signal: this.cleanup.signal }
+      this.panel = panel
+      if (!panel.id) panel.id = nextId()
+      panel.classList.add('rg-popover-panel')
+      panel.setAttribute('popover', 'auto')
+      button.type = 'button'
+      button.setAttribute('popovertarget', panel.id)
+      button.setAttribute('aria-controls', panel.id)
+      button.setAttribute('aria-expanded', 'false')
+      const position = () => {
+        if (!panel.matches(':popover-open')) return
+        const anchor = button.getBoundingClientRect(),
+          rect = panel.getBoundingClientRect()
+        const width = document.documentElement.clientWidth,
+          height = document.documentElement.clientHeight,
+          gap = 8
+        const above =
+          height - anchor.bottom - gap < rect.height &&
+          anchor.top > height - anchor.bottom
+        panel.style.left =
+          Math.max(gap, Math.min(anchor.left, width - rect.width - gap)) + 'px'
+        panel.style.top =
+          Math.max(
+            gap,
+            Math.min(
+              height - rect.height - gap,
+              above ? anchor.top - rect.height - gap : anchor.bottom + gap
+            )
+          ) + 'px'
+      }
+      panel.addEventListener(
+        'beforetoggle',
+        (e) => {
+          if (e.newState === 'open') {
+            panel.style.visibility = 'hidden'
+            requestAnimationFrame(() => {
+              position()
+              panel.style.visibility = ''
+            })
+          }
+        },
+        options
+      )
+      panel.addEventListener(
+        'toggle',
+        () => {
+          const open = panel.matches(':popover-open')
+          button.setAttribute('aria-expanded', String(open))
+          this.tracking?.abort()
+          if (open) {
+            position()
+            this.tracking = new AbortController()
+            window.addEventListener('resize', position, {
+              signal: this.tracking.signal,
+            })
+            window.addEventListener('scroll', position, {
+              capture: true,
+              passive: true,
+              signal: this.tracking.signal,
+            })
+          }
+        },
+        options
+      )
+    }
+    disconnectedCallback() {
+      this.tracking?.abort()
+      this.cleanup?.abort()
+    }
+  }
+
+  class Toasts extends HTMLElement {
+    constructor() {
+      super()
+      this.pending = new Set()
+    }
+    show(message, { tone = 'info', timeout = 4500 } = {}) {
+      const row = element('div', 'rg-toast-item')
+      row.dataset.tone = ['success', 'warning', 'danger', 'info'].includes(tone)
+        ? tone
+        : 'info'
+      const text = element('span', 'rg-toast-text')
+      text.setAttribute('role', tone === 'danger' ? 'alert' : 'status')
+      const close = iconButton(L('closeNotification'), 'close')
+      row.append(
+        icon(
+          tone === 'success' ? 'check' : tone === 'danger' ? 'close' : 'badge'
+        ),
+        text,
+        close
+      )
+      this.append(row)
+      text.textContent = String(message)
+      let timer,
+        started,
+        remaining = Number.isFinite(Number(timeout))
+          ? Math.max(0, Number(timeout))
+          : 4500
+      const hide = () => {
+        clearTimeout(timer)
+        this.pending.delete(hide)
+        row.remove()
+      }
+      const pause = () => {
+        if (timer != null) {
+          clearTimeout(timer)
+          timer = null
+          remaining = Math.max(1, remaining - (performance.now() - started))
+        }
+      }
+      const resume = () => {
+        if (!remaining || timer != null || row.matches(':hover,:focus-within'))
+          return
+        started = performance.now()
+        timer = setTimeout(hide, remaining)
+      }
+      row.addEventListener('mouseenter', pause)
+      row.addEventListener('mouseleave', resume)
+      row.addEventListener('focusin', pause)
+      row.addEventListener('focusout', () => queueMicrotask(resume))
+      close.addEventListener('click', hide)
+      this.pending.add(hide)
+      resume()
+      return hide
+    }
+    disconnectedCallback() {
+      for (const hide of this.pending) hide()
+    }
+  }
+  function toast(message, options) {
+    const parent =
+      document.activeElement?.closest('dialog[open]') || document.body
+    let host = parent.querySelector(':scope > rg-toasts[data-rg-global]')
+    if (!host) {
+      host = document.createElement('rg-toasts')
+      host.dataset.rgGlobal = ''
+      parent.append(host)
+    }
+    return host.show(message, options)
+  }
+
+  class ValidatedForm extends HTMLElement {
+    connectedCallback() {
+      queueMicrotask(() => {
+        const form = this.querySelector('form')
+        if (!this.isConnected || !form) return
+        this.listeners?.abort()
+        this.listeners = new AbortController()
+        const options = { signal: this.listeners.signal }
+        form.noValidate = true
+        form.addEventListener(
+          'submit',
+          (e) => {
+            e.preventDefault()
+            const controls = [...form.elements].filter(
+              (field) => field.willValidate
+            )
+            const invalid = controls.filter((field) => !this.checkField(field))
+            if (invalid.length) {
+              invalid[0].focus()
+              return
+            }
+            if (this.hasAttribute('pending')) return
+            const handled = !signal(
+              this,
+              'rg-submit',
+              { form, data: new FormData(form) },
+              true
+            )
+            if (!handled && this.hasAttribute('success-message'))
+              toast(this.getAttribute('success-message'), { tone: 'success' })
+          },
+          options
+        )
+        const recheck = (e) => {
+          if (e.target.getAttribute('aria-invalid') === 'true')
+            this.checkField(e.target)
+        }
+        form.addEventListener('input', recheck, options)
+        form.addEventListener('change', recheck, options)
+        form.addEventListener(
+          'reset',
+          () =>
+            queueMicrotask(() => {
+              for (const field of form.elements)
+                if (field.dataset.rgErrorId) this.clearError(field)
+            }),
+          options
+        )
+      })
+    }
+    disconnectedCallback() {
+      this.listeners?.abort()
+    }
+    clearError(field) {
+      const id = field.dataset.rgErrorId
+      if (!id) return
+      this.querySelector('#' + id)?.remove()
+      const ids = (field.getAttribute('aria-describedby') || '')
+        .split(/\s+/)
+        .filter((item) => item && item !== id)
+      if (ids.length) field.setAttribute('aria-describedby', ids.join(' '))
+      else field.removeAttribute('aria-describedby')
+      field.removeAttribute('aria-invalid')
+      delete field.dataset.rgErrorId
+    }
+    checkField(field) {
+      const blank =
+        field.required &&
+        ['text', 'search', 'textarea'].includes(field.type) &&
+        !field.value.trim()
+      if (!blank && field.validity.valid) {
+        this.clearError(field)
+        return true
+      }
+      const v = field.validity
+      let message = field.validationMessage
+      if (v.customError) message = field.validationMessage
+      else if (v.badInput) message = L('invalidFormat')
+      else if (blank || v.valueMissing)
+        message = field.dataset.requiredMessage || L('fieldRequired')
+      else if (v.rangeUnderflow) message = L('rangeUnder', { value: field.min })
+      else if (v.rangeOverflow) message = L('rangeOver', { value: field.max })
+      else if (v.typeMismatch || v.patternMismatch || v.stepMismatch)
+        message = L('invalidFormat')
+      if (!field.dataset.rgErrorId) {
+        const error = element('small', 'rg-form-error')
+        error.id = nextId()
+        // A referenced description is announced even when excluded from a wrapping label's name.
+        if (field.closest('label')) error.setAttribute('aria-hidden', 'true')
+        const target = field.closest('.rg-select-wrap') || field
+        target.after(error)
+        field.dataset.rgErrorId = error.id
+        field.setAttribute(
+          'aria-describedby',
+          [field.getAttribute('aria-describedby'), error.id]
+            .filter(Boolean)
+            .join(' ')
+        )
+      }
+      field.setAttribute('aria-invalid', 'true')
+      this.querySelector('#' + field.dataset.rgErrorId).textContent = message
+      return false
+    }
+  }
+  // Native dialogs retain focus trapping, Escape and method="dialog" semantics.
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-rg-open],[data-rg-close],[data-rg-toast]')
+    if (!b || b.disabled) return
+    if (b.hasAttribute('data-rg-open')) {
+      const dialog = document.getElementById(b.dataset.rgOpen)
+      if (dialog instanceof HTMLDialogElement && !dialog.open) {
+        dialog.returnValue = ''
+        dialog.showModal()
+      }
+    } else if (b.hasAttribute('data-rg-close'))
+      b.closest('dialog')?.close(b.dataset.rgClose)
+    else toast(b.dataset.rgToast, { tone: b.dataset.tone || 'info' })
+  })
   const components = {
     'rg-model': ModelTag,
     'rg-key': ApiKey,
     'rg-quota': QuotaMeter,
     'rg-channel': ChannelStatus,
     'rg-code': CodeBlock,
+    'rg-pagination': Pagination,
+    'rg-table': DataTable,
+    'rg-tabs': Tabs,
+    'rg-popover': Popover,
+    'rg-toasts': Toasts,
+    'rg-form': ValidatedForm,
   }
   for (const [name, component] of Object.entries(components))
     if (!customElements.get(name)) customElements.define(name, component)
-  function configure(options) {
-    if (!options || typeof options !== 'object') return
+  function configure(options = {}) {
     if (options.labels && typeof options.labels === 'object')
-      labels = { ...defaultLabels, ...options.labels }
+      labels = { ...options.labels }
     if (typeof options.locale === 'string' && options.locale) {
-      numberLocale = options.locale
       try {
-        numberFormat = new Intl.NumberFormat(numberLocale, {
+        numberFormat = new Intl.NumberFormat(options.locale, {
           maximumFractionDigits: 2,
         })
       } catch {
-        numberFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 2 })
+        /* Keep the current format. */
+      }
+      try {
+        collator = new Intl.Collator(options.locale, {
+          numeric: true,
+          sensitivity: 'base',
+        })
+      } catch {
+        /* Keep the current collator. */
       }
     }
-    for (const selector of Object.keys(components)) {
-      for (const el of document.querySelectorAll(selector)) el.render?.()
-    }
+    // The components render their chrome once, so a late configure() call —
+    // the host injects the translated labels after this script loads — has to
+    // ask every mounted component to draw again.
+    for (const instance of mounted) instance.redraw?.()
   }
-
-  window.RelayUI = Object.assign(window.RelayUI || {}, {
-    version: '0.2.1',
+  window.RelayUI = Object.freeze({
+    version: '0.3.0',
     icon,
     copyText,
-    icons,
+    toast,
     configure,
-    label,
-    get labels() {
-      return { ...labels }
-    },
+    label: L,
   })
 })()

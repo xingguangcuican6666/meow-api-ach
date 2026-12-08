@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { AnimatedOutlet } from '@/components/page-transition'
 import { SkipToMain } from '@/components/skip-to-main'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
+import { useConsoleMode } from '@/context/console-mode-provider'
 import { LayoutProvider } from '@/context/layout-provider'
 import { SearchProvider } from '@/context/search-provider'
 import { getCookie } from '@/lib/cookies'
@@ -33,7 +34,11 @@ type AuthenticatedLayoutProps = {
 }
 
 export function AuthenticatedLayout(props: AuthenticatedLayoutProps) {
-  const defaultOpen = getCookie('sidebar_state') !== 'false'
+  const { isRelay } = useConsoleMode()
+  // The relay console keeps its navigation compact: the rail stays available
+  // but pages are the focus, so it starts collapsed. Only the first render
+  // default changes; the user can still expand it.
+  const defaultOpen = !isRelay && getCookie('sidebar_state') !== 'false'
 
   return (
     <LayoutProvider>

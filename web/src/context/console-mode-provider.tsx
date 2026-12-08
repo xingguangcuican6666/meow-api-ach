@@ -1,5 +1,8 @@
 /*
-Copyright (C) 2023-2026 QuantumNous
+Copyright (C) 2023-2026 xingguangcuican6666
+
+This file is part of new-api, which is licensed under the GNU Affero General
+Public License v3.0. Original project: https://github.com/QuantumNous/new-api
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU Affero General Public License as
@@ -13,8 +16,6 @@ GNU Affero General Public License for more details.
 
 You should have received a copy of the GNU Affero General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
-
-For commercial licensing, please contact support@quantumnous.com
 */
 import {
   createContext,
@@ -36,6 +37,7 @@ import {
 // The console switch has no visible entry point for now. This shortcut keeps
 // it reachable so the new console can still be opened, and — because both
 // modes register it — classic can always be restored from inside relay mode.
+// Ctrl/⌘ + Shift + C is not a browser command; plain C in a field stays typing.
 const CONSOLE_MODE_SHORTCUT_KEY = 'c'
 
 type ConsoleModeContextValue = {

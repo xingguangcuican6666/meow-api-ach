@@ -18,6 +18,17 @@
  * to the relay-ui class language.
  */
 
+/*
+ * The vendored `relay.css` pulls its design tokens and its page building
+ * blocks in with nested `@import url(...)` rules. The CSS bundler resolves
+ * those relative to this entry file, where `tokens.css` and `advanced.css`
+ * do not exist, so the nested imports are dropped silently and every
+ * `var(--rg-*)` ends up undefined. Importing the two files here — with paths
+ * that resolve from this file — keeps the token set and the table, form,
+ * tabs and overlay rules in the bundle, as the vendor README requires.
+ */
+@import '../components/relay-ui/vendor/tokens.css';
+@import '../components/relay-ui/vendor/advanced.css';
 @import '../components/relay-ui/vendor/relay.css';
 
 /*
@@ -336,4 +347,179 @@ html[data-ui='relay'] [data-slot='sidebar-group-label'] {
   color: var(--rg-muted);
   font-size: var(--rg-text-xs);
   font-weight: var(--rg-weight-medium);
+}
+
+/* ── Console shell / layout contract ────────────────────────────────────── */
+
+/*
+ * The public page container gets the same generous measure as the console so
+ * both consoles keep identical page structure; the classic console keeps its
+ * narrower reading width.
+ */
+html[data-ui='relay'] .container {
+  max-width: 90rem;
+}
+
+/* The header's fixed bar and the sidebar's own offset both key off this
+ * variable; the new console gives pages a little more room than classic. */
+html[data-ui='relay'] {
+  --app-header-height: 3.25rem;
+}
+
+/* ── Shared page rhythm ─────────────────────────────────────────────────── */
+
+/*
+ * The relay console reads left-aligned, with one measure for text and a wider
+ * band for cards. Both the landing page and authenticated pages sit on the
+ * same grid so the console does not shift columns between routes.
+ */
+html[data-ui='relay'] .rg-landing-section,
+html[data-ui='relay'] .rg-page-section {
+  display: grid;
+  gap: var(--rg-space-4);
+  max-width: 78rem;
+  margin-inline: auto;
+  padding: var(--rg-space-6) var(--rg-space-5);
+  border-top: 1px solid var(--rg-line);
+}
+html[data-ui='relay'] .rg-landing-section-head {
+  display: grid;
+  gap: var(--rg-space-1);
+  max-width: 36rem;
+}
+html[data-ui='relay'] .rg-landing-section-head h2 {
+  margin: 0;
+  font-size: var(--rg-text-lg);
+  font-weight: var(--rg-weight-bold);
+  letter-spacing: -0.01em;
+}
+html[data-ui='relay'] .rg-landing-section-head p,
+html[data-ui='relay'] .rg-landing-lead {
+  margin: 0;
+  color: var(--rg-muted);
+  font-size: var(--rg-text-sm);
+  line-height: 1.6;
+}
+
+/* ── Landing page ───────────────────────────────────────────────────────── */
+
+html[data-ui='relay'] .rg-landing-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--rg-space-6);
+  max-width: 78rem;
+  margin-inline: auto;
+  padding: calc(var(--app-header-height) + var(--rg-space-7)) var(--rg-space-5)
+    var(--rg-space-7);
+}
+@media (max-width: 52rem) {
+  html[data-ui='relay'] .rg-landing-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+html[data-ui='relay'] .rg-landing-hero-copy {
+  display: grid;
+  justify-items: start;
+  gap: var(--rg-space-4);
+  max-width: 34rem;
+}
+html[data-ui='relay'] .rg-landing-title {
+  margin: 0;
+  font-size: clamp(2rem, 4vw, var(--rg-text-display));
+  font-weight: var(--rg-weight-bold);
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+/* The accent sits on the second clause as a change of voice, not decoration:
+ * the first half names the product, the second names what it carries. */
+html[data-ui='relay'] .rg-landing-title span {
+  color: var(--rg-accent);
+}
+html[data-ui='relay'] .rg-landing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rg-space-2);
+  padding-top: var(--rg-space-2);
+}
+html[data-ui='relay'] .rg-landing-snapshot {
+  align-content: start;
+  gap: var(--rg-space-5);
+  padding: var(--rg-space-5);
+}
+html[data-ui='relay'] .rg-landing-snapshot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rg-space-3);
+}
+html[data-ui='relay'] .rg-landing-snapshot-head h2 {
+  margin: 0;
+  font-size: var(--rg-text-md);
+  font-weight: var(--rg-weight-medium);
+}
+html[data-ui='relay'] .rg-landing-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--rg-space-4);
+  border-top: 1px solid var(--rg-line);
+  padding-top: var(--rg-space-4);
+}
+html[data-ui='relay'] .rg-landing-stat {
+  display: grid;
+  gap: var(--rg-space-1);
+  min-width: 0;
+}
+html[data-ui='relay'] .rg-landing-stat small {
+  color: var(--rg-muted);
+  font-size: var(--rg-text-sm);
+  line-height: 1.4;
+}
+html[data-ui='relay'] .rg-landing-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: var(--rg-space-3);
+}
+html[data-ui='relay'] .rg-landing-card-grid .rg-card {
+  align-content: start;
+  gap: var(--rg-space-1);
+}
+html[data-ui='relay'] .rg-landing-card-grid .rg-card p {
+  line-height: 1.55;
+}
+
+/* ── Data tables ────────────────────────────────────────────────────────── */
+
+/* Let the vendored table own its own borders so the console's table language
+ * is the single source of truth for row and header rules. */
+html[data-ui='relay'] rg-table {
+  display: block;
+  min-width: 0;
+}
+html[data-ui='relay'] rg-table > table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--rg-text-sm);
+}
+html[data-ui='relay'] rg-table > table th {
+  padding: var(--rg-space-2) var(--rg-space-3);
+  border-bottom: 1px solid var(--rg-fg);
+  color: var(--rg-muted);
+  font-size: var(--rg-text-xs);
+  font-weight: var(--rg-weight-medium);
+  text-align: start;
+  white-space: nowrap;
+}
+html[data-ui='relay'] rg-table > table td {
+  padding: var(--rg-space-3);
+  border-bottom: 1px solid var(--rg-line);
+  vertical-align: middle;
+}
+html[data-ui='relay'] rg-table > table tbody tr:last-child > td {
+  border-bottom: 0;
+}
+html[data-ui='relay'] rg-table > table tbody tr:hover {
+  background: var(--rg-subtle);
 }
