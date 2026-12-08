@@ -124,4 +124,21 @@ describe('console mode', () => {
 
     expect(screen.getByLabelText('Console mode')).toHaveTextContent('classic')
   })
+
+  it('toggles the console with Ctrl+Shift+C and leaves plain C alone', async () => {
+    const user = userEvent.setup()
+
+    render(<Fixture />)
+
+    await user.keyboard('c')
+    expect(screen.getByLabelText('Console mode')).toHaveTextContent('classic')
+
+    await user.keyboard('{Control>}{Shift>}C{/Shift}{/Control}')
+    expect(screen.getByLabelText('Console mode')).toHaveTextContent('relay')
+    expect(localStorage.getItem(CONSOLE_MODE_STORAGE_KEY)).toBe('relay')
+
+    await user.keyboard('{Meta>}{Shift>}C{/Shift}{/Meta}')
+    expect(screen.getByLabelText('Console mode')).toHaveTextContent('classic')
+    expect(localStorage.getItem(CONSOLE_MODE_STORAGE_KEY)).toBeNull()
+  })
 })

@@ -33,6 +33,11 @@ import {
   writeConsoleMode,
 } from '@/lib/console-mode'
 
+// The console switch has no visible entry point for now. This shortcut keeps
+// it reachable so the new console can still be opened, and — because both
+// modes register it — classic can always be restored from inside relay mode.
+const CONSOLE_MODE_SHORTCUT_KEY = 'c'
+
 type ConsoleModeContextValue = {
   mode: ConsoleMode
   isRelay: boolean
@@ -73,6 +78,21 @@ export function ConsoleModeProvider(props: { children: React.ReactNode }) {
   const toggleMode = useCallback(() => {
     setMode(readConsoleMode() === 'relay' ? 'classic' : 'relay')
   }, [setMode])
+
+  // Ctrl/⌘ + Shift + C toggles the console. The listener sits on the document
+  // capture phase so focused inputs, which usually handle keydown themselves,
+  // do not swallow the shortcut.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || !event.shiftKey) return
+      if (event.altKey || event.isComposing) return
+      if (event.key.toLowerCase() !== CONSOLE_MODE_SHORTCUT_KEY) return
+      event.preventDefault()
+      toggleMode()
+    }
+    document.addEventListener('keydown', onKeyDown, true)
+    return () => document.removeEventListener('keydown', onKeyDown, true)
+  }, [toggleMode])
 
   const value = useMemo<ConsoleModeContextValue>(
     () => ({ mode, isRelay: mode === 'relay', setMode, toggleMode }),
