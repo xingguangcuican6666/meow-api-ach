@@ -144,6 +144,18 @@ func ModelMappedHelper(c *gin.Context, info *relaycommon.RelayInfo, request dto.
 		}
 	}
 
+	// The request left its requested model under a channel's multimodal
+	// fallback rule. The upstream of every later attempt serves the fallback
+	// model, so the mapping may translate that model but must never pull the
+	// request back to the requested one: the target channel refuses media for
+	// the requested model, and the requested model would fail there with
+	// "model not found" while the fallback model is the one it serves.
+	if fallbackModel := rootcommon.GetContextKeyString(c, constant.ContextKeyMultimodalFallbackModel); fallbackModel != "" &&
+		info.UpstreamModelName != fallbackModel {
+		info.UpstreamModelName = fallbackModel
+		info.IsModelMapped = true
+	}
+
 	// An ordered mapping queue attempt pins the upstream model for this
 	// attempt and takes precedence over the 1:1 chain resolution.
 	if override := c.GetString(string(constant.ContextKeyChannelModelMappingQueue)); override != "" {

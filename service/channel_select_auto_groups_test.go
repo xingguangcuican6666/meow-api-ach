@@ -1446,3 +1446,60 @@ func mustCacheChannel(t *testing.T, id int) *model.Channel {
 	require.NotNil(t, channel)
 	return channel
 }
+
+// The retry loop selects a new channel for every attempt of a media request.
+// An attempt whose rule target was already used by this request leaves the
+// remaining attempts to the normal walk, which may offer channels that do not
+// serve the fallback model at all. Those attempts must stay under the rule's
+// model: a channel that refuses media is the only reason the request left the
+// requested model, and sending the requested model to a target of the rule
+// fails at the upstream with "model not found" instead of serving the fallback.
+func TestCacheGetRandomSatisfiedChannelPinsFallbackModelForLaterAttempts(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	setupModelOperatorSetting(t)
+	resetChannelHealthForTest(t)
+	const modelName = "multimodal-late-attempt-model"
+	const targetModel = "multimodal-late-attempt-target"
+	// The source refuses media and is the only channel of the requested model.
+	createChannelSelectAutoGroupsChannelAt(t, db, 2811, "default", modelName, 10, 100)
+	// Two channels serve the fallback model, so a later attempt can use the
+	// second one after the first failed.
+	createChannelSelectAutoGroupsChannelAt(t, db, 2812, "default", targetModel, 0, 100)
+	createChannelSelectAutoGroupsChannelAt(t, db, 2813, "default", targetModel, 0, 100)
+	setChannelMultimodalFallback(t, db, 2811, dto.MultimodalFallbackRule{
+		Model:   modelName,
+		Targets: []dto.MultimodalFallbackTarget{{Model: targetModel}},
+	})
+	model.InitChannelCache()
+
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+	common.SetContextKey(ctx, constant.ContextKeyRequestHasMultimodal, true)
+	source := mustCacheChannel(t, 2811)
+	param := &RetryParam{
+		Ctx:         ctx,
+		TokenGroup:  "default",
+		ModelName:   modelName,
+		RequestPath: "/v1/chat/completions",
+		Retry:       common.GetPointer(1),
+	}
+	param.MarkAttempt(source)
+
+	first, _, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, first)
+	require.Contains(t, []int{2812, 2813}, first.Id)
+	assert.Equal(t, targetModel, common.GetContextKeyString(param.Ctx, constant.ContextKeyMultimodalFallbackModel))
+
+	// The first target failed at the upstream; the next attempt replaces the
+	// attempt history the retry loop rebuilds, so the earlier target no longer
+	// counts as tried.
+	param.MarkAttempt(first)
+	param.TriedChannelIDs = map[int]struct{}{2811: {}, first.Id: {}}
+
+	second, _, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, second)
+	assert.NotEqual(t, first.Id, second.Id)
+	assert.Equal(t, targetModel, common.GetContextKeyString(param.Ctx, constant.ContextKeyMultimodalFallbackModel))
+}

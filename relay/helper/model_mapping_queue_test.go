@@ -24,6 +24,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
@@ -135,4 +137,26 @@ func TestFirstHealthyMappingQueueEntry(t *testing.T) {
 	assert.Equal(t, 0, FirstHealthyMappingQueueEntry(channelId, queue, 0))
 	assert.Equal(t, 2, FirstHealthyMappingQueueEntry(channelId, queue, 1), "a cooled entry is passed over")
 	assert.Equal(t, -1, FirstHealthyMappingQueueEntry(channelId, []ModelMappingQueueEntry{{UpstreamModel: "upstream-b"}}, 0), "an all-cooled queue has no healthy entry")
+}
+
+// A multimodal fallback target that serves only the fallback model names it in
+// the channel mapping so the fallback can be priced and tracked. Once the
+// request follows the rule, the mapping must not pull the upstream model back
+// to the requested one: the upstream would reject the requested model there
+// with "model not found" while the fallback model is the one it serves.
+func TestModelMappedHelperKeepsMultimodalFallbackModel(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	const (
+		requested = "client-model"
+		fallback  = "fallback-model"
+	)
+	c.Set("model_mapping", `{"client-model":"client-model","fallback-model":"upstream-fallback"}`)
+	common.SetContextKey(c, constant.ContextKeyMultimodalFallbackModel, fallback)
+	request := &dto.GeneralOpenAIRequest{Model: requested}
+	info := &relaycommon.RelayInfo{OriginModelName: requested}
+	info.ChannelMeta = &relaycommon.ChannelMeta{UpstreamModelName: fallback, IsModelMapped: true}
+
+	require.NoError(t, ModelMappedHelper(c, info, request))
+	assert.Equal(t, fallback, info.UpstreamModelName)
+	assert.Equal(t, fallback, request.Model)
 }
