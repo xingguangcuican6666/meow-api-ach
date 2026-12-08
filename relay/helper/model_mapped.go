@@ -155,11 +155,14 @@ func ModelMappedHelper(c *gin.Context, info *relaycommon.RelayInfo, request dto.
 		}
 	}
 
-	// A fallback model stays the upstream model even when the channel declares
-	// no mapping for it.
-	if fallbackModel := rootcommon.GetContextKeyString(c, constant.ContextKeyMultimodalFallbackModel); fallbackModel != "" &&
-		info.UpstreamModelName == info.OriginModelName {
-		info.UpstreamModelName = fallbackModel
+	// A fallback model always stays the upstream model: the mapping may
+	// translate it, but a chain that folds it back onto the requested model
+	// would make the target channel reject the request again. A channel with
+	// no mapping for the fallback model sends it as is.
+	if fallbackModel := rootcommon.GetContextKeyString(c, constant.ContextKeyMultimodalFallbackModel); fallbackModel != "" {
+		if info.UpstreamModelName == info.OriginModelName {
+			info.UpstreamModelName = fallbackModel
+		}
 		info.IsModelMapped = true
 	}
 

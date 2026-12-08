@@ -170,4 +170,15 @@ func TestModelMappedHelperKeepsMultimodalFallbackModel(t *testing.T) {
 	require.NoError(t, ModelMappedHelper(c2, info2, request2))
 	assert.Equal(t, fallback, info2.UpstreamModelName)
 	assert.Equal(t, fallback, request2.Model)
+
+	// A mapping that folds the fallback model back onto the requested model
+	// must not undo the fallback.
+	c3, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c3.Set("model_mapping", `{"client-model":"client-model","fallback-model":"client-model"}`)
+	common.SetContextKey(c3, constant.ContextKeyMultimodalFallbackModel, fallback)
+	request3 := &dto.GeneralOpenAIRequest{Model: requested}
+	info3 := &relaycommon.RelayInfo{OriginModelName: requested}
+	require.NoError(t, ModelMappedHelper(c3, info3, request3))
+	assert.Equal(t, fallback, info3.UpstreamModelName)
+	assert.Equal(t, fallback, request3.Model)
 }
