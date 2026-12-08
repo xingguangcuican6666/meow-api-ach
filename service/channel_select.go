@@ -211,16 +211,19 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 	if followsMultimodalFallback(param) {
 		param.PreferMultimodalFallback = true
 	}
-	if operator := tryModelOperatorChannel(param, structuralFilters(param)); operator != nil {
-		logger.LogDebug(param.Ctx, "model %s routed to sole operator channel #%d", param.ModelName, operator.Id)
-		return operator, alignSelectedGroup(param, selectionGroups(param), operator, param.TokenGroup), nil
-	}
+	// A model operator mapping pins the model to one channel, but a media
+	// request whose pinned channel refuses media must still follow that
+	// channel's fallback rule, so the fallback resolution runs first.
 	fallback, fallbackGroup, err := resolveMultimodalFallbackChannel(param, structuralFilters(param))
 	if err != nil {
 		return nil, fallbackGroup, err
 	}
 	if fallback != nil {
 		return fallback, alignSelectedGroup(param, selectionGroups(param), fallback, param.TokenGroup), nil
+	}
+	if operator := tryModelOperatorChannel(param, structuralFilters(param)); operator != nil {
+		logger.LogDebug(param.Ctx, "model %s routed to sole operator channel #%d", param.ModelName, operator.Id)
+		return operator, alignSelectedGroup(param, selectionGroups(param), operator, param.TokenGroup), nil
 	}
 	return selectChannelWithFilters(param, structuralFilters(param))
 }

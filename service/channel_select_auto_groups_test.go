@@ -1179,6 +1179,40 @@ func TestCacheGetRandomSatisfiedChannelMatchesFallbackRuleByBaseModelName(t *tes
 	}
 }
 
+// A model operator mapping pins a model to one channel for every request. A
+// media request whose channel cannot accept media must still follow that
+// channel's fallback rule: the operator shortcut must not bypass it.
+func TestCacheGetRandomSatisfiedChannelAppliesFallbackToOperatorChannel(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	setupModelOperatorSetting(t)
+	resetChannelHealthForTest(t)
+	const modelName = "multimodal-operator-model"
+	const targetModel = "multimodal-operator-target"
+	// The operator channel is conditioned and serves the model the rule names.
+	createChannelSelectAutoGroupsChannelAt(t, db, 2795, "default", modelName, 0, 100)
+	createChannelSelectAutoGroupsChannelAt(t, db, 2796, "default", targetModel, 10, 100)
+	setModelOperator(t, map[string]int{modelName: 2795})
+	setChannelMultimodalFallback(t, db, 2795, dto.MultimodalFallbackRule{
+		Model:   modelName,
+		Targets: []dto.MultimodalFallbackTarget{{Model: targetModel}},
+	})
+	model.InitChannelCache()
+
+	param := newMultimodalFallbackParam("default", modelName, true)
+	channel, _, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, 2796, channel.Id)
+	assert.Equal(t, targetModel, common.GetContextKeyString(param.Ctx, constant.ContextKeyMultimodalFallbackModel))
+
+	// A text-only request keeps the operator channel.
+	textOnly := newMultimodalFallbackParam("default", modelName, false)
+	channel, _, err = CacheGetRandomSatisfiedChannel(textOnly)
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, 2795, channel.Id)
+}
+
 // The distributor selects a channel before any attempt exists, so the first
 // attempt of a media request starts from a fresh RetryParam: it has no attempt
 // history and no selected source channel. The rule must still apply.
