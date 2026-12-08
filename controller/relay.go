@@ -222,7 +222,6 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			}
 		}
 		service.ApplyMultimodalFallbackModel(c, relayInfo)
-		logger.LogDebug(c, "multimodal|attempt id=%s retry=%d channel=%d origin=%s upstream=%s pin=%q src=%d", c.GetString(common.RequestIdKey), retryParam.GetRetry(), channel.Id, relayInfo.OriginModelName, relayInfo.UpstreamModelName, common.GetContextKeyString(c, constant.ContextKeyMultimodalFallbackModel), common.GetContextKeyInt(c, constant.ContextKeyMultimodalSourceChannel))
 		service.AppendUsedChannel(c, channel.Id)
 		retryParam.MarkAttemptStarted()
 		retryParam.MarkAttempt(channel)
