@@ -136,6 +136,11 @@ export function SidebarModulesCard() {
           title: t('Security & Access'),
           description: t('Manage your security settings and account access'),
         },
+        {
+          key: 'byok',
+          title: t('Personal Channels'),
+          description: t('Bring your own upstream keys and addresses'),
+        },
       ],
     },
   ]

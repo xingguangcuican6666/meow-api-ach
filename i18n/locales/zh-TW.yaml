@@ -167,6 +167,15 @@ channel.no_valid_upstream: "無有效上游管道"
 channel.upstream_saturated: "當前分組上游負載已飽和，請稍後再試"
 channel.get_available_failed: "獲取分組 {{.Group}} 下模型 {{.Model}} 的可用管道失敗"
 
+# Personal channel (BYOK) messages
+personal_channel.not_found: "個人渠道不存在"
+personal_channel.type_not_allowed: "該渠道類型不允許建立個人渠道"
+personal_channel.key_required: "請填寫上游 API 金鑰"
+personal_channel.base_url_invalid: "上游位址無效：{{.Reason}}"
+personal_channel.limit_reached: "最多只能建立 {{.Max}} 個個人渠道"
+personal_channel.models_required: "請至少選擇一個模型"
+personal_channel.group_desc: "個人渠道"
+
 # Model messages
 model.name_empty: "模型名稱不能為空"
 model.name_exists: "模型名稱已存在"

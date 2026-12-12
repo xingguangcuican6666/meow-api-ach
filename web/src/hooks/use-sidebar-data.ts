@@ -21,6 +21,7 @@ import {
   AlertTriangle,
   AppWindow,
   Box,
+  Cable,
   ClipboardList,
   CreditCard,
   FileText,
@@ -123,6 +124,11 @@ export function useSidebarData(): SidebarData {
             title: t('Wallet'),
             url: '/wallet',
             icon: Wallet,
+          },
+          {
+            title: t('Personal Channels'),
+            url: '/personal-channels',
+            icon: Cable,
           },
           {
             title: t('Profile'),

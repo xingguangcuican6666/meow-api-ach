@@ -4,8 +4,10 @@ import (
 	"maps"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/gin-gonic/gin"
@@ -56,6 +58,14 @@ func GetPricing(c *gin.Context) {
 	}
 
 	usableGroup = service.GetUserUsableGroups(group)
+	// The BYOK personal group is provisioned per user and never stored in the
+	// admin ratio map, so it is added for its owner here; without it the
+	// owner's own personal channels would be filtered out of the price page.
+	if exists && operation_setting.GetBYOKSetting().Enabled {
+		personalGroup := operation_setting.BYOKGroupName(userId.(int))
+		usableGroup[personalGroup] = i18n.T(c, i18n.MsgPersonalChannelGroupDesc)
+		groupRatio[personalGroup] = operation_setting.GetBYOKSetting().Ratio()
+	}
 	pricing = filterPricingByUsableGroups(pricing, usableGroup)
 	// check groupRatio contains usableGroup
 	for group := range ratio_setting.GetGroupRatioCopy() {

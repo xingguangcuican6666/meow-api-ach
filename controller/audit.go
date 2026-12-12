@@ -65,6 +65,11 @@ var auditContentTemplates = map[string]string{
 	"channel.upstream_apply":     "Applied upstream model changes to channel (ID: ${id})",
 	"channel.upstream_apply_all": "Applied upstream model changes to ${count} channels",
 
+	"personal_channel.create": "Created personal channel ${name} (type ${type}, count ${models})",
+	"personal_channel.update": "Updated personal channel ${name} (ID: ${id})",
+	"personal_channel.delete": "Deleted personal channel ${name} (ID: ${id})",
+	"personal_channel.test":   "Tested personal channel ${name} (ID: ${id})",
+
 	"redemption.create":       "Created ${count} redemption codes named ${name} (${quota} each)",
 	"redemption.delete_batch": "Batch deleted ${count} redemption codes",
 

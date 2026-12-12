@@ -136,6 +136,10 @@ export function SidebarModulesSection({
         title: t('Security & Access'),
         description: t('Manage your security settings and account access'),
       },
+      byok: {
+        title: t('Personal Channels'),
+        description: t('Bring your own upstream keys and addresses.'),
+      },
     },
     admin: {
       channel: {

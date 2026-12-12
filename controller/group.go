@@ -3,9 +3,11 @@ package controller
 import (
 	"net/http"
 
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/gin-gonic/gin"
@@ -36,6 +38,16 @@ func GetUserGroups(c *gin.Context) {
 				"ratio": service.GetUserGroupRatio(userGroup, groupName),
 				"desc":  desc,
 			}
+		}
+	}
+	// The BYOK personal group is provisioned per user and never stored in the
+	// admin ratio map, so it is appended here for its owner only. The group
+	// selector, token editor and pricing page all read this map.
+	if userId > 0 && operation_setting.GetBYOKSetting().Enabled {
+		personalGroup := operation_setting.BYOKGroupName(userId)
+		usableGroups[personalGroup] = map[string]any{
+			"ratio": operation_setting.GetBYOKSetting().Ratio(),
+			"desc":  i18n.T(c, i18n.MsgPersonalChannelGroupDesc),
 		}
 	}
 	if _, ok := userUsableGroups["auto"]; ok {

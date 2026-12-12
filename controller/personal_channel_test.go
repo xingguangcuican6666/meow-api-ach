@@ -1,0 +1,240 @@
+/*
+Copyright (C) 2023-2026 xingguangcuican6666
+
+This file is part of new-api, which is licensed under the GNU Affero General
+Public License v3.0. Original project: https://github.com/QuantumNous/new-api
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package controller
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+// setupPersonalChannelTest provides a SQLite database with the channel tables
+// migrated and a BYOK setting restored after the test.
+func setupPersonalChannelTest(t *testing.T) *gorm.DB {
+	t.Helper()
+	db := setupManageUserTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.Ability{}))
+	previous := *operation_setting.GetBYOKSetting()
+	t.Cleanup(func() { *operation_setting.GetBYOKSetting() = previous })
+	*operation_setting.GetBYOKSetting() = operation_setting.BYOKSetting{
+		Enabled:             true,
+		AllowedChannelTypes: []int{1},
+		EditableFields: []string{
+			operation_setting.BYOKFieldName,
+			operation_setting.BYOKFieldKey,
+			operation_setting.BYOKFieldBaseURL,
+			operation_setting.BYOKFieldModels,
+		},
+		AllowCustomBaseURL:  true,
+		MaxChannelsPerUser:  2,
+		MaxModelsPerChannel: 3,
+		GroupRatio:          0.5,
+	}
+	return db
+}
+
+// personalChannelCall runs one personal channel handler with the user id, path
+// parameter and JSON body the production route would have supplied.
+type personalChannelCall struct {
+	method string
+	path   string
+	body   string
+	userId int
+	params map[string]string
+}
+
+func runPersonalChannelHandler(t *testing.T, call personalChannelCall, handler gin.HandlerFunc) *httptest.ResponseRecorder {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(call.method, call.path, strings.NewReader(call.body))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set("id", call.userId)
+	c.Set("role", common.RoleCommonUser)
+	for key, value := range call.params {
+		c.Params = append(c.Params, gin.Param{Key: key, Value: value})
+	}
+	handler(c)
+	return recorder
+}
+
+func decodePersonalChannelResponse(t *testing.T, recorder *httptest.ResponseRecorder) map[string]any {
+	t.Helper()
+	payload := map[string]any{}
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &payload))
+	return payload
+}
+
+func TestCreatePersonalChannelPinsOwnerGroupAndDropsLockedFields(t *testing.T) {
+	setupPersonalChannelTest(t)
+	setting := operation_setting.GetBYOKSetting()
+	// Only the name and the credential stay editable; the model list must come
+	// from the operator configuration no matter what the body carries.
+	setting.EditableFields = []string{operation_setting.BYOKFieldName, operation_setting.BYOKFieldKey}
+	setting.ModelPresets = []string{"gpt-4o-mini"}
+
+	recorder := runPersonalChannelHandler(t, personalChannelCall{
+		method: http.MethodPost,
+		path:   "/api/user/personal_channels",
+		body: `{
+			"name": "my-upstream",
+			"type": 1,
+			"key": "sk-user-secret",
+			"base_url": "https://api.example.com",
+			"models": "gpt-4o",
+			"group": "vip",
+			"owner_user_id": 99,
+			"status": 0,
+			"tag": "admin-tag",
+			"weight": 7
+		}`,
+		userId: 7,
+	}, CreatePersonalChannel)
+
+	payload := decodePersonalChannelResponse(t, recorder)
+	require.Equal(t, true, payload["success"], recorder.Body.String())
+	_, leaksKey := payload["key"]
+	assert.False(t, leaksKey, "the response must never carry the owner's credential")
+
+	var stored model.Channel
+	require.NoError(t, model.DB.Where("owner_user_id = ?", 7).First(&stored).Error)
+	assert.Equal(t, "byok_7", stored.Group)
+	assert.Equal(t, 7, stored.OwnerUserId)
+	assert.Equal(t, common.ChannelStatusEnabled, stored.Status)
+	assert.Nil(t, stored.Tag)
+	assert.Equal(t, "my-upstream", stored.Name)
+	assert.Equal(t, "sk-user-secret", stored.Key)
+	var abilityCount int64
+	require.NoError(t, model.DB.Model(&model.Ability{}).Where("channel_id = ?", stored.Id).Count(&abilityCount).Error)
+	assert.EqualValues(t, 1, abilityCount, "abilities must be created for the personal group")
+}
+
+func TestPersonalChannelRejectsForeignOwnerAndOverLimit(t *testing.T) {
+	setupPersonalChannelTest(t)
+	owned := &model.Channel{Name: "owner-seven", Type: 1, Key: "sk-seven", Models: "gpt-4o", Group: "byok_7", OwnerUserId: 7, Status: common.ChannelStatusEnabled}
+	require.NoError(t, owned.Insert())
+
+	// Another user may neither read, update nor delete the channel.
+	ownedID := strconv.Itoa(owned.Id)
+	for _, tc := range []struct {
+		name    string
+		call    personalChannelCall
+		handler gin.HandlerFunc
+	}{
+		{name: "read", call: personalChannelCall{method: http.MethodGet, path: "/api/user/personal_channels/" + ownedID, params: map[string]string{"id": ownedID}, userId: 8}, handler: GetPersonalChannel},
+		{name: "update", call: personalChannelCall{method: http.MethodPut, path: "/api/user/personal_channels/" + ownedID, body: `{"name":"hijack"}`, params: map[string]string{"id": ownedID}, userId: 8}, handler: UpdatePersonalChannel},
+		{name: "delete", call: personalChannelCall{method: http.MethodDelete, path: "/api/user/personal_channels/" + ownedID, params: map[string]string{"id": ownedID}, userId: 8}, handler: DeletePersonalChannel},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := runPersonalChannelHandler(t, tc.call, tc.handler)
+			assert.Equal(t, false, decodePersonalChannelResponse(t, recorder)["success"])
+		})
+	}
+	var stored model.Channel
+	require.NoError(t, model.DB.First(&stored, owned.Id).Error)
+	assert.Equal(t, "owner-seven", stored.Name)
+	assert.Equal(t, "sk-seven", stored.Key)
+
+	// The owner is capped at the configured two channels.
+	second := &model.Channel{Name: "owner-seven-2", Type: 1, Key: "sk-seven-2", Models: "gpt-4o", Group: "byok_7", OwnerUserId: 7, Status: common.ChannelStatusEnabled}
+	require.NoError(t, second.Insert())
+	recorder := runPersonalChannelHandler(t, personalChannelCall{
+		method: http.MethodPost,
+		path:   "/api/user/personal_channels",
+		body:   `{"name":"third","type":1,"key":"sk-three"}`,
+		userId: 7,
+	}, CreatePersonalChannel)
+	assert.Equal(t, false, decodePersonalChannelResponse(t, recorder)["success"])
+	var ownedCount int64
+	require.NoError(t, model.DB.Model(&model.Channel{}).Where("owner_user_id = ?", 7).Count(&ownedCount).Error)
+	assert.EqualValues(t, 2, ownedCount)
+}
+
+func TestPersonalChannelRejectsUnlistedTypeAndUnsafeBaseURL(t *testing.T) {
+	setupPersonalChannelTest(t)
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{name: "unlisted channel type", body: `{"name":"claude","type":14,"key":"sk-ant-x"}`},
+		{name: "private network base url", body: `{"name":"internal","type":1,"key":"sk-x","base_url":"http://127.0.0.1:8081"}`},
+		{name: "credential in base url", body: `{"name":"creds","type":1,"key":"sk-x","base_url":"https://user:pass@api.example.com"}`},
+		{name: "models over the limit", body: `{"name":"many","type":1,"key":"sk-x","models":"a,b,c,d"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := runPersonalChannelHandler(t, personalChannelCall{
+				method: http.MethodPost,
+				path:   "/api/user/personal_channels",
+				body:   tc.body,
+				userId: 7,
+			}, CreatePersonalChannel)
+			assert.Equal(t, false, decodePersonalChannelResponse(t, recorder)["success"])
+		})
+	}
+	var count int64
+	require.NoError(t, model.DB.Model(&model.Channel{}).Where("owner_user_id = ?", 7).Count(&count).Error)
+	assert.EqualValues(t, 0, count, "rejected requests must not persist a channel")
+}
+
+func TestPersonalChannelUpdateKeepsTypeAndLockedFields(t *testing.T) {
+	setupPersonalChannelTest(t)
+	setting := operation_setting.GetBYOKSetting()
+	baseURL := "https://api.example.com"
+	priority := int64(3)
+	channel := &model.Channel{
+		Name: "owned", Type: 1, Key: "sk-owned", Models: "gpt-4o", Group: "byok_7", OwnerUserId: 7,
+		Status: common.ChannelStatusEnabled, BaseURL: &baseURL, Priority: &priority,
+	}
+	require.NoError(t, channel.Insert())
+
+	// Only the name is editable here, so the address and priority in the request
+	// are ignored instead of being applied, and the stored type is fixed.
+	setting.EditableFields = []string{operation_setting.BYOKFieldName}
+	recorder := runPersonalChannelHandler(t, personalChannelCall{
+		method: http.MethodPut,
+		path:   fmt.Sprintf("/api/user/personal_channels/%d", channel.Id),
+		body:   `{"name":"renamed","type":1,"base_url":"https://evil.example.com","priority":900}`,
+		userId: 7,
+		params: map[string]string{"id": strconv.Itoa(channel.Id)},
+	}, UpdatePersonalChannel)
+	payload := decodePersonalChannelResponse(t, recorder)
+	require.Equal(t, true, payload["success"], payload["message"])
+
+	var stored model.Channel
+	require.NoError(t, model.DB.First(&stored, channel.Id).Error)
+	assert.Equal(t, "renamed", stored.Name)
+	assert.Equal(t, 1, stored.Type)
+	assert.Equal(t, baseURL, *stored.BaseURL)
+	assert.EqualValues(t, 3, stored.GetPriority())
+	assert.Equal(t, "sk-owned", stored.Key, "an update without a key keeps the stored credential")
+}

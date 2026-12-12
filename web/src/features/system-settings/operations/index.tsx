@@ -63,6 +63,24 @@ const defaultOperationsSettings: OperationsSettings = {
   'perf_metrics_setting.flush_interval': 5,
   'perf_metrics_setting.bucket_time': 'hour',
   'perf_metrics_setting.retention_days': 0,
+  'byok_setting.enabled': false,
+  'byok_setting.allowed_channel_types': [1, 14, 24],
+  'byok_setting.editable_fields': [
+    'name',
+    'key',
+    'models',
+    'test_model',
+    'model_mapping',
+  ],
+  'byok_setting.allow_custom_base_url': true,
+  'byok_setting.max_channels_per_user': 5,
+  'byok_setting.max_models_per_channel': 50,
+  'byok_setting.group_ratio': 1,
+  'byok_setting.model_presets': [],
+  'byok_setting.default_models': '',
+  'byok_setting.default_test_model': '',
+  'byok_setting.default_priority': 0,
+  'byok_setting.default_weight': 0,
 }
 
 export function OperationsSettings() {

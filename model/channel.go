@@ -47,10 +47,14 @@ type Channel struct {
 	AutoBan           *int    `json:"auto_ban" gorm:"default:1"`
 	OtherInfo         string  `json:"other_info"`
 	Tag               *string `json:"tag" gorm:"index"`
-	Setting           *string `json:"setting" gorm:"type:text"` // 渠道额外设置
-	ParamOverride     *string `json:"param_override" gorm:"type:text"`
-	HeaderOverride    *string `json:"header_override" gorm:"type:text"`
-	Remark            *string `json:"remark" gorm:"type:varchar(255)" validate:"max=255"`
+	// OwnerUserId marks a BYOK personal channel. It is 0 for every channel
+	// managed by administrators; a non-zero value pins the channel to its
+	// owner and to that owner's personal group (byok_<userId>).
+	OwnerUserId    int     `json:"owner_user_id" gorm:"default:0;index"`
+	Setting        *string `json:"setting" gorm:"type:text"` // 渠道额外设置
+	ParamOverride  *string `json:"param_override" gorm:"type:text"`
+	HeaderOverride *string `json:"header_override" gorm:"type:text"`
+	Remark         *string `json:"remark" gorm:"type:varchar(255)" validate:"max=255"`
 	// add after v0.8.5
 	ChannelInfo ChannelInfo `json:"channel_info" gorm:"type:json"`
 
@@ -427,10 +431,159 @@ func GetAllChannels(startIdx int, num int, selectAll bool, idSort bool, sortOpti
 	return channels, err
 }
 
+// GetPersonalChannelsByOwner returns the BYOK channels of one user, newest
+// first. Key material is omitted: the owner's dashboard only renders whether a
+// channel is configured, and an edit resends a key only when it changes.
+func GetPersonalChannelsByOwner(userId int) ([]*Channel, error) {
+	var channels []*Channel
+	err := DB.Where("owner_user_id = ?", userId).Order("id desc").Omit("key").Find(&channels).Error
+	return channels, err
+}
+
+// CountPersonalChannels counts the BYOK channels of one user for the
+// per-user limit check.
+func CountPersonalChannels(userId int) (int64, error) {
+	var count int64
+	err := DB.Model(&Channel{}).Where("owner_user_id = ?", userId).Count(&count).Error
+	return count, err
+}
+
+// ErrPersonalChannelLimitReached is returned when a user already owns the
+// maximum number of BYOK channels the operator allows.
+var ErrPersonalChannelLimitReached = errors.New("personal channel limit reached")
+
+// GetPersonalChannelById loads a BYOK channel only when it belongs to userId.
+// A channel owned by someone else is reported as not found so personal channel
+// ids cannot be probed. withKey=false keeps the credential out of rows that
+// are rendered back to the owner.
+func GetPersonalChannelById(id int, userId int, withKey bool) (*Channel, error) {
+	channel := &Channel{}
+	query := DB.Where("id = ? AND owner_user_id = ?", id, userId)
+	if !withKey {
+		query = query.Omit("key")
+	}
+	if err := query.First(channel).Error; err != nil {
+		return nil, err
+	}
+	return channel, nil
+}
+
+// personalChannelInsertLock serializes the per-user limit check with the
+// insert: two concurrent creates of the same user would otherwise both read
+// the old count and both pass. Creates are rare and capped per user, so a
+// single lock is enough and stays portable across SQLite, MySQL and
+// PostgreSQL where a row lock on the counter is not.
+var personalChannelInsertLock sync.Mutex
+
+// InsertPersonalChannel creates a BYOK channel together with its abilities
+// after checking the per-user limit. maxChannels <= 0 means unlimited.
+func InsertPersonalChannel(channel *Channel, maxChannels int) error {
+	personalChannelInsertLock.Lock()
+	defer personalChannelInsertLock.Unlock()
+	return DB.Transaction(func(tx *gorm.DB) error {
+		if maxChannels > 0 {
+			var count int64
+			if err := tx.Model(&Channel{}).Where("owner_user_id = ?", channel.OwnerUserId).Count(&count).Error; err != nil {
+				return err
+			}
+			if count >= int64(maxChannels) {
+				return ErrPersonalChannelLimitReached
+			}
+		}
+		channel.CreatedTime = common.GetTimestamp()
+		if err := tx.Create(channel).Error; err != nil {
+			return err
+		}
+		return channel.AddAbilities(tx)
+	})
+}
+
+// DeletePersonalChannel removes one BYOK channel and its abilities. The owner
+// guard runs inside the same transaction so a stale or forged id can never
+// delete another user's channel.
+func DeletePersonalChannel(id int, userId int) error {
+	return DB.Transaction(func(tx *gorm.DB) error {
+		result := tx.Where("id = ? AND owner_user_id = ?", id, userId).Delete(&Channel{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return tx.Where("channel_id = ?", id).Delete(&Ability{}).Error
+	})
+}
+
+// UpdatePersonalChannel persists the user-editable fields of a BYOK channel
+// with an explicit column map. A struct Updates would silently keep the old
+// value for a nil pointer, so clearing a model mapping or an override would
+// never reach the database.
+func (channel *Channel) UpdatePersonalChannel() error {
+	if channel.Id == 0 || channel.OwnerUserId == 0 {
+		return errors.New("personal channel requires id and owner")
+	}
+	updates := map[string]any{
+		"type":                channel.Type,
+		"name":                channel.Name,
+		"key":                 channel.Key,
+		"base_url":            channel.BaseURL,
+		"models":              channel.Models,
+		"test_model":          channel.TestModel,
+		"model_mapping":       channel.ModelMapping,
+		"priority":            channel.Priority,
+		"weight":              channel.Weight,
+		"param_override":      channel.ParamOverride,
+		"header_override":     channel.HeaderOverride,
+		"setting":             channel.Setting,
+		"status":              channel.Status,
+		"other_info":          channel.OtherInfo,
+		"auto_ban":            channel.AutoBan,
+		"group":               channel.Group,
+		"settings":            channel.OtherSettings,
+		"other":               channel.Other,
+		"channel_info":        channel.ChannelInfo,
+		"status_code_mapping": channel.StatusCodeMapping,
+	}
+	return DB.Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&Channel{}).
+			Where("id = ? AND owner_user_id = ?", channel.Id, channel.OwnerUserId).
+			Updates(updates)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return channel.UpdateAbilities(tx)
+	})
+}
+
+// DeletePersonalChannelsByOwner removes every BYOK channel of a user together
+// with its abilities. It runs inside the caller's transaction so user deletion
+// stays atomic. The disabled-tag batch jobs never see these rows, so nothing
+// else can leave an orphaned personal channel behind.
+func DeletePersonalChannelsByOwner(tx *gorm.DB, userId int) (int64, error) {
+	var ids []int
+	if err := tx.Model(&Channel{}).Where("owner_user_id = ?", userId).Pluck("id", &ids).Error; err != nil {
+		return 0, err
+	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	if err := tx.Where("channel_id IN ?", ids).Delete(&Ability{}).Error; err != nil {
+		return 0, err
+	}
+	result := tx.Where("owner_user_id = ?", userId).Delete(&Channel{})
+	return result.RowsAffected, result.Error
+}
+
 func GetChannelsByTag(tag string, idSort bool, selectAll bool, sortOptions ...ChannelSortOptions) ([]*Channel, error) {
 	var channels []*Channel
 	order := resolveChannelSortOptions(idSort, sortOptions)
-	query := order.Apply(DB.Where("tag = ?", tag))
+	// Tag operations are administrator batch actions; BYOK personal channels
+	// carry no tag at all, and the shared-pool filter keeps them out even if a
+	// legacy row has one.
+	query := order.Apply(DB.Where("tag = ? AND owner_user_id = 0", tag))
 	if !selectAll {
 		query = query.Omit("key")
 	}
@@ -456,7 +609,7 @@ func SearchChannels(keyword string, group string, model string, idSort bool, sor
 	order := resolveChannelSortOptions(idSort, sortOptions)
 
 	// 构造基础查询
-	baseQuery := DB.Model(&Channel{}).Omit("key")
+	baseQuery := DB.Model(&Channel{}).Where("owner_user_id = 0").Omit("key")
 
 	// 构造WHERE子句
 	whereClause := "(id = ? OR name LIKE ? OR " + commonKeyCol + " = ? OR " + baseURLCol + " LIKE ?) AND " + modelsCol + " LIKE ?"
@@ -527,13 +680,23 @@ func BatchDeleteChannels(ids []int) (int64, error) {
 	if len(ids) == 0 {
 		return 0, nil
 	}
+	// The administrator batch delete only reaches the shared pool; personal
+	// channels are deleted through GetPersonalChannelById + Delete so a
+	// guessed id cannot destroy another user's BYOK channel.
+	var sharedIDs []int
+	if err := DB.Model(&Channel{}).Where("id IN ? AND owner_user_id = 0", ids).Pluck("id", &sharedIDs).Error; err != nil {
+		return 0, err
+	}
+	if len(sharedIDs) == 0 {
+		return 0, nil
+	}
 	// 使用事务 分批删除channel表和abilities表
 	tx := DB.Begin()
 	if tx.Error != nil {
 		return 0, tx.Error
 	}
 	var deletedCount int64
-	for _, chunk := range lo.Chunk(ids, 200) {
+	for _, chunk := range lo.Chunk(sharedIDs, 200) {
 		result := tx.Where("id in (?)", chunk).Delete(&Channel{})
 		if result.Error != nil {
 			tx.Rollback()
@@ -598,6 +761,12 @@ func (channel *Channel) Insert() error {
 	}
 	err = channel.AddAbilities(nil)
 	return err
+}
+
+// IsPersonal reports whether the channel belongs to a user instead of the
+// administrator-managed pool.
+func (channel *Channel) IsPersonal() bool {
+	return channel != nil && channel.OwnerUserId > 0
 }
 
 func (channel *Channel) Update() error {
@@ -870,8 +1039,10 @@ func UpdateChannelStatus(channelId int, usingKey string, status int, reason stri
 	return true
 }
 
+// EnableChannelByTag enables the shared-pool channels of one tag. BYOK personal
+// channels never carry a tag and are excluded from every tag batch action.
 func EnableChannelByTag(tag string) error {
-	err := DB.Model(&Channel{}).Where("tag = ?", tag).Update("status", common.ChannelStatusEnabled).Error
+	err := DB.Model(&Channel{}).Where("tag = ? AND owner_user_id = 0", tag).Update("status", common.ChannelStatusEnabled).Error
 	if err != nil {
 		return err
 	}
@@ -883,7 +1054,7 @@ func DisableChannelByTag(tag string) error {
 	// Explicit tag-level disable also cancels automatic restoration for
 	// channels that were already disabled because all keys were unavailable.
 	var channels []Channel
-	if err := DB.Where("tag = ?", tag).Find(&channels).Error; err != nil {
+	if err := DB.Where("tag = ? AND owner_user_id = 0", tag).Find(&channels).Error; err != nil {
 		return err
 	}
 	for _, channel := range channels {
@@ -893,7 +1064,7 @@ func DisableChannelByTag(tag string) error {
 			}
 		}
 	}
-	err := DB.Model(&Channel{}).Where("tag = ?", tag).Update("status", common.ChannelStatusManuallyDisabled).Error
+	err := DB.Model(&Channel{}).Where("tag = ? AND owner_user_id = 0", tag).Update("status", common.ChannelStatusManuallyDisabled).Error
 	if err != nil {
 		return err
 	}
@@ -941,7 +1112,7 @@ func EditChannelByTag(tag string, newTag *string, modelMapping *string, models *
 		updateData.HeaderOverride = headerOverride
 	}
 
-	err := DB.Model(&Channel{}).Where("tag = ?", tag).Updates(updateData).Error
+	err := DB.Model(&Channel{}).Where("tag = ? AND owner_user_id = 0", tag).Updates(updateData).Error
 	if err != nil {
 		return err
 	}
@@ -980,12 +1151,15 @@ func updateChannelUsedQuota(id int, quota int) {
 }
 
 func DeleteChannelByStatus(status int64) (int64, error) {
-	result := DB.Where("status = ?", status).Delete(&Channel{})
+	result := DB.Where("status = ? AND owner_user_id = 0", status).Delete(&Channel{})
 	return result.RowsAffected, result.Error
 }
 
 func DeleteDisabledChannel() (int64, error) {
-	result := DB.Where("status = ? or status = ?", common.ChannelStatusAutoDisabled, common.ChannelStatusManuallyDisabled).Delete(&Channel{})
+	// Disabled personal channels are only removed by their owner (or with the
+	// account); an administrator cleaning up the shared pool must not delete
+	// another user's BYOK configuration and its key.
+	result := DB.Where("owner_user_id = 0 AND (status = ? or status = ?)", common.ChannelStatusAutoDisabled, common.ChannelStatusManuallyDisabled).Delete(&Channel{})
 	return result.RowsAffected, result.Error
 }
 
@@ -1026,7 +1200,7 @@ func SearchTags(keyword string, group string, model string, idSort bool) ([]*str
 	}
 
 	// 构造基础查询
-	baseQuery := DB.Model(&Channel{}).Omit("key")
+	baseQuery := DB.Model(&Channel{}).Where("owner_user_id = 0").Omit("key")
 
 	// 构造WHERE子句
 	whereClause := "(id = ? OR name LIKE ? OR " + commonKeyCol + " = ? OR " + baseURLCol + " LIKE ?) AND " + modelsCol + " LIKE ?"
@@ -1194,8 +1368,10 @@ func (channel *Channel) GetHeaderOverride() map[string]any {
 }
 
 func GetChannelsByIds(ids []int) ([]*Channel, error) {
+	// Callers are administrator flows (ratio sync, tag edits); BYOK personal
+	// channels must never be reachable by a shared-pool id list.
 	var channels []*Channel
-	err := DB.Where("id in (?)", ids).Find(&channels).Error
+	err := DB.Where("id in (?) AND owner_user_id = 0", ids).Find(&channels).Error
 	return channels, err
 }
 
@@ -1207,7 +1383,7 @@ func BatchSetChannelTag(ids []int, tag *string) error {
 	}
 
 	// 更新标签
-	err := tx.Model(&Channel{}).Where("id in (?)", ids).Update("tag", tag).Error
+	err := tx.Model(&Channel{}).Where("id in (?) AND owner_user_id = 0", ids).Update("tag", tag).Error
 	if err != nil {
 		tx.Rollback()
 		return err

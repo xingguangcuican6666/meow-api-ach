@@ -176,6 +176,13 @@ func NormalizeUserExtraGroups(primary string, groups []string) ([]string, error)
 		if _, dup := seen[group]; dup {
 			continue
 		}
+		// BYOK personal groups are derived from the owner's id and must never be
+		// assignable: ContainsGroupRatio recognizes them by name, so without this
+		// guard an admin could attach someone else's personal group to another
+		// account and route that account into the owner's private channels.
+		if operation_setting.IsBYOKGroup(group) {
+			return nil, fmt.Errorf("分组 %s 是用户个人分组，不能分配给其他用户", group)
+		}
 		if !ratio_setting.ContainsGroupRatio(group) {
 			return nil, fmt.Errorf("分组 %s 不存在", group)
 		}
@@ -628,6 +635,35 @@ func IsUserAllowedToCreateOAuthApp(userId int) (bool, error) {
 	return user.CanCreateOAuthApp, nil
 }
 
+// UserGroupPoolFor returns the routing groups of a user. Besides the stored
+// primary and extra groups it contains the user's BYOK personal group when the
+// feature is enabled. The personal group is never stored on the user row: it is
+// derived from the id so administrators can neither assign nor revoke it, and
+// switching the feature off removes it from every pool at once.
+func UserGroupPoolFor(user *User) []string {
+	pool := make([]string, 0, 4)
+	seen := make(map[string]struct{}, 4)
+	add := func(group string) {
+		group = strings.TrimSpace(group)
+		if group == "" {
+			return
+		}
+		if _, dup := seen[group]; dup {
+			return
+		}
+		seen[group] = struct{}{}
+		pool = append(pool, group)
+	}
+	add(user.Group)
+	for _, group := range user.GetExtraGroups() {
+		add(group)
+	}
+	if user.Id > 0 && operation_setting.GetBYOKSetting().Enabled {
+		add(operation_setting.BYOKGroupName(user.Id))
+	}
+	return pool
+}
+
 func GetUserIdByAffCode(affCode string) (int, error) {
 	if affCode == "" {
 		return 0, errors.New("affCode 为空！")
@@ -1069,6 +1105,12 @@ func (user *User) delete(identity *AuthSessionIdentity) error {
 		if err != nil {
 			return err
 		}
+		// The account row is only soft deleted; the personal channels must stop
+		// serving the deleted account's traffic immediately, so they are removed
+		// for real rather than kept behind the deleted row.
+		if _, err := DeletePersonalChannelsByOwner(tx, user.Id); err != nil {
+			return err
+		}
 		return tx.Delete(user).Error
 	}); err != nil {
 		return err
@@ -1100,6 +1142,9 @@ func (user *User) HardDelete() error {
 			}
 		}
 		if err := deleteUserAuthenticationData(tx, user.Id); err != nil {
+			return err
+		}
+		if _, err := DeletePersonalChannelsByOwner(tx, user.Id); err != nil {
 			return err
 		}
 		return tx.Unscoped().Delete(user).Error

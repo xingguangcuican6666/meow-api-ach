@@ -88,6 +88,10 @@ var channelReadOnlyFields = map[string]struct{}{
 	"balance":              {},
 	"balance_updated_time": {},
 	"used_quota":           {},
+	// BYOK ownership is set once by the server when the personal channel is
+	// created; ownership decides both who may edit the channel and which
+	// personal group it serves, so a client-supplied value is always ignored.
+	"owner_user_id": {},
 }
 
 func clearChannelReadOnlyFields(channel *PatchChannel, requestData map[string]any) {
@@ -108,6 +112,9 @@ func clearChannelReadOnlyFields(channel *PatchChannel, requestData map[string]an
 	}
 	if _, ok := requestData["used_quota"]; ok {
 		channel.UsedQuota = 0
+	}
+	if _, ok := requestData["owner_user_id"]; ok {
+		channel.OwnerUserId = 0
 	}
 }
 

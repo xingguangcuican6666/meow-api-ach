@@ -129,6 +129,18 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.POST("/aff_transfer", middleware.UserCriticalRateLimit("aff-transfer"), controller.TransferAffQuota)
 				selfRoute.PUT("/setting", controller.UpdateUserSetting)
 
+				// BYOK personal channels: a user brings an upstream key and
+				// manages it inside their own group. The list and read stay
+				// available while the feature is switched off so existing rows
+				// remain visible and deletable.
+				selfRoute.GET("/personal_channels/meta", controller.GetPersonalChannelMeta)
+				selfRoute.GET("/personal_channels", controller.GetPersonalChannels)
+				selfRoute.GET("/personal_channels/:id", controller.GetPersonalChannel)
+				selfRoute.POST("/personal_channels", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("personal-channel"), controller.CreatePersonalChannel)
+				selfRoute.PUT("/personal_channels/:id", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("personal-channel"), controller.UpdatePersonalChannel)
+				selfRoute.DELETE("/personal_channels/:id", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("personal-channel"), controller.DeletePersonalChannel)
+				selfRoute.POST("/personal_channels/:id/test", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("personal-channel-test"), controller.TestPersonalChannel)
+
 				// 2FA routes
 				selfRoute.GET("/2fa/status", controller.Get2FAStatus)
 				selfRoute.POST("/2fa/setup", middleware.UserCriticalRateLimit("security-verification"), middleware.DisableCache(), controller.Setup2FA)

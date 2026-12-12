@@ -8,11 +8,12 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 
 	"github.com/gin-gonic/gin"
 )
 
-const userCacheSchemaVersion = 3
+const userCacheSchemaVersion = 4
 
 type UserBase struct {
 	Id          int    `json:"id"`
@@ -29,11 +30,12 @@ type UserBase struct {
 }
 
 // UserGroupPool returns the user's routing groups: the primary group first,
-// then the additional ones. It is the pool channel selection may draw from
-// when the request does not pin a specific group.
+// then the additional ones, plus the BYOK personal group while that feature is
+// enabled. It is the pool channel selection may draw from when the request does
+// not pin a specific group.
 func (user *UserBase) UserGroupPool() []string {
-	pool := make([]string, 0, 3)
-	seen := make(map[string]struct{}, 3)
+	pool := make([]string, 0, 4)
+	seen := make(map[string]struct{}, 4)
 	for _, group := range append([]string{user.Group}, strings.Split(user.Groups, ",")...) {
 		if group = strings.TrimSpace(group); group == "" {
 			continue
@@ -43,6 +45,14 @@ func (user *UserBase) UserGroupPool() []string {
 		}
 		seen[group] = struct{}{}
 		pool = append(pool, group)
+	}
+	// The personal group follows the same rule as UserGroupPoolFor: derived
+	// from the id, present only while the feature is enabled.
+	if user.Id > 0 && operation_setting.GetBYOKSetting().Enabled {
+		personalGroup := operation_setting.BYOKGroupName(user.Id)
+		if _, dup := seen[personalGroup]; !dup {
+			pool = append(pool, personalGroup)
+		}
 	}
 	return pool
 }

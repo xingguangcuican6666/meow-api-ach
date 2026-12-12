@@ -188,6 +188,17 @@ const (
 	MsgChannelGetAvailableFailed = "channel.get_available_failed"
 )
 
+// Personal channel (BYOK) messages
+const (
+	MsgPersonalChannelNotFound       = "personal_channel.not_found"
+	MsgPersonalChannelTypeNotAllowed = "personal_channel.type_not_allowed"
+	MsgPersonalChannelKeyRequired    = "personal_channel.key_required"
+	MsgPersonalChannelBaseURLInvalid = "personal_channel.base_url_invalid"
+	MsgPersonalChannelLimitReached   = "personal_channel.limit_reached"
+	MsgPersonalChannelModelsRequired = "personal_channel.models_required"
+	MsgPersonalChannelGroupDesc      = "personal_channel.group_desc"
+)
+
 // Model related messages
 const (
 	MsgModelNameEmpty     = "model.name_empty"

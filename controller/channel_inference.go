@@ -66,6 +66,9 @@ func getInferenceChannelStatus(c *gin.Context, channelType int) {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "Channel not found"})
 		return
 	}
+	if denyPersonalChannel(c, channel) {
+		return
+	}
 	if channel.Type != channelType {
 		common.ApiError(c, errors.New("Channel type does not match the status endpoint"))
 		return

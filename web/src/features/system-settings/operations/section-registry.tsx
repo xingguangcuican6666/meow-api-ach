@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { BYOKSection } from '../general/byok-section'
 import { DataCaptureSection } from '../general/data-capture-section'
 import { HarnessUsageSection } from '../general/harness-usage-section'
 import { SystemBehaviorSection } from '../general/system-behavior-section'
@@ -132,6 +133,40 @@ const OPERATIONS_SECTIONS = [
             settings['harness_usage_setting.enabled'] ?? false,
           'harness_usage_setting.codex_limit_id':
             settings['harness_usage_setting.codex_limit_id'] ?? 'codex',
+        }}
+      />
+    ),
+  },
+  {
+    id: 'byok',
+    titleKey: 'Personal Channels (BYOK)',
+    build: (settings: OperationsSettings) => (
+      <BYOKSection
+        defaultValues={{
+          'byok_setting.enabled': settings['byok_setting.enabled'] ?? false,
+          'byok_setting.allowed_channel_types': settings[
+            'byok_setting.allowed_channel_types'
+          ] ?? [1, 14, 24],
+          'byok_setting.editable_fields': settings[
+            'byok_setting.editable_fields'
+          ] ?? ['name', 'key', 'models', 'test_model', 'model_mapping'],
+          'byok_setting.allow_custom_base_url':
+            settings['byok_setting.allow_custom_base_url'] ?? true,
+          'byok_setting.max_channels_per_user':
+            settings['byok_setting.max_channels_per_user'] ?? 5,
+          'byok_setting.max_models_per_channel':
+            settings['byok_setting.max_models_per_channel'] ?? 50,
+          'byok_setting.group_ratio': settings['byok_setting.group_ratio'] ?? 1,
+          'byok_setting.model_presets':
+            settings['byok_setting.model_presets'] ?? [],
+          'byok_setting.default_models':
+            settings['byok_setting.default_models'] ?? '',
+          'byok_setting.default_test_model':
+            settings['byok_setting.default_test_model'] ?? '',
+          'byok_setting.default_priority':
+            settings['byok_setting.default_priority'] ?? 0,
+          'byok_setting.default_weight':
+            settings['byok_setting.default_weight'] ?? 0,
         }}
       />
     ),

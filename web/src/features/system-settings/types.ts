@@ -429,6 +429,18 @@ export type OperationsSettings = {
   'perf_metrics_setting.flush_interval': number
   'perf_metrics_setting.bucket_time': 'hour' | 'minute' | '5min'
   'perf_metrics_setting.retention_days': number
+  'byok_setting.enabled': boolean
+  'byok_setting.allowed_channel_types': number[]
+  'byok_setting.editable_fields': string[]
+  'byok_setting.allow_custom_base_url': boolean
+  'byok_setting.max_channels_per_user': number
+  'byok_setting.max_models_per_channel': number
+  'byok_setting.group_ratio': number
+  'byok_setting.model_presets': string[]
+  'byok_setting.default_models': string
+  'byok_setting.default_test_model': string
+  'byok_setting.default_priority': number
+  'byok_setting.default_weight': number
 }
 
 export type ModelOperatorSettings = {

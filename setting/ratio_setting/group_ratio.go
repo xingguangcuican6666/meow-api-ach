@@ -5,6 +5,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/types"
 )
 
@@ -58,7 +59,15 @@ func GetGroupRatioCopy() map[string]float64 {
 	return groupRatioMap.ReadAll()
 }
 
+// ContainsGroupRatio reports whether a group name has a usable ratio. BYOK
+// personal groups (byok_<userId>) are never stored in the admin ratio map —
+// they are provisioned per user — so they are recognized by name and priced by
+// the BYOK setting's own ratio. Without this branch every token pinned to a
+// personal group would be rejected as a deprecated group in TokenAuth.
 func ContainsGroupRatio(name string) bool {
+	if operation_setting.IsBYOKGroup(name) {
+		return true
+	}
 	_, ok := groupRatioMap.Get(name)
 	return ok
 }
@@ -72,6 +81,13 @@ func UpdateGroupRatioByJSONString(jsonStr string) error {
 }
 
 func GetGroupRatio(name string) float64 {
+	// BYOK personal groups are provisioned per user instead of living in the
+	// admin ratio map; their price comes from the BYOK setting. Charging paths
+	// (pre-consume, settlement, task billing) all call this function with the
+	// request's using group, so resolving it here keeps them consistent.
+	if ratio, ok := operation_setting.GetBYOKGroupRatio(name); ok {
+		return ratio
+	}
 	ratio, ok := groupRatioMap.Get(name)
 	if !ok {
 		common.SysLog("group ratio not found: " + name)

@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
@@ -281,6 +282,10 @@ func TestChannelRatioProbe(c *gin.Context) {
 			common.ApiError(c, err)
 			return
 		}
+	}
+	if channel.IsPersonal() {
+		common.ApiErrorI18n(c, i18n.MsgChannelNotExists)
+		return
 	}
 
 	config := channel.GetOtherSettings().RatioProbe

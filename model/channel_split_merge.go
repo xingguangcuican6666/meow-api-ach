@@ -51,6 +51,9 @@ func (channel *Channel) SplitTargets() []Channel {
 		}
 		child := *channel
 		child.Id = 0
+		// Split children are administrator channels even if a legacy personal
+		// row is ever split: the copy must not inherit an owner it cannot serve.
+		child.OwnerUserId = 0
 		child.Key = key
 		child.Name = fmt.Sprintf("%s #%d", channel.Name, len(children)+1)
 		child.ChannelInfo = ChannelInfo{}
@@ -119,6 +122,7 @@ func MergeTarget(channels []*Channel, name string, mode constant.MultiKeyMode) (
 	}
 	merged := *first
 	merged.Id = 0
+	merged.OwnerUserId = 0
 	merged.Key = strings.Join(keys, "\n")
 	if name = strings.TrimSpace(name); name != "" {
 		merged.Name = name
@@ -185,6 +189,9 @@ func (channel *Channel) ConvertToMultiKey(extraKeys []string, mode constant.Mult
 // returns a human-readable label for the first field the two channels differ
 // on, or "" when they are compatible for merging.
 func mergeMismatchLabel(first *Channel, other *Channel) string {
+	if first.OwnerUserId != other.OwnerUserId {
+		return "归属"
+	}
 	if first.Type != other.Type {
 		return "类型"
 	}

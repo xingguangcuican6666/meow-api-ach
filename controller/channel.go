@@ -146,8 +146,12 @@ func applyChannelStatusFilter(query *gorm.DB, statusFilter int) *gorm.DB {
 	return query
 }
 
+// buildChannelListQuery scopes every administrator list to the shared pool.
+// BYOK personal channels belong to their owner and are only reachable through
+// the user-facing endpoints; showing them here would let an administrator
+// inspect another tenant's upstream address.
 func buildChannelListQuery(group string, statusFilter int, typeFilter int) *gorm.DB {
-	query := model.DB.Model(&model.Channel{})
+	query := model.DB.Model(&model.Channel{}).Where("owner_user_id = 0")
 	query = model.ApplyChannelGroupFilter(query, group)
 	query = applyChannelStatusFilter(query, statusFilter)
 	if typeFilter >= 0 {
@@ -331,6 +335,9 @@ func FetchUpstreamModels(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	if denyPersonalChannel(c, channel) {
+		return
+	}
 
 	ids, err := fetchChannelUpstreamModelIDs(channel)
 	if err != nil {
@@ -480,6 +487,18 @@ func SearchChannels(c *gin.Context) {
 	return
 }
 
+// denyPersonalChannel answers a per-channel administrator handler when the
+// loaded row belongs to a user. BYOK personal channels are managed only through
+// the owner's own endpoints, and reporting them as missing keeps their ids
+// unprobeable from the admin surface.
+func denyPersonalChannel(c *gin.Context, channel *model.Channel) bool {
+	if channel == nil || !channel.IsPersonal() {
+		return false
+	}
+	common.ApiErrorI18n(c, i18n.MsgChannelNotExists)
+	return true
+}
+
 func GetChannel(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
@@ -489,6 +508,9 @@ func GetChannel(c *gin.Context) {
 	channel, err := model.GetChannelById(id, false)
 	if err != nil {
 		common.ApiError(c, err)
+		return
+	}
+	if denyPersonalChannel(c, channel) {
 		return
 	}
 	if channel != nil {
@@ -519,6 +541,9 @@ func GetChannelKey(c *gin.Context) {
 	}
 	if err != nil {
 		writeSecurityOperationError(c, err)
+		return
+	}
+	if denyPersonalChannel(c, channel) {
 		return
 	}
 
@@ -769,6 +794,9 @@ func AddChannel(c *gin.Context) {
 	baseURLFromPluginDefault := addChannelRequest.Channel != nil &&
 		addChannelRequest.Channel.Type == constant.ChannelTypeTaskPlugin &&
 		(addChannelRequest.Channel.BaseURL == nil || strings.TrimSpace(*addChannelRequest.Channel.BaseURL) == "")
+	// Ownership is assigned by the server for personal channels; an
+	// administrator-created channel always belongs to the shared pool.
+	addChannelRequest.Channel.OwnerUserId = 0
 	// 使用统一的校验函数
 	if err := validateChannel(addChannelRequest.Channel, true); err != nil {
 		c.JSON(http.StatusOK, gin.H{
@@ -875,6 +903,10 @@ func DeleteChannel(c *gin.Context) {
 	channelProxy := ""
 	channelLookupFailed := false
 	if existing, err := model.GetChannelById(id, false); err == nil && existing != nil {
+		if existing.IsPersonal() {
+			common.ApiErrorI18n(c, i18n.MsgChannelNotExists)
+			return
+		}
 		channelName = existing.Name
 		channelProxy = existing.GetSetting().Proxy
 	} else {
@@ -1136,6 +1168,13 @@ func UpdateChannel(c *gin.Context) {
 		return
 	}
 	clearChannelReadOnlyFields(&channel, requestData)
+	// Personal (BYOK) channels are user-managed and must not be edited through
+	// the administrator channel endpoints; those endpoints also never carry the
+	// owner, so a personal channel id here is a cross-tenant edit attempt.
+	if channel.OwnerUserId != 0 {
+		common.ApiErrorI18n(c, i18n.MsgChannelNotExists)
+		return
+	}
 
 	if channel.Type == constant.ChannelTypeTaskPlugin &&
 		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.TaskPluginBind) {
@@ -1163,6 +1202,13 @@ func UpdateChannel(c *gin.Context) {
 			"success": false,
 			"message": err.Error(),
 		})
+		return
+	}
+	// Ownership is server-assigned and never carried by the admin patch, so the
+	// check runs against the stored row: a personal channel belongs to the user
+	// endpoints only.
+	if originChannel.IsPersonal() {
+		common.ApiErrorI18n(c, i18n.MsgChannelNotExists)
 		return
 	}
 	originProxy := originChannel.GetSetting().Proxy
@@ -1336,6 +1382,16 @@ func UpdateChannelStatus(c *gin.Context) {
 		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
 		return
 	}
+	// Personal channels are switched by their owner; the administrator status
+	// endpoints must not stop or start another tenant's upstream.
+	target, err := model.GetChannelById(id, false)
+	if err != nil {
+		common.ApiErrorI18n(c, i18n.MsgChannelNotExists)
+		return
+	}
+	if denyPersonalChannel(c, target) {
+		return
+	}
 	changed := model.UpdateChannelStatus(id, "", req.Status, "manual operation")
 	if changed {
 		model.InitChannelCache()
@@ -1367,6 +1423,13 @@ func BatchUpdateChannelStatus(c *gin.Context) {
 	changedCount := 0
 	var disabledIDs []int
 	for _, id := range req.Ids {
+		// A personal channel is silently skipped: the bulk endpoint answers
+		// with a count, and another tenant's channel is not the caller's to
+		// switch.
+		target, err := model.GetChannelById(id, false)
+		if err != nil || target.IsPersonal() {
+			continue
+		}
 		if model.UpdateChannelStatus(id, "", req.Status, "manual batch operation") {
 			changedCount++
 			if req.Status != common.ChannelStatusEnabled {
@@ -1639,6 +1702,9 @@ func CopyChannel(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "获取渠道信息失败，请稍后重试"})
 		return
 	}
+	if denyPersonalChannel(c, origin) {
+		return
+	}
 	if (origin.Type == constant.ChannelTypeTaskPlugin || len(origin.GetSetting().TaskPluginBindings()) > 0) &&
 		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.TaskPluginBind) {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "task plugin channels require the task_plugin.bind permission"})
@@ -1693,6 +1759,9 @@ func SplitChannel(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "渠道不存在"})
 		return
 	}
+	if denyPersonalChannel(c, source) {
+		return
+	}
 	children := source.SplitTargets()
 	if len(children) == 0 {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "渠道不是多密钥渠道（或仅有一个密钥），无需拆分"})
@@ -1738,6 +1807,9 @@ func MergeChannels(c *gin.Context) {
 			c.JSON(http.StatusOK, gin.H{"success": false, "message": fmt.Sprintf("渠道 #%d 不存在", id)})
 			return
 		}
+		if denyPersonalChannel(c, channel) {
+			return
+		}
 		channels = append(channels, channel)
 	}
 	merged, err := model.MergeTarget(channels, req.Name, req.MultiKeyMode)
@@ -1779,6 +1851,9 @@ func ConvertChannelToMultiKey(c *gin.Context) {
 	channel, err := model.GetChannelById(id, true)
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "渠道不存在"})
+		return
+	}
+	if denyPersonalChannel(c, channel) {
 		return
 	}
 	if channel.Type == constant.ChannelTypeCodex || channel.Type == constant.ChannelTypeTaskPlugin {
@@ -1853,6 +1928,9 @@ func ManageMultiKeys(c *gin.Context) {
 			"success": false,
 			"message": "渠道不存在",
 		})
+		return
+	}
+	if denyPersonalChannel(c, channel) {
 		return
 	}
 
@@ -2359,6 +2437,9 @@ func OllamaPullModel(c *gin.Context) {
 		})
 		return
 	}
+	if denyPersonalChannel(c, channel) {
+		return
+	}
 
 	// 检查是否是 Ollama 渠道
 	if channel.Type != constant.ChannelTypeOllama {
@@ -2420,6 +2501,9 @@ func OllamaPullModelStream(c *gin.Context) {
 			"success": false,
 			"message": "Channel not found",
 		})
+		return
+	}
+	if denyPersonalChannel(c, channel) {
 		return
 	}
 
@@ -2502,6 +2586,9 @@ func OllamaDeleteModel(c *gin.Context) {
 			"success": false,
 			"message": "Channel not found",
 		})
+		return
+	}
+	if denyPersonalChannel(c, channel) {
 		return
 	}
 

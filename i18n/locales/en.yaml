@@ -166,6 +166,15 @@ channel.no_valid_upstream: "No valid upstream channel"
 channel.upstream_saturated: "Current group upstream load is saturated, please try again later"
 channel.get_available_failed: "Failed to get available channels for model {{.Model}} under group {{.Group}}"
 
+# Personal channel (BYOK) messages
+personal_channel.not_found: "Personal channel does not exist"
+personal_channel.type_not_allowed: "This channel type is not available for personal channels"
+personal_channel.key_required: "An upstream API key is required"
+personal_channel.base_url_invalid: "Invalid upstream address: {{.Reason}}"
+personal_channel.limit_reached: "You can create at most {{.Max}} personal channels"
+personal_channel.models_required: "Select at least one model"
+personal_channel.group_desc: "Personal channel"
+
 # Model messages
 model.name_empty: "Model name cannot be empty"
 model.name_exists: "Model name already exists"

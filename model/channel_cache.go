@@ -30,6 +30,10 @@ func InitChannelCache() {
 		rebuildTaskAliasView()
 		return
 	}
+	// BYOK personal channels are indexed like any other channel. Their groups
+	// are byok_<ownerId>, names no other user can select, and every owner
+	// necessarily has this group in their own group pool, so no per-request
+	// ownership check is needed in the selector.
 	newChannelId2channel := make(map[int]*Channel)
 	newChannel2advancedCustomConfig := make(map[int]*kitdto.AdvancedCustomConfig)
 	var channels []*Channel

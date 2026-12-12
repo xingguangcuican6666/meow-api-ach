@@ -654,6 +654,14 @@ func GetUserModels(c *gin.Context) {
 		return
 	}
 	groups := service.GetUserUsableGroups(user.Group)
+	// The self-service model list also offers the models served by the caller's
+	// own BYOK channels; another user's personal group is never added, since
+	// that group's abilities belong to a different tenant.
+	personalGroup := ""
+	if id == c.GetInt("id") && operation_setting.GetBYOKSetting().Enabled {
+		personalGroup = operation_setting.BYOKGroupName(id)
+		groups[personalGroup] = i18n.T(c, i18n.MsgPersonalChannelGroupDesc)
+	}
 	group := c.Query("group")
 	var groupsToQuery []string
 	switch {

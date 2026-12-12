@@ -1116,6 +1116,11 @@ func GetSyncableChannels(c *gin.Context) {
 
 	var syncableChannels []dto.SyncableChannel
 	for _, channel := range channels {
+		// Personal channels are not part of the shared ratio-sync surface: the
+		// administrator would be offered another tenant's upstream address.
+		if channel.IsPersonal() {
+			continue
+		}
 		if channel.GetBaseURL() != "" {
 			syncableChannels = append(syncableChannels, dto.SyncableChannel{
 				ID:      channel.Id,

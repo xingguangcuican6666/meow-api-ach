@@ -73,6 +73,9 @@ func fetchCodexChannelWhamData(
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "channel not found"})
 		return
 	}
+	if denyPersonalChannel(c, ch) {
+		return
+	}
 	if ch.Type != constant.ChannelTypeCodex {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "channel type is not Codex"})
 		return

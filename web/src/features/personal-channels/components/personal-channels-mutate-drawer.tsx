@@ -1,0 +1,202 @@
+/*
+Copyright (C) 2023-2026 xingguangcuican6666
+
+This file is part of new-api, which is licensed under the GNU Affero General
+Public License v3.0. Original project: https://github.com/QuantumNous/new-api
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+*/
+
+import { zodResolver } from '@hookform/resolvers/zod'
+import { Server } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useForm, type SubmitErrorHandler } from 'react-hook-form'
+import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
+
+import {
+  sideDrawerContentClassName,
+  sideDrawerFooterClassName,
+  sideDrawerHeaderClassName,
+} from '@/components/drawer-layout'
+import { Button } from '@/components/ui/button'
+import { IconBadge } from '@/components/ui/icon-badge'
+import {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
+import type { ChannelConfigurationSection } from '@/features/channels/lib/channel-configuration'
+import { handleServerError } from '@/lib/handle-server-error'
+
+import { createPersonalChannel, updatePersonalChannel } from '../api'
+import { ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
+import { usePersonalChannelMeta } from '../hooks/use-personal-channel-meta'
+import {
+  buildPersonalChannelFormDefaults,
+  buildPersonalChannelPayload,
+  getPersonalChannelConfiguration,
+  getPersonalChannelFormSchema,
+  type PersonalChannelFormValues,
+} from '../lib'
+import type { PersonalChannel } from '../types'
+import { PersonalChannelFormBody } from './personal-channel-form-body'
+import { usePersonalChannels } from './personal-channels-provider'
+
+type PersonalChannelsMutateDrawerProps = {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  currentRow?: PersonalChannel | null
+}
+
+export function PersonalChannelsMutateDrawer(
+  props: PersonalChannelsMutateDrawerProps
+) {
+  const { t } = useTranslation()
+  const { meta } = usePersonalChannelMeta()
+  const { triggerRefresh } = usePersonalChannels()
+  const isUpdate = Boolean(props.currentRow)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [section, setSection] =
+    useState<ChannelConfigurationSection>('connection')
+
+  const schema = useMemo(
+    () => getPersonalChannelFormSchema(meta, isUpdate ? 'update' : 'create'),
+    [meta, isUpdate]
+  )
+
+  const form = useForm<PersonalChannelFormValues>({
+    resolver: zodResolver(schema),
+    defaultValues: buildPersonalChannelFormDefaults(meta, undefined),
+  })
+
+  useEffect(() => {
+    if (!props.open) return
+    setSection('connection')
+    form.reset(
+      buildPersonalChannelFormDefaults(meta, props.currentRow ?? undefined)
+    )
+  }, [props.open, props.currentRow, meta, form])
+
+  const watched = form.watch()
+  const configuration = useMemo(
+    () =>
+      getPersonalChannelConfiguration(
+        watched,
+        meta,
+        isUpdate ? 'update' : 'create'
+      ),
+    [watched, meta, isUpdate]
+  )
+
+  const onSubmit = async (values: PersonalChannelFormValues) => {
+    const mode = isUpdate ? 'update' : 'create'
+    const payload = buildPersonalChannelPayload(values, meta, mode)
+    setIsSubmitting(true)
+    try {
+      const result =
+        isUpdate && props.currentRow
+          ? await updatePersonalChannel(props.currentRow.id, payload)
+          : await createPersonalChannel(payload)
+      if (!result.success) {
+        handleServerError(
+          result,
+          t(
+            isUpdate
+              ? ERROR_MESSAGES.UPDATE_FAILED
+              : ERROR_MESSAGES.CREATE_FAILED
+          )
+        )
+        return
+      }
+      toast.success(
+        t(isUpdate ? SUCCESS_MESSAGES.UPDATED : SUCCESS_MESSAGES.CREATED)
+      )
+      triggerRefresh()
+      props.onOpenChange(false)
+    } catch (error) {
+      handleServerError(
+        error,
+        t(
+          isUpdate ? ERROR_MESSAGES.UPDATE_FAILED : ERROR_MESSAGES.CREATE_FAILED
+        )
+      )
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const onInvalid: SubmitErrorHandler<PersonalChannelFormValues> =
+    useCallback(() => {
+      toast.error(t('Please fix the highlighted fields before saving'))
+    }, [t])
+
+  return (
+    <Sheet
+      open={props.open}
+      onOpenChange={(value) => {
+        props.onOpenChange(value)
+        if (!value) form.reset()
+      }}
+    >
+      <SheetContent
+        className={sideDrawerContentClassName('max-w-none sm:!max-w-[880px]')}
+      >
+        <SheetHeader className={sideDrawerHeaderClassName()}>
+          <SheetTitle className='flex items-center gap-2'>
+            <IconBadge tone='info' size='md'>
+              <Server className='size-4' />
+            </IconBadge>
+            {isUpdate ? t('Edit personal channel') : t('New personal channel')}
+          </SheetTitle>
+          <SheetDescription>
+            {t(
+              'Requests through this channel use your own upstream key and stay in a group only you can reach.'
+            )}
+          </SheetDescription>
+        </SheetHeader>
+
+        <PersonalChannelFormBody
+          meta={meta}
+          mode={isUpdate ? 'update' : 'create'}
+          channel={props.currentRow ?? null}
+          section={section}
+          onSectionChange={setSection}
+          configuration={configuration}
+          disabled={isSubmitting}
+          onSubmit={form.handleSubmit(onSubmit, onInvalid)}
+        />
+
+        <SheetFooter className={sideDrawerFooterClassName()}>
+          <SheetClose
+            render={<Button variant='outline' disabled={isSubmitting} />}
+          >
+            {t('Cancel')}
+          </SheetClose>
+          <Button
+            form='personal-channel-form'
+            type='submit'
+            disabled={isSubmitting}
+          >
+            {isUpdate ? t('Save changes') : t('Create personal channel')}
+          </Button>
+        </SheetFooter>
+      </SheetContent>
+    </Sheet>
+  )
+}

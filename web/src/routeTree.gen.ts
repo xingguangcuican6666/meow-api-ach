@@ -46,6 +46,7 @@ import { Route as AuthenticatedKeysIndexRouteImport } from './routes/_authentica
 import { Route as AuthenticatedModelsIndexRouteImport } from './routes/_authenticated/models/index'
 import { Route as AuthenticatedModelsSectionRouteImport } from './routes/_authenticated/models/$section'
 import { Route as AuthenticatedOauthAppsIndexRouteImport } from './routes/_authenticated/oauth-apps/index'
+import { Route as AuthenticatedPersonalChannelsIndexRouteImport } from './routes/_authenticated/personal-channels/index'
 import { Route as AuthenticatedPlaygroundIndexRouteImport } from './routes/_authenticated/playground/index'
 import { Route as AuthenticatedProfileIndexRouteImport } from './routes/_authenticated/profile/index'
 import { Route as AuthenticatedRedemptionCodesIndexRouteImport } from './routes/_authenticated/redemption-codes/index'
@@ -268,6 +269,12 @@ const AuthenticatedOauthAppsIndexRoute =
   AuthenticatedOauthAppsIndexRouteImport.update({
     id: '/oauth-apps/',
     path: '/oauth-apps/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedPersonalChannelsIndexRoute =
+  AuthenticatedPersonalChannelsIndexRouteImport.update({
+    id: '/personal-channels/',
+    path: '/personal-channels/',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedPlaygroundIndexRoute =
@@ -494,6 +501,7 @@ export interface FileRoutesByFullPath {
   '/keys/': typeof AuthenticatedKeysIndexRoute
   '/models/': typeof AuthenticatedModelsIndexRoute
   '/oauth-apps/': typeof AuthenticatedOauthAppsIndexRoute
+  '/personal-channels/': typeof AuthenticatedPersonalChannelsIndexRoute
   '/playground/': typeof AuthenticatedPlaygroundIndexRoute
   '/profile/': typeof AuthenticatedProfileIndexRoute
   '/redemption-codes/': typeof AuthenticatedRedemptionCodesIndexRoute
@@ -561,6 +569,7 @@ export interface FileRoutesByTo {
   '/keys': typeof AuthenticatedKeysIndexRoute
   '/models': typeof AuthenticatedModelsIndexRoute
   '/oauth-apps': typeof AuthenticatedOauthAppsIndexRoute
+  '/personal-channels': typeof AuthenticatedPersonalChannelsIndexRoute
   '/playground': typeof AuthenticatedPlaygroundIndexRoute
   '/profile': typeof AuthenticatedProfileIndexRoute
   '/redemption-codes': typeof AuthenticatedRedemptionCodesIndexRoute
@@ -632,6 +641,7 @@ export interface FileRoutesById {
   '/_authenticated/keys/': typeof AuthenticatedKeysIndexRoute
   '/_authenticated/models/': typeof AuthenticatedModelsIndexRoute
   '/_authenticated/oauth-apps/': typeof AuthenticatedOauthAppsIndexRoute
+  '/_authenticated/personal-channels/': typeof AuthenticatedPersonalChannelsIndexRoute
   '/_authenticated/playground/': typeof AuthenticatedPlaygroundIndexRoute
   '/_authenticated/profile/': typeof AuthenticatedProfileIndexRoute
   '/_authenticated/redemption-codes/': typeof AuthenticatedRedemptionCodesIndexRoute
@@ -702,6 +712,7 @@ export interface FileRouteTypes {
     | '/keys/'
     | '/models/'
     | '/oauth-apps/'
+    | '/personal-channels/'
     | '/playground/'
     | '/profile/'
     | '/redemption-codes/'
@@ -769,6 +780,7 @@ export interface FileRouteTypes {
     | '/keys'
     | '/models'
     | '/oauth-apps'
+    | '/personal-channels'
     | '/playground'
     | '/profile'
     | '/redemption-codes'
@@ -839,6 +851,7 @@ export interface FileRouteTypes {
     | '/_authenticated/keys/'
     | '/_authenticated/models/'
     | '/_authenticated/oauth-apps/'
+    | '/_authenticated/personal-channels/'
     | '/_authenticated/playground/'
     | '/_authenticated/profile/'
     | '/_authenticated/redemption-codes/'
@@ -1149,6 +1162,13 @@ declare module '@tanstack/react-router' {
       path: '/oauth-apps'
       fullPath: '/oauth-apps/'
       preLoaderRoute: typeof AuthenticatedOauthAppsIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/personal-channels/': {
+      id: '/_authenticated/personal-channels/'
+      path: '/personal-channels'
+      fullPath: '/personal-channels/'
+      preLoaderRoute: typeof AuthenticatedPersonalChannelsIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/playground/': {
@@ -1476,6 +1496,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedKeysIndexRoute: typeof AuthenticatedKeysIndexRoute
   AuthenticatedModelsIndexRoute: typeof AuthenticatedModelsIndexRoute
   AuthenticatedOauthAppsIndexRoute: typeof AuthenticatedOauthAppsIndexRoute
+  AuthenticatedPersonalChannelsIndexRoute: typeof AuthenticatedPersonalChannelsIndexRoute
   AuthenticatedPlaygroundIndexRoute: typeof AuthenticatedPlaygroundIndexRoute
   AuthenticatedProfileIndexRoute: typeof AuthenticatedProfileIndexRoute
   AuthenticatedRedemptionCodesIndexRoute: typeof AuthenticatedRedemptionCodesIndexRoute
@@ -1506,6 +1527,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedKeysIndexRoute: AuthenticatedKeysIndexRoute,
   AuthenticatedModelsIndexRoute: AuthenticatedModelsIndexRoute,
   AuthenticatedOauthAppsIndexRoute: AuthenticatedOauthAppsIndexRoute,
+  AuthenticatedPersonalChannelsIndexRoute:
+    AuthenticatedPersonalChannelsIndexRoute,
   AuthenticatedPlaygroundIndexRoute: AuthenticatedPlaygroundIndexRoute,
   AuthenticatedProfileIndexRoute: AuthenticatedProfileIndexRoute,
   AuthenticatedRedemptionCodesIndexRoute:
