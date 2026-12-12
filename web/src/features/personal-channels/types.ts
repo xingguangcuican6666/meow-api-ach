@@ -73,6 +73,17 @@ export const personalChannelMetaSchema = z.object({
   default_test_model: z.string().default(''),
   default_priority: z.number().default(0),
   default_weight: z.number().default(0),
+  default_base_url: z.string().nullish(),
+  default_model_mapping: z.string().nullish(),
+  default_param_override: z.string().nullish(),
+  default_header_override: z.string().nullish(),
+  default_system_prompt: z.string().nullish(),
+  default_force_format: z.boolean().default(false),
+  default_thinking_to_content: z.boolean().default(false),
+  field_presets: z
+    .record(z.string(), z.array(z.string()))
+    .nullish()
+    .transform((value) => value ?? {}),
 })
 
 export type PersonalChannelMeta = z.infer<typeof personalChannelMetaSchema>

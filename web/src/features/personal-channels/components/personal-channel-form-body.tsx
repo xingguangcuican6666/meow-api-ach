@@ -29,9 +29,9 @@ import {
 import { JsonEditor } from '@/components/json-editor'
 import { MultiSelect } from '@/components/multi-select'
 import { PasswordInput } from '@/components/password-input'
+import { Button } from '@/components/ui/button'
 import { Combobox } from '@/components/ui/combobox'
 import {
-  Form,
   FormControl,
   FormDescription,
   FormField,
@@ -101,6 +101,15 @@ export function PersonalChannelFormBody(props: PersonalChannelFormBodyProps) {
   const currentTypeEntry = (meta?.allowed_channel_types ?? []).find(
     (item) => item.id === currentTypeId
   )
+
+  // Operator presets are suggestions only: every field below still accepts a
+  // typed value, so a preset list never narrows what the user may send.
+  const baseUrlPresets =
+    meta?.field_presets[PERSONAL_CHANNEL_FIELD.BASE_URL] ?? []
+  const testModelPresets =
+    meta?.field_presets[PERSONAL_CHANNEL_FIELD.TEST_MODEL] ?? []
+  const systemPromptPresets =
+    meta?.field_presets[PERSONAL_CHANNEL_FIELD.SYSTEM_PROMPT] ?? []
 
   const watchedModels = useWatch({ control: form.control, name: 'models' })
   const modelOptions = useMemo(() => {
@@ -238,13 +247,19 @@ export function PersonalChannelFormBody(props: PersonalChannelFormBodyProps) {
               <FormItem>
                 <FormLabel>{t('Base URL')}</FormLabel>
                 <FormControl>
-                  <Input
+                  <Combobox
+                    options={baseUrlPresets.map((value) => ({
+                      value,
+                      label: value,
+                    }))}
+                    allowCustomValue
+                    value={field.value ?? ''}
+                    onValueChange={(value) => field.onChange(value ?? '')}
                     placeholder={
                       currentTypeEntry?.base_url ||
                       t('Leave empty to use default')
                     }
-                    {...field}
-                    value={field.value ?? ''}
+                    searchPlaceholder={t('Search or type an address...')}
                   />
                 </FormControl>
                 <FormDescription>
@@ -472,10 +487,16 @@ export function PersonalChannelFormBody(props: PersonalChannelFormBodyProps) {
             <FormItem>
               <FormLabel>{t('Test Model')}</FormLabel>
               <FormControl>
-                <Input
-                  placeholder={t(FIELD_PLACEHOLDERS.TEST_MODEL)}
-                  {...field}
+                <Combobox
+                  options={testModelPresets.map((value) => ({
+                    value,
+                    label: value,
+                  }))}
+                  allowCustomValue
                   value={field.value ?? ''}
+                  onValueChange={(value) => field.onChange(value ?? '')}
+                  placeholder={t(FIELD_PLACEHOLDERS.TEST_MODEL)}
+                  searchPlaceholder={t('Search or type a model...')}
                 />
               </FormControl>
               <FormDescription>
@@ -634,6 +655,21 @@ export function PersonalChannelFormBody(props: PersonalChannelFormBodyProps) {
               <FormDescription>
                 {t('Default system prompt for this channel')}
               </FormDescription>
+              {systemPromptPresets.length > 0 && (
+                <div className='flex flex-wrap gap-1.5'>
+                  {systemPromptPresets.map((preset) => (
+                    <Button
+                      key={preset}
+                      type='button'
+                      variant='outline'
+                      size='sm'
+                      onClick={() => field.onChange(preset)}
+                    >
+                      {preset}
+                    </Button>
+                  ))}
+                </div>
+              )}
               <FormMessage />
             </FormItem>
           )}
@@ -648,30 +684,28 @@ export function PersonalChannelFormBody(props: PersonalChannelFormBodyProps) {
   )
 
   return (
-    <Form {...form}>
-      <form
-        id='personal-channel-form'
-        onSubmit={props.onSubmit}
-        className={sideDrawerFormClassName('gap-5')}
-      >
-        <ChannelConfiguration
-          section={props.section}
-          onSectionChange={props.onSectionChange}
-          statuses={props.configuration.statuses}
-          badges={props.configuration.badges}
-          connection={
-            <div className='flex flex-col gap-5'>
-              {connectionSection}
-              {apiAccessSection}
-            </div>
-          }
-          models={modelsSection}
-          quickOptions={null}
-          routing={routingSection}
-          request={requestSection}
-          other={otherSection}
-        />
-      </form>
-    </Form>
+    <form
+      id='personal-channel-form'
+      onSubmit={props.onSubmit}
+      className={sideDrawerFormClassName('gap-5')}
+    >
+      <ChannelConfiguration
+        section={props.section}
+        onSectionChange={props.onSectionChange}
+        statuses={props.configuration.statuses}
+        badges={props.configuration.badges}
+        connection={
+          <div className='flex flex-col gap-5'>
+            {connectionSection}
+            {apiAccessSection}
+          </div>
+        }
+        models={modelsSection}
+        quickOptions={null}
+        routing={routingSection}
+        request={requestSection}
+        other={otherSection}
+      />
+    </form>
   )
 }

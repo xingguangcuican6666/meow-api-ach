@@ -72,6 +72,16 @@ const byokSchema = z.object({
     default_test_model: z.string(),
     default_priority: z.coerce.number().int().min(-1000).max(1000),
     default_weight: z.coerce.number().int().min(0).max(1000),
+    default_base_url: z.string(),
+    default_model_mapping: z.string(),
+    default_param_override: z.string(),
+    default_header_override: z.string(),
+    default_force_format: z.boolean(),
+    default_thinking_to_content: z.boolean(),
+    default_system_prompt: z.string(),
+    base_url_presets: z.array(z.string()),
+    test_model_presets: z.array(z.string()),
+    system_prompt_presets: z.array(z.string()),
   }),
 })
 
@@ -91,6 +101,16 @@ type FlatBYOKDefaults = {
   'byok_setting.default_test_model': string
   'byok_setting.default_priority': number
   'byok_setting.default_weight': number
+  'byok_setting.default_base_url': string
+  'byok_setting.default_model_mapping': string
+  'byok_setting.default_param_override': string
+  'byok_setting.default_header_override': string
+  'byok_setting.default_force_format': boolean
+  'byok_setting.default_thinking_to_content': boolean
+  'byok_setting.default_system_prompt': string
+  'byok_setting.base_url_presets': string[]
+  'byok_setting.test_model_presets': string[]
+  'byok_setting.system_prompt_presets': string[]
 }
 
 const EDITABLE_FIELD_LABELS: Record<string, string> = {
@@ -123,6 +143,19 @@ const buildFormDefaults = (defaults: FlatBYOKDefaults): BYOKFormInput => ({
     default_test_model: defaults['byok_setting.default_test_model'] ?? '',
     default_priority: defaults['byok_setting.default_priority'],
     default_weight: defaults['byok_setting.default_weight'],
+    default_base_url: defaults['byok_setting.default_base_url'] ?? '',
+    default_model_mapping: defaults['byok_setting.default_model_mapping'] ?? '',
+    default_param_override:
+      defaults['byok_setting.default_param_override'] ?? '',
+    default_header_override:
+      defaults['byok_setting.default_header_override'] ?? '',
+    default_force_format: defaults['byok_setting.default_force_format'],
+    default_thinking_to_content:
+      defaults['byok_setting.default_thinking_to_content'],
+    default_system_prompt: defaults['byok_setting.default_system_prompt'] ?? '',
+    base_url_presets: defaults['byok_setting.base_url_presets'] ?? [],
+    test_model_presets: defaults['byok_setting.test_model_presets'] ?? [],
+    system_prompt_presets: defaults['byok_setting.system_prompt_presets'] ?? [],
   },
 })
 
@@ -144,6 +177,22 @@ const normalizeFormValues = (values: BYOKFormValues): FlatBYOKDefaults => ({
     values.byok_setting.default_test_model ?? '',
   'byok_setting.default_priority': values.byok_setting.default_priority,
   'byok_setting.default_weight': values.byok_setting.default_weight,
+  'byok_setting.default_base_url': values.byok_setting.default_base_url ?? '',
+  'byok_setting.default_model_mapping':
+    values.byok_setting.default_model_mapping ?? '',
+  'byok_setting.default_param_override':
+    values.byok_setting.default_param_override ?? '',
+  'byok_setting.default_header_override':
+    values.byok_setting.default_header_override ?? '',
+  'byok_setting.default_force_format': values.byok_setting.default_force_format,
+  'byok_setting.default_thinking_to_content':
+    values.byok_setting.default_thinking_to_content,
+  'byok_setting.default_system_prompt':
+    values.byok_setting.default_system_prompt ?? '',
+  'byok_setting.base_url_presets': values.byok_setting.base_url_presets,
+  'byok_setting.test_model_presets': values.byok_setting.test_model_presets,
+  'byok_setting.system_prompt_presets':
+    values.byok_setting.system_prompt_presets,
 })
 
 function isEqual(a: unknown, b: unknown): boolean {
@@ -511,6 +560,232 @@ export function BYOKSection({ defaultValues }: BYOKSectionProps) {
                   </FormDescription>
                   <FormMessage />
                 </FormItem>
+              )}
+            />
+          </SettingsFormGrid>
+
+          <FormField
+            control={form.control}
+            name='byok_setting.base_url_presets'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Base URL presets')}</FormLabel>
+                <FormControl>
+                  <TagInput
+                    value={field.value ?? []}
+                    onChange={field.onChange}
+                    placeholder={t('Add upstream addresses...')}
+                  />
+                </FormControl>
+                <FormDescription>
+                  {t(
+                    'Suggested addresses for the editable Base URL field. Users can still type another address.'
+                  )}
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name='byok_setting.test_model_presets'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Test model presets')}</FormLabel>
+                <FormControl>
+                  <TagInput
+                    value={field.value ?? []}
+                    onChange={field.onChange}
+                    placeholder={t('Add model names...')}
+                  />
+                </FormControl>
+                <FormDescription>
+                  {t(
+                    'Suggested values for the editable Test Model field. Users can still type another model.'
+                  )}
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name='byok_setting.system_prompt_presets'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('System prompt presets')}</FormLabel>
+                <FormControl>
+                  <TagInput
+                    value={field.value ?? []}
+                    onChange={field.onChange}
+                    placeholder={t('Add system prompts...')}
+                  />
+                </FormControl>
+                <FormDescription>
+                  {t(
+                    'Suggested values for the editable System Prompt field. Users can still write their own.'
+                  )}
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name='byok_setting.default_base_url'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Default Base URL')}</FormLabel>
+                <FormControl>
+                  <Input
+                    placeholder='https://api.example.com'
+                    {...field}
+                    value={field.value ?? ''}
+                  />
+                </FormControl>
+                <FormDescription>
+                  {t(
+                    'Pre-filled when a user opens the create form and the Base URL is editable.'
+                  )}
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name='byok_setting.default_system_prompt'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Default system prompt')}</FormLabel>
+                <FormControl>
+                  <Input
+                    placeholder={t('Optional initial prompt')}
+                    {...field}
+                    value={field.value ?? ''}
+                  />
+                </FormControl>
+                <FormDescription>
+                  {t(
+                    'Pre-filled when a user opens the create form and the system prompt is editable.'
+                  )}
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name='byok_setting.default_model_mapping'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Default model mapping')}</FormLabel>
+                <FormControl>
+                  <Input
+                    placeholder='{"request-model":"actual-model"}'
+                    {...field}
+                    value={field.value ?? ''}
+                  />
+                </FormControl>
+                <FormDescription>
+                  {t(
+                    'JSON pre-filled when a user opens the create form and model mapping is editable.'
+                  )}
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <SettingsFormGrid>
+            <FormField
+              control={form.control}
+              name='byok_setting.default_param_override'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Default parameter override')}</FormLabel>
+                  <FormControl>
+                    <Input
+                      placeholder='{"temperature":0.7}'
+                      {...field}
+                      value={field.value ?? ''}
+                    />
+                  </FormControl>
+                  <FormDescription>
+                    {t('JSON pre-filled when parameter override is editable')}
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name='byok_setting.default_header_override'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Default header override')}</FormLabel>
+                  <FormControl>
+                    <Input
+                      placeholder='{"X-Custom-Header":"value"}'
+                      {...field}
+                      value={field.value ?? ''}
+                    />
+                  </FormControl>
+                  <FormDescription>
+                    {t('JSON pre-filled when header override is editable')}
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          </SettingsFormGrid>
+
+          <SettingsFormGrid>
+            <FormField
+              control={form.control}
+              name='byok_setting.default_force_format'
+              render={({ field }) => (
+                <SettingsSwitchItem>
+                  <SettingsSwitchContent>
+                    <FormLabel>{t('Force format by default')}</FormLabel>
+                    <FormDescription>
+                      {t('Initial value of the editable Force Format switch')}
+                    </FormDescription>
+                  </SettingsSwitchContent>
+                  <FormControl>
+                    <Switch
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                    />
+                  </FormControl>
+                </SettingsSwitchItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name='byok_setting.default_thinking_to_content'
+              render={({ field }) => (
+                <SettingsSwitchItem>
+                  <SettingsSwitchContent>
+                    <FormLabel>{t('Thinking to Content by default')}</FormLabel>
+                    <FormDescription>
+                      {t(
+                        'Initial value of the editable Thinking to Content switch'
+                      )}
+                    </FormDescription>
+                  </SettingsSwitchContent>
+                  <FormControl>
+                    <Switch
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                    />
+                  </FormControl>
+                </SettingsSwitchItem>
               )}
             />
           </SettingsFormGrid>

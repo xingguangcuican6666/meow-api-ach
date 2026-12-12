@@ -44,6 +44,9 @@ function makeMeta(
     default_test_model: '',
     default_priority: 0,
     default_weight: 0,
+    default_force_format: false,
+    default_thinking_to_content: false,
+    field_presets: {},
     ...overrides,
   }
 }

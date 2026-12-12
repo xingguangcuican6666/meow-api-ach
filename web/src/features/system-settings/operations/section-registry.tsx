@@ -167,6 +167,26 @@ const OPERATIONS_SECTIONS = [
             settings['byok_setting.default_priority'] ?? 0,
           'byok_setting.default_weight':
             settings['byok_setting.default_weight'] ?? 0,
+          'byok_setting.default_base_url':
+            settings['byok_setting.default_base_url'] ?? '',
+          'byok_setting.default_model_mapping':
+            settings['byok_setting.default_model_mapping'] ?? '',
+          'byok_setting.default_param_override':
+            settings['byok_setting.default_param_override'] ?? '',
+          'byok_setting.default_header_override':
+            settings['byok_setting.default_header_override'] ?? '',
+          'byok_setting.default_force_format':
+            settings['byok_setting.default_force_format'] ?? false,
+          'byok_setting.default_thinking_to_content':
+            settings['byok_setting.default_thinking_to_content'] ?? false,
+          'byok_setting.default_system_prompt':
+            settings['byok_setting.default_system_prompt'] ?? '',
+          'byok_setting.base_url_presets':
+            settings['byok_setting.base_url_presets'] ?? [],
+          'byok_setting.test_model_presets':
+            settings['byok_setting.test_model_presets'] ?? [],
+          'byok_setting.system_prompt_presets':
+            settings['byok_setting.system_prompt_presets'] ?? [],
         }}
       />
     ),

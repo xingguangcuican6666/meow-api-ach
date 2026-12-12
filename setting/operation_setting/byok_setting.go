@@ -89,6 +89,20 @@ type BYOKSetting struct {
 	DefaultPriority int64 `json:"default_priority"`
 	// DefaultWeight 新建渠道时的默认权重。
 	DefaultWeight uint `json:"default_weight"`
+	// 以下默认值用于「已放开编辑」的字段：新建渠道时先填进表单，用户仍可修改；
+	// 未放开的字段不写这些值，仍由服务器保留空/默认。JSON 类字段存 JSON 文本。
+	DefaultBaseURL           string `json:"default_base_url"`
+	DefaultModelMapping      string `json:"default_model_mapping"`
+	DefaultParamOverride     string `json:"default_param_override"`
+	DefaultHeaderOverride    string `json:"default_header_override"`
+	DefaultForceFormat       bool   `json:"default_force_format"`
+	DefaultThinkingToContent bool   `json:"default_thinking_to_content"`
+	DefaultSystemPrompt      string `json:"default_system_prompt"`
+	// 以下候选值用于「已放开编辑」的字段：用户表单把它们列为可选，用户仍可自行
+	// 输入；未放开编辑的字段即使配置了候选值也不会展示。
+	BaseURLPresets      []string `json:"base_url_presets"`
+	TestModelPresets    []string `json:"test_model_presets"`
+	SystemPromptPresets []string `json:"system_prompt_presets"`
 }
 
 var byokSetting = BYOKSetting{

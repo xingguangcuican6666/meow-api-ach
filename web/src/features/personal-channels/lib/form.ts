@@ -190,21 +190,44 @@ export function buildPersonalChannelFormDefaults(
     }
   }
   const allowedTypes = meta?.allowed_channel_types ?? []
+  // Operator prefills only seed fields the user may actually edit; a locked
+  // field is rendered read-only from the server value instead.
+  const prefill = (field: PersonalChannelField, value?: string | null) =>
+    isFieldEditable(meta, field) ? (value ?? '') : ''
   return {
     name: '',
     type: allowedTypes[0]?.id ?? 1,
-    base_url: '',
+    base_url: prefill(PERSONAL_CHANNEL_FIELD.BASE_URL, meta?.default_base_url),
     key: '',
     models: meta?.default_models ?? '',
     test_model: meta?.default_test_model ?? '',
-    model_mapping: '',
+    model_mapping: prefill(
+      PERSONAL_CHANNEL_FIELD.MODEL_MAPPING,
+      meta?.default_model_mapping
+    ),
     priority: meta?.default_priority ?? 0,
     weight: meta?.default_weight ?? 0,
-    param_override: '',
-    header_override: '',
-    force_format: false,
-    thinking_to_content: false,
-    system_prompt: '',
+    param_override: prefill(
+      PERSONAL_CHANNEL_FIELD.PARAM_OVERRIDE,
+      meta?.default_param_override
+    ),
+    header_override: prefill(
+      PERSONAL_CHANNEL_FIELD.HEADER_OVERRIDE,
+      meta?.default_header_override
+    ),
+    force_format: isFieldEditable(meta, PERSONAL_CHANNEL_FIELD.FORCE_FORMAT)
+      ? (meta?.default_force_format ?? false)
+      : false,
+    thinking_to_content: isFieldEditable(
+      meta,
+      PERSONAL_CHANNEL_FIELD.THINKING_TO_CONTENT
+    )
+      ? (meta?.default_thinking_to_content ?? false)
+      : false,
+    system_prompt: prefill(
+      PERSONAL_CHANNEL_FIELD.SYSTEM_PROMPT,
+      meta?.default_system_prompt
+    ),
   }
 }
 

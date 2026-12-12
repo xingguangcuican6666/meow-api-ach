@@ -794,6 +794,12 @@ func AddChannel(c *gin.Context) {
 	baseURLFromPluginDefault := addChannelRequest.Channel != nil &&
 		addChannelRequest.Channel.Type == constant.ChannelTypeTaskPlugin &&
 		(addChannelRequest.Channel.BaseURL == nil || strings.TrimSpace(*addChannelRequest.Channel.BaseURL) == "")
+	if addChannelRequest.Channel == nil {
+		// A body without the channel object would dereference nil on the next
+		// line; report it as a bad request instead of a panic.
+		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+		return
+	}
 	// Ownership is assigned by the server for personal channels; an
 	// administrator-created channel always belongs to the shared pool.
 	addChannelRequest.Channel.OwnerUserId = 0

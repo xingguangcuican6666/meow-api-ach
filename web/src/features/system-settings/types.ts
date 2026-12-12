@@ -441,6 +441,16 @@ export type OperationsSettings = {
   'byok_setting.default_test_model': string
   'byok_setting.default_priority': number
   'byok_setting.default_weight': number
+  'byok_setting.default_base_url': string
+  'byok_setting.default_model_mapping': string
+  'byok_setting.default_param_override': string
+  'byok_setting.default_header_override': string
+  'byok_setting.default_force_format': boolean
+  'byok_setting.default_thinking_to_content': boolean
+  'byok_setting.default_system_prompt': string
+  'byok_setting.base_url_presets': string[]
+  'byok_setting.test_model_presets': string[]
+  'byok_setting.system_prompt_presets': string[]
 }
 
 export type ModelOperatorSettings = {

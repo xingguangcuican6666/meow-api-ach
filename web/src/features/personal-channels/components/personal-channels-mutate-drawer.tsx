@@ -31,6 +31,7 @@ import {
   sideDrawerHeaderClassName,
 } from '@/components/drawer-layout'
 import { Button } from '@/components/ui/button'
+import { Form } from '@/components/ui/form'
 import { IconBadge } from '@/components/ui/icon-badge'
 import {
   Sheet,
@@ -171,16 +172,22 @@ export function PersonalChannelsMutateDrawer(
           </SheetDescription>
         </SheetHeader>
 
-        <PersonalChannelFormBody
-          meta={meta}
-          mode={isUpdate ? 'update' : 'create'}
-          channel={props.currentRow ?? null}
-          section={section}
-          onSectionChange={setSection}
-          configuration={configuration}
-          disabled={isSubmitting}
-          onSubmit={form.handleSubmit(onSubmit, onInvalid)}
-        />
+        {/*
+        The provider must sit above the body: the body reads the form through
+        useFormContext, and every FormField below it needs the same provider.
+        */}
+        <Form {...form}>
+          <PersonalChannelFormBody
+            meta={meta}
+            mode={isUpdate ? 'update' : 'create'}
+            channel={props.currentRow ?? null}
+            section={section}
+            onSectionChange={setSection}
+            configuration={configuration}
+            disabled={isSubmitting}
+            onSubmit={form.handleSubmit(onSubmit, onInvalid)}
+          />
+        </Form>
 
         <SheetFooter className={sideDrawerFooterClassName()}>
           <SheetClose

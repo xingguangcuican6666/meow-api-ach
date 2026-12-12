@@ -437,6 +437,12 @@ func GetAllChannels(startIdx int, num int, selectAll bool, idSort bool, sortOpti
 func GetPersonalChannelsByOwner(userId int) ([]*Channel, error) {
 	var channels []*Channel
 	err := DB.Where("owner_user_id = ?", userId).Order("id desc").Omit("key").Find(&channels).Error
+	for _, channel := range channels {
+		// Omit("key") already leaves the column zero on these rows; blanking it
+		// again keeps a stored credential from ever reaching a caller that
+		// reuses these row objects.
+		channel.Key = ""
+	}
 	return channels, err
 }
 

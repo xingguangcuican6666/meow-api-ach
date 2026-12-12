@@ -157,6 +157,73 @@ func validatePersonalBaseURL(raw string) (string, error) {
 	return strings.TrimRight(trimmed, "/"), nil
 }
 
+// personalChannelFieldDefault returns the operator's prefill for one editable
+// field, or nil when the operator left it unset. A prefill only seeds the form
+// on create; once the field is exposed, the user's own value is what is saved.
+// JSON fields are validated here so a malformed operator value is dropped
+// instead of being stored on a user's channel.
+func personalChannelFieldDefault(setting *operation_setting.BYOKSetting, field string) *string {
+	var value string
+	jsonField := true
+	switch field {
+	case operation_setting.BYOKFieldBaseURL:
+		value, jsonField = setting.DefaultBaseURL, false
+	case operation_setting.BYOKFieldModelMapping:
+		value = setting.DefaultModelMapping
+	case operation_setting.BYOKFieldParamOverride:
+		value = setting.DefaultParamOverride
+	case operation_setting.BYOKFieldHeaderOverride:
+		value = setting.DefaultHeaderOverride
+	case operation_setting.BYOKFieldSystemPrompt:
+		value, jsonField = setting.DefaultSystemPrompt, false
+	default:
+		return nil
+	}
+	value = strings.TrimSpace(value)
+	if value == "" || value == "{}" {
+		return nil
+	}
+	if jsonField {
+		parsed := map[string]any{}
+		if err := common.UnmarshalJsonStr(value, &parsed); err != nil || len(parsed) == 0 {
+			common.SysLog(fmt.Sprintf("byok_setting: ignoring invalid JSON prefill for %s", field))
+			return nil
+		}
+	}
+	return &value
+}
+
+// personalChannelFieldPresets returns the operator's candidate values for the
+// editable fields, keyed by field name. A preset never restricts the user: the
+// form lists them as suggestions and still accepts a typed value. Presets for a
+// locked field are dropped, because the form renders that field read-only.
+func personalChannelFieldPresets(setting *operation_setting.BYOKSetting) map[string][]string {
+	candidates := map[string][]string{
+		operation_setting.BYOKFieldBaseURL:      setting.BaseURLPresets,
+		operation_setting.BYOKFieldTestModel:    setting.TestModelPresets,
+		operation_setting.BYOKFieldSystemPrompt: setting.SystemPromptPresets,
+	}
+	presets := make(map[string][]string, len(candidates))
+	for field, values := range candidates {
+		if !setting.IsFieldEditable(field) {
+			continue
+		}
+		cleaned := make([]string, 0, len(values))
+		for _, value := range values {
+			if value = strings.TrimSpace(value); value != "" {
+				cleaned = append(cleaned, value)
+			}
+		}
+		if len(cleaned) > 0 {
+			presets[field] = cleaned
+		}
+	}
+	if len(presets) == 0 {
+		return nil
+	}
+	return presets
+}
+
 // resolvePersonalBaseURL applies the operator policy to a requested address.
 // When custom addresses are switched off the request value is discarded and the
 // channel falls back to the provider's built-in address; a provider without a
@@ -199,17 +266,32 @@ func clampPersonalWeight(value uint) uint {
 // buildPersonalChannelSetting serialises the subset of ChannelSettings the
 // operator exposes. Proxy, task plugin bindings and transport tuning never
 // come from a user: they would change where and how the platform connects.
-func buildPersonalChannelSetting(req *personalChannelRequest) *string {
+func buildPersonalChannelSetting(req *personalChannelRequest, creating bool) *string {
 	setting := operation_setting.GetBYOKSetting()
 	channelSetting := dto.ChannelSettings{}
-	if setting.IsFieldEditable(operation_setting.BYOKFieldForceFormat) && req.ForceFormat != nil {
-		channelSetting.ForceFormat = *req.ForceFormat
+	if setting.IsFieldEditable(operation_setting.BYOKFieldForceFormat) {
+		switch {
+		case req.ForceFormat != nil:
+			channelSetting.ForceFormat = *req.ForceFormat
+		case creating:
+			channelSetting.ForceFormat = setting.DefaultForceFormat
+		}
 	}
-	if setting.IsFieldEditable(operation_setting.BYOKFieldThinking) && req.ThinkingToContent != nil {
-		channelSetting.ThinkingToContent = *req.ThinkingToContent
+	if setting.IsFieldEditable(operation_setting.BYOKFieldThinking) {
+		switch {
+		case req.ThinkingToContent != nil:
+			channelSetting.ThinkingToContent = *req.ThinkingToContent
+		case creating:
+			channelSetting.ThinkingToContent = setting.DefaultThinkingToContent
+		}
 	}
-	if setting.IsFieldEditable(operation_setting.BYOKFieldSystemPrompt) && req.SystemPrompt != nil {
-		channelSetting.SystemPrompt = strings.TrimSpace(*req.SystemPrompt)
+	if setting.IsFieldEditable(operation_setting.BYOKFieldSystemPrompt) {
+		switch {
+		case req.SystemPrompt != nil:
+			channelSetting.SystemPrompt = strings.TrimSpace(*req.SystemPrompt)
+		case creating:
+			channelSetting.SystemPrompt = strings.TrimSpace(setting.DefaultSystemPrompt)
+		}
 	}
 	if channelSetting.ForceFormat == false && channelSetting.ThinkingToContent == false && channelSetting.SystemPrompt == "" {
 		return nil
@@ -280,12 +362,16 @@ func applyPersonalChannelFields(channel *model.Channel, req *personalChannelRequ
 		}
 	}
 
-	if setting.IsFieldEditable(operation_setting.BYOKFieldModelMapping) && req.ModelMapping != nil {
-		mapping := strings.TrimSpace(*req.ModelMapping)
-		if mapping == "" || mapping == "{}" {
-			channel.ModelMapping = nil
-		} else {
-			channel.ModelMapping = &mapping
+	if setting.IsFieldEditable(operation_setting.BYOKFieldModelMapping) {
+		if req.ModelMapping != nil {
+			mapping := strings.TrimSpace(*req.ModelMapping)
+			if mapping == "" || mapping == "{}" {
+				channel.ModelMapping = nil
+			} else {
+				channel.ModelMapping = &mapping
+			}
+		} else if creating {
+			channel.ModelMapping = normalizeOptionalJSON(personalChannelFieldDefault(setting, operation_setting.BYOKFieldModelMapping))
 		}
 	}
 
@@ -300,14 +386,22 @@ func applyPersonalChannelFields(channel *model.Channel, req *personalChannelRequ
 		channel.Weight = common.GetPointer(setting.DefaultWeight)
 	}
 
-	if setting.IsFieldEditable(operation_setting.BYOKFieldParamOverride) && req.ParamOverride != nil {
-		channel.ParamOverride = normalizeOptionalJSON(req.ParamOverride)
+	if setting.IsFieldEditable(operation_setting.BYOKFieldParamOverride) {
+		if req.ParamOverride != nil {
+			channel.ParamOverride = normalizeOptionalJSON(req.ParamOverride)
+		} else if creating {
+			channel.ParamOverride = normalizeOptionalJSON(personalChannelFieldDefault(setting, operation_setting.BYOKFieldParamOverride))
+		}
 	}
-	if setting.IsFieldEditable(operation_setting.BYOKFieldHeaderOverride) && req.HeaderOverride != nil {
-		channel.HeaderOverride = normalizeOptionalJSON(req.HeaderOverride)
+	if setting.IsFieldEditable(operation_setting.BYOKFieldHeaderOverride) {
+		if req.HeaderOverride != nil {
+			channel.HeaderOverride = normalizeOptionalJSON(req.HeaderOverride)
+		} else if creating {
+			channel.HeaderOverride = normalizeOptionalJSON(personalChannelFieldDefault(setting, operation_setting.BYOKFieldHeaderOverride))
+		}
 	}
 	if personalChannelOwnsSetting() {
-		channel.Setting = buildPersonalChannelSetting(req)
+		channel.Setting = buildPersonalChannelSetting(req, creating)
 	}
 	return nil
 }
@@ -431,6 +525,18 @@ func GetPersonalChannelMeta(c *gin.Context) {
 		"default_test_model":     setting.DefaultTestModel,
 		"default_priority":       setting.DefaultPriority,
 		"default_weight":         setting.DefaultWeight,
+		// Per-field prefills for the fields the operator opened up; nil means
+		// the operator left that field unset.
+		"default_base_url":            personalChannelFieldDefault(setting, operation_setting.BYOKFieldBaseURL),
+		"default_model_mapping":       personalChannelFieldDefault(setting, operation_setting.BYOKFieldModelMapping),
+		"default_param_override":      personalChannelFieldDefault(setting, operation_setting.BYOKFieldParamOverride),
+		"default_header_override":     personalChannelFieldDefault(setting, operation_setting.BYOKFieldHeaderOverride),
+		"default_system_prompt":       personalChannelFieldDefault(setting, operation_setting.BYOKFieldSystemPrompt),
+		"default_force_format":        setting.DefaultForceFormat,
+		"default_thinking_to_content": setting.DefaultThinkingToContent,
+		// Candidate values for editable fields (`field_presets`), filtered to
+		// the fields the operator actually exposed.
+		"field_presets": personalChannelFieldPresets(setting),
 	})
 }
 
@@ -502,7 +608,15 @@ func CreatePersonalChannel(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	baseURL, err := resolvePersonalBaseURL(derefString(req.BaseURL), channel.Type)
+	requestedBaseURL := derefString(req.BaseURL)
+	if req.BaseURL == nil {
+		// An editable address field starts from the operator's prefill when the
+		// client does not send one.
+		if prefill := personalChannelFieldDefault(setting, operation_setting.BYOKFieldBaseURL); prefill != nil {
+			requestedBaseURL = *prefill
+		}
+	}
+	baseURL, err := resolvePersonalBaseURL(requestedBaseURL, channel.Type)
 	if err != nil {
 		common.ApiErrorI18n(c, i18n.MsgPersonalChannelBaseURLInvalid, map[string]any{"Reason": err.Error()})
 		return

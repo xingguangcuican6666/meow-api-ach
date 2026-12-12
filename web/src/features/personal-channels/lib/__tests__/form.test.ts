@@ -50,6 +50,9 @@ function makeMeta(
     default_test_model: 'gpt-4o-mini',
     default_priority: 3,
     default_weight: 10,
+    default_force_format: false,
+    default_thinking_to_content: false,
+    field_presets: {},
     ...overrides,
   }
 }
@@ -203,6 +206,35 @@ describe('buildPersonalChannelFormDefaults', () => {
     expect(defaults.force_format).toBe(true)
     expect(defaults.thinking_to_content).toBe(true)
     expect(defaults.system_prompt).toBe('hi')
+  })
+
+  it('seeds editable fields from the operator prefills', () => {
+    const meta = makeMeta({
+      default_base_url: 'https://prefill.example.com',
+      default_model_mapping: '{"a":"b"}',
+      default_system_prompt: 'be brief',
+      default_force_format: true,
+      default_thinking_to_content: true,
+    })
+    const defaults = buildPersonalChannelFormDefaults(meta)
+    expect(defaults.base_url).toBe('https://prefill.example.com')
+    expect(defaults.model_mapping).toBe('{"a":"b"}')
+    expect(defaults.system_prompt).toBe('be brief')
+    expect(defaults.force_format).toBe(true)
+    expect(defaults.thinking_to_content).toBe(true)
+  })
+
+  it('ignores prefills for fields the operator locked', () => {
+    const meta = makeMeta({
+      editable_fields: [PERSONAL_CHANNEL_FIELD.NAME],
+      default_base_url: 'https://locked.example.com',
+      default_model_mapping: '{"a":"b"}',
+      default_force_format: true,
+    })
+    const defaults = buildPersonalChannelFormDefaults(meta)
+    expect(defaults.base_url).toBe('')
+    expect(defaults.model_mapping).toBe('')
+    expect(defaults.force_format).toBe(false)
   })
 })
 

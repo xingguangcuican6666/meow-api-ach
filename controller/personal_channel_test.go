@@ -31,6 +31,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -237,4 +238,71 @@ func TestPersonalChannelUpdateKeepsTypeAndLockedFields(t *testing.T) {
 	assert.Equal(t, baseURL, *stored.BaseURL)
 	assert.EqualValues(t, 3, stored.GetPriority())
 	assert.Equal(t, "sk-owned", stored.Key, "an update without a key keeps the stored credential")
+}
+
+func TestPersonalChannelCreateUsesOperatorPrefillsForEditableFields(t *testing.T) {
+	setupPersonalChannelTest(t)
+	// The prefills below carry a hostname that does not resolve; the test
+	// protects the prefill wiring, not SSRF handling, so DNS is not exercised.
+	fetchSetting := system_setting.GetFetchSetting()
+	previousSSRF := fetchSetting.EnableSSRFProtection
+	fetchSetting.EnableSSRFProtection = false
+	t.Cleanup(func() { fetchSetting.EnableSSRFProtection = previousSSRF })
+	setting := operation_setting.GetBYOKSetting()
+	setting.EditableFields = []string{
+		operation_setting.BYOKFieldName,
+		operation_setting.BYOKFieldKey,
+		operation_setting.BYOKFieldModels,
+		operation_setting.BYOKFieldBaseURL,
+		operation_setting.BYOKFieldModelMapping,
+		operation_setting.BYOKFieldSystemPrompt,
+		operation_setting.BYOKFieldForceFormat,
+	}
+	setting.DefaultBaseURL = "https://prefill.example.com"
+	setting.DefaultModelMapping = `{"gpt-4o":"gpt-4o-2024"}`
+	setting.DefaultSystemPrompt = "be brief"
+	setting.DefaultForceFormat = true
+	setting.TestModelPresets = []string{"gpt-4o-mini"}
+
+	// The request omits the base URL, mapping and system prompt, which must come
+	// from the operator prefills. The test-model preset list is only a hint and
+	// must not leak into the stored channel.
+	recorder := runPersonalChannelHandler(t, personalChannelCall{
+		method: http.MethodPost,
+		path:   "/api/user/personal_channels",
+		body:   `{"name":"prefilled","type":1,"key":"sk-prefill","models":"gpt-4o"}`,
+		userId: 7,
+	}, CreatePersonalChannel)
+	payload := decodePersonalChannelResponse(t, recorder)
+	require.Equal(t, true, payload["success"], payload["message"])
+
+	var stored model.Channel
+	require.NoError(t, model.DB.Where("owner_user_id = ?", 7).First(&stored).Error)
+	require.NotNil(t, stored.BaseURL)
+	assert.Equal(t, "https://prefill.example.com", *stored.BaseURL)
+	require.NotNil(t, stored.ModelMapping)
+	assert.JSONEq(t, `{"gpt-4o":"gpt-4o-2024"}`, *stored.ModelMapping)
+	require.NotNil(t, stored.Setting)
+	settingValues := stored.GetSetting()
+	assert.Equal(t, "be brief", settingValues.SystemPrompt)
+	assert.True(t, settingValues.ForceFormat)
+
+	// A locked field keeps nothing: presets for fields the operator did not
+	// expose are ignored rather than written to the user's channel. The user is
+	// capped at two channels, so the first one is removed here.
+	require.NoError(t, model.DeletePersonalChannel(stored.Id, 7))
+	setting.EditableFields = []string{operation_setting.BYOKFieldName, operation_setting.BYOKFieldKey, operation_setting.BYOKFieldModels}
+	setting.DefaultBaseURL = "https://locked.example.com"
+	recorder = runPersonalChannelHandler(t, personalChannelCall{
+		method: http.MethodPost,
+		path:   "/api/user/personal_channels",
+		body:   `{"name":"locked","type":1,"key":"sk-locked","models":"gpt-4o"}`,
+		userId: 8,
+	}, CreatePersonalChannel)
+	require.Equal(t, true, decodePersonalChannelResponse(t, recorder)["success"])
+	var locked model.Channel
+	require.NoError(t, model.DB.Where("owner_user_id = ?", 8).First(&locked).Error)
+	// The base_url column has a non-null default, so an unset address reads back
+	// as an empty string pointer rather than nil.
+	assert.True(t, locked.BaseURL == nil || *locked.BaseURL == "", "a locked base URL stays at the provider default")
 }
