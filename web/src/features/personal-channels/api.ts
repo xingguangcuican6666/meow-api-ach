@@ -20,11 +20,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 import { api } from '@/lib/api'
 
-import type {
-  PersonalChannel,
-  PersonalChannelMeta,
-  PersonalChannelRequest,
-  PersonalChannelTestResult,
+import {
+  personalChannelMetaSchema,
+  type PersonalChannel,
+  type PersonalChannelMeta,
+  type PersonalChannelRequest,
+  type PersonalChannelTestResult,
 } from './types'
 
 type ApiResponse<T = unknown> = {
@@ -36,8 +37,11 @@ type ApiResponse<T = unknown> = {
 export async function getPersonalChannelMeta(): Promise<
   ApiResponse<PersonalChannelMeta>
 > {
-  const response = await api.get('/api/user/personal_channels/meta')
-  return response.data
+  const { data } = await api.get<ApiResponse<unknown>>(
+    '/api/user/personal_channels/meta'
+  )
+  if (!data.success) return { success: false, message: data.message }
+  return { ...data, data: personalChannelMetaSchema.parse(data.data) }
 }
 
 export async function getPersonalChannels(): Promise<

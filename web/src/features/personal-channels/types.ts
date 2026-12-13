@@ -64,11 +64,17 @@ export const personalChannelMetaSchema = z.object({
       base_url: z.string().default(''),
     })
   ),
-  editable_fields: z.array(z.string()),
+  editable_fields: z
+    .array(z.string())
+    .nullish()
+    .transform((value) => value ?? []),
   allow_custom_base_url: z.boolean(),
   max_channels_per_user: z.number(),
   max_models_per_channel: z.number(),
-  model_presets: z.array(z.string()),
+  model_presets: z
+    .array(z.string())
+    .nullish()
+    .transform((value) => value ?? []),
   default_models: z.string().default(''),
   default_test_model: z.string().default(''),
   default_priority: z.number().default(0),
