@@ -306,3 +306,33 @@ func TestPersonalChannelCreateUsesOperatorPrefillsForEditableFields(t *testing.T
 	// as an empty string pointer rather than nil.
 	assert.True(t, locked.BaseURL == nil || *locked.BaseURL == "", "a locked base URL stays at the provider default")
 }
+
+func TestPersonalChannelCreateWithNoDefaultsConfigured(t *testing.T) {
+	setupPersonalChannelTest(t)
+	// The operator left every JSON prefill unset. The create path must leave the
+	// mapping NULL rather than crash on the missing default.
+	setting := operation_setting.GetBYOKSetting()
+	setting.EditableFields = []string{
+		operation_setting.BYOKFieldName,
+		operation_setting.BYOKFieldKey,
+		operation_setting.BYOKFieldModels,
+		operation_setting.BYOKFieldModelMapping,
+		operation_setting.BYOKFieldParamOverride,
+		operation_setting.BYOKFieldHeaderOverride,
+	}
+
+	recorder := runPersonalChannelHandler(t, personalChannelCall{
+		method: http.MethodPost,
+		path:   "/api/user/personal_channels",
+		body:   `{"name":"no-defaults","type":1,"key":"sk-plain","models":"gpt-4o"}`,
+		userId: 9,
+	}, CreatePersonalChannel)
+	payload := decodePersonalChannelResponse(t, recorder)
+	require.Equal(t, true, payload["success"], payload["message"])
+
+	var stored model.Channel
+	require.NoError(t, model.DB.Where("owner_user_id = ?", 9).First(&stored).Error)
+	assert.Nil(t, stored.ModelMapping)
+	assert.Nil(t, stored.ParamOverride)
+	assert.Nil(t, stored.HeaderOverride)
+}

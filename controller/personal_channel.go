@@ -406,9 +406,13 @@ func applyPersonalChannelFields(channel *model.Channel, req *personalChannelRequ
 	return nil
 }
 
-// normalizeOptionalJSON stores an override as NULL when it is empty or an empty
-// object, so clearing an override from the editor actually removes it.
+// normalizeOptionalJSON stores an override as NULL when it is empty or an
+// empty object, so clearing an override from the editor actually removes it.
+// A nil prefill is passed through as nil instead of being dereferenced.
 func normalizeOptionalJSON(raw *string) *string {
+	if raw == nil {
+		return nil
+	}
 	value := strings.TrimSpace(*raw)
 	if value == "" || value == "{}" {
 		return nil
