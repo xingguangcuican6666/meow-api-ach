@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Download all channel configurations": "Tải xuống cấu hình của tất cả các kênh",
+    "The JSON file includes all site channels, even disabled ones. Personal channels and the API key field are excluded. Custom headers and URLs may contain secrets. Store the file securely.": "Tệp JSON chứa mọi kênh của trang, kể cả kênh bị tắt. Kênh cá nhân và trường khóa API được loại trừ. Tiêu đề tùy chỉnh và URL có thể chứa thông tin bí mật. Hãy lưu tệp ở nơi an toàn.",
+    "Could not download all channel configurations. Please retry.": "Không thể tải xuống toàn bộ cấu hình kênh. Vui lòng thử lại.",
     "Free input": "Nhập tự do",
     "Only listed values": "Chỉ chọn từ danh sách",
     "Field rules": "Quy tắc trường",

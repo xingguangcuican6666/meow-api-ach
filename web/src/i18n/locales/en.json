@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Download all channel configurations": "Download all channel configurations",
+    "The JSON file includes all site channels, even disabled ones. Personal channels and the API key field are excluded. Custom headers and URLs may contain secrets. Store the file securely.": "The JSON file includes all site channels, even disabled ones. Personal channels and the API key field are excluded. Custom headers and URLs may contain secrets. Store the file securely.",
+    "Could not download all channel configurations. Please retry.": "Could not download all channel configurations. Please retry.",
     "Free input": "Free input",
     "Only listed values": "Only listed values",
     "Field rules": "Field rules",

@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQueryClient } from '@tanstack/react-query'
 import {
+  Download,
   Plus,
   MoreHorizontal,
   Settings2,
@@ -32,6 +33,7 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Button } from '@/components/ui/button'
@@ -59,6 +61,7 @@ import {
 import { useAuthStore } from '@/stores/auth-store'
 
 import {
+  collectChannelConfigurations,
   handleDeleteAllDisabled,
   handleFixAbilities,
   handleTestAllChannels,
@@ -80,6 +83,8 @@ export function ChannelsPrimaryButtons() {
     upstream,
   } = useChannels()
   const queryClient = useQueryClient()
+  const [showExport, setShowExport] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
   const [showConsistencyDialog, setShowConsistencyDialog] = useState(false)
   const [isRepairingConsistency, setIsRepairingConsistency] = useState(false)
@@ -232,6 +237,16 @@ export function ChannelsPrimaryButtons() {
             <DropdownMenuSeparator />
 
             <DropdownMenuItem
+              onClick={() => setShowExport(true)}
+              disabled={exporting}
+            >
+              {t('Download all channel configurations')}
+              <DropdownMenuShortcut>
+                <Download className='h-4 w-4' />
+              </DropdownMenuShortcut>
+            </DropdownMenuItem>
+
+            <DropdownMenuItem
               onClick={() => upstream.detectAllUpdates()}
               disabled={upstream.detectAllLoading}
             >
@@ -284,6 +299,42 @@ export function ChannelsPrimaryButtons() {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+
+      <ConfirmDialog
+        open={showExport}
+        onOpenChange={setShowExport}
+        title={t('Download all channel configurations')}
+        desc={t(
+          'The JSON file includes all site channels, even disabled ones. Personal channels and the API key field are excluded. Custom headers and URLs may contain secrets. Store the file securely.'
+        )}
+        confirmText={t('Download')}
+        isLoading={exporting}
+        handleConfirm={async () => {
+          setExporting(true)
+          try {
+            const channels = await collectChannelConfigurations()
+            const file = new Blob([JSON.stringify(channels, null, 2)], {
+              type: 'application/json',
+            })
+            const url = URL.createObjectURL(file)
+            try {
+              const link = document.createElement('a')
+              link.href = url
+              link.download = `channels-${new Date().toISOString().slice(0, 10)}.json`
+              link.click()
+            } finally {
+              setTimeout(() => URL.revokeObjectURL(url), 1000)
+            }
+            setShowExport(false)
+          } catch {
+            toast.error(
+              t('Could not download all channel configurations. Please retry.')
+            )
+          } finally {
+            setExporting(false)
+          }
+        }}
+      />
 
       <ConfirmDialog
         open={showDeleteDialog}

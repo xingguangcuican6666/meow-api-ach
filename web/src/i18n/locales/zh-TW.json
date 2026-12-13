@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Download all channel configurations": "下載所有渠道設定",
+    "The JSON file includes all site channels, even disabled ones. Personal channels and the API key field are excluded. Custom headers and URLs may contain secrets. Store the file securely.": "JSON 檔案包含所有站點渠道（含已停用渠道），不含個人渠道和 API 金鑰欄位。自訂請求標頭和 URL 可能含有敏感資訊，請妥善保管檔案。",
+    "Could not download all channel configurations. Please retry.": "無法下載全部渠道設定，請重試。",
     "Free input": "自由輸入",
     "Only listed values": "僅限候選",
     "Field rules": "欄位規則",
