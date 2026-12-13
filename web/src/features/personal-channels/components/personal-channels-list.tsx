@@ -48,6 +48,7 @@ import {
   parseModelsList,
 } from '@/features/channels/lib'
 import { requireServerSuccess } from '@/lib/server-error-message'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { getPersonalChannels } from '../api'
 import { ERROR_MESSAGES, PERSONAL_CHANNELS_QUERY_KEY } from '../constants'
@@ -156,8 +157,9 @@ function PersonalChannelCard(props: {
 export function PersonalChannelsList() {
   const { t } = useTranslation()
   const { enabled, maxChannels } = usePersonalChannelMeta()
+  const userId = useAuthStore((state) => state.auth.user?.id)
   const query = useQuery({
-    queryKey: PERSONAL_CHANNELS_QUERY_KEY,
+    queryKey: [...PERSONAL_CHANNELS_QUERY_KEY, userId],
     queryFn: async () => requireServerSuccess(await getPersonalChannels()),
   })
 

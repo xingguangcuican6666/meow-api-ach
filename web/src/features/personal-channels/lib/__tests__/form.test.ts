@@ -343,3 +343,54 @@ describe('buildPersonalChannelPayload', () => {
     expect(payload.model_mapping).toBe('')
   })
 })
+
+it('adapts stale saved values to current choices and omits all fixed fields on save', () => {
+  const meta = makeMeta({
+    field_rules: {
+      name: { mode: 'fixed', values: ['managed'] },
+      priority: { mode: 'choices', values: ['0', '-1'] },
+      models: { mode: 'choices', values: ['allowed', 'second'] },
+      force_format: { mode: 'fixed', values: ['false'] },
+      auto_ban: { mode: 'fixed', values: ['false'] },
+      http_protocol: { mode: 'choices', values: ['http1', 'auto'] },
+      pass_through_body_enabled: { mode: 'free', values: [] },
+    },
+  })
+  const defaults = buildPersonalChannelFormDefaults(
+    meta,
+    makeChannel({
+      models: 'old,second',
+      priority: 55,
+      options: { http_protocol: 'obsolete' },
+    })
+  )
+  expect(defaults).toMatchObject({
+    name: 'managed',
+    models: 'second',
+    priority: 0,
+    force_format: false,
+    options: {
+      auto_ban: 'false',
+      http_protocol: 'http1',
+      pass_through_body_enabled: 'false',
+    },
+  })
+  const payload = buildPersonalChannelPayload(defaults, meta, 'update')
+  expect(payload).not.toHaveProperty('name')
+  expect(payload).not.toHaveProperty('force_format')
+  expect(payload.options).toEqual({
+    http_protocol: 'http1',
+    pass_through_body_enabled: 'false',
+  })
+})
+
+it('accepts the owner key on creation even when later rotation is locked', () => {
+  const meta = makeMeta({ editable_fields: ['models'] })
+  const values = { ...buildPersonalChannelFormDefaults(meta), key: 'user-key' }
+  expect(buildPersonalChannelPayload(values, meta, 'create').key).toBe(
+    'user-key'
+  )
+  expect(
+    buildPersonalChannelPayload(values, meta, 'update')
+  ).not.toHaveProperty('key')
+})

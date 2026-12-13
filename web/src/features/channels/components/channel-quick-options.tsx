@@ -55,10 +55,10 @@ type ChannelQuickOptionsProps = {
   confirmEnablePassthrough: (kind: PassthroughKind) => Promise<boolean>
 }
 
-type QuickOption = {
+export type QuickOption = {
   key: string
   label: string
-  description: ReactNode
+  description?: ReactNode
   checked: boolean
   onCheckedChange: (value: boolean) => void
   disabled: boolean
@@ -177,37 +177,7 @@ export function ChannelQuickOptions(props: ChannelQuickOptionsProps) {
 
   if (props.layout === 'inline') {
     return (
-      <div
-        role='group'
-        aria-label={t('Quick options')}
-        className={cn('flex flex-wrap items-center gap-2', props.className)}
-      >
-        {options.map((option) => (
-          <div
-            key={option.key}
-            title={
-              typeof option.description === 'string'
-                ? option.description
-                : undefined
-            }
-            className='border-border/60 bg-muted/30 flex items-center gap-2 rounded-md border px-2.5 py-1.5'
-          >
-            <Switch
-              id={`${id}-${option.key}`}
-              size='sm'
-              checked={option.checked}
-              onCheckedChange={option.onCheckedChange}
-              disabled={option.disabled}
-            />
-            <Label
-              htmlFor={`${id}-${option.key}`}
-              className='cursor-pointer text-xs font-medium'
-            >
-              {option.label}
-            </Label>
-          </div>
-        ))}
-      </div>
+      <ChannelQuickOptionBar options={options} className={props.className} />
     )
   }
 
@@ -237,5 +207,46 @@ export function ChannelQuickOptions(props: ChannelQuickOptionsProps) {
         ))}
       </FieldGroup>
     </section>
+  )
+}
+
+export function ChannelQuickOptionBar(props: {
+  options: QuickOption[]
+  className?: string
+}) {
+  const id = useId()
+  const { t } = useTranslation()
+  return (
+    <div
+      role='group'
+      aria-label={t('Quick options')}
+      className={cn('flex flex-wrap items-center gap-2', props.className)}
+    >
+      {props.options.map((option) => (
+        <div
+          key={option.key}
+          title={
+            typeof option.description === 'string'
+              ? option.description
+              : undefined
+          }
+          className='border-border/60 bg-muted/30 flex items-center gap-2 rounded-md border px-2.5 py-1.5'
+        >
+          <Switch
+            id={`${id}-${option.key}`}
+            size='sm'
+            checked={option.checked}
+            onCheckedChange={option.onCheckedChange}
+            disabled={option.disabled}
+          />
+          <Label
+            htmlFor={`${id}-${option.key}`}
+            className='cursor-pointer text-xs font-medium'
+          >
+            {option.label}
+          </Label>
+        </div>
+      ))}
+    </div>
   )
 }

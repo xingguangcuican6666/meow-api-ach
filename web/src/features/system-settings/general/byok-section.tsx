@@ -18,6 +18,7 @@ You should have received a copy of the GNU Affero General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 import { zodResolver } from '@hookform/resolvers/zod'
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
@@ -27,6 +28,7 @@ import * as z from 'zod'
 import { MultiSelect } from '@/components/multi-select'
 import { TagInput } from '@/components/tag-input'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Combobox } from '@/components/ui/combobox'
 import {
   Form,
   FormControl,
@@ -38,8 +40,16 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
+import { Tabs, TabsList, TabsContent, TabsTrigger } from '@/components/ui/tabs'
+import { Textarea } from '@/components/ui/textarea'
 import { CHANNEL_TYPE_OPTIONS } from '@/features/channels/constants'
-import { PERSONAL_CHANNEL_FIELD } from '@/features/personal-channels/constants'
+import {
+  PERSONAL_CHANNEL_META_QUERY_KEY,
+  fieldChoices,
+  personalOptions,
+  PERSONAL_CHANNEL_FIELD,
+} from '@/features/personal-channels/constants'
+import { personalFieldRulesSchema } from '@/features/personal-channels/types'
 
 import {
   SettingsForm,
@@ -60,6 +70,7 @@ import { safeNumberFieldProps } from '../utils/numeric-field'
  */
 const byokSchema = z.object({
   byok_setting: z.object({
+    field_rules: personalFieldRulesSchema,
     enabled: z.boolean(),
     allow_custom_base_url: z.boolean(),
     allowed_channel_types: z.array(z.number()),
@@ -89,6 +100,7 @@ type BYOKFormInput = z.input<typeof byokSchema>
 type BYOKFormValues = z.output<typeof byokSchema>
 
 type FlatBYOKDefaults = {
+  'byok_setting.field_rules': string
   'byok_setting.enabled': boolean
   'byok_setting.allow_custom_base_url': boolean
   'byok_setting.allowed_channel_types': number[]
@@ -129,8 +141,34 @@ const EDITABLE_FIELD_LABELS: Record<string, string> = {
   [PERSONAL_CHANNEL_FIELD.SYSTEM_PROMPT]: 'System Prompt',
 }
 
+const ruleAreas: Record<string, string> = {
+  name: 'connection',
+  base_url: 'connection',
+  models: 'connection',
+  test_model: 'routing',
+  model_mapping: 'routing',
+  priority: 'routing',
+  weight: 'routing',
+  param_override: 'request',
+  header_override: 'request',
+  force_format: 'request',
+  thinking_to_content: 'request',
+  system_prompt: 'request',
+}
+const ruleLabels = Object.entries({
+  ...EDITABLE_FIELD_LABELS,
+  ...Object.fromEntries(
+    Object.entries(personalOptions).map(([name, option]) => [
+      name,
+      option.label,
+    ])
+  ),
+})
 const buildFormDefaults = (defaults: FlatBYOKDefaults): BYOKFormInput => ({
   byok_setting: {
+    field_rules: personalFieldRulesSchema.parse(
+      JSON.parse(defaults['byok_setting.field_rules'] || '{}') ?? {}
+    ),
     enabled: defaults['byok_setting.enabled'],
     allow_custom_base_url: defaults['byok_setting.allow_custom_base_url'],
     allowed_channel_types: defaults['byok_setting.allowed_channel_types'],
@@ -160,6 +198,7 @@ const buildFormDefaults = (defaults: FlatBYOKDefaults): BYOKFormInput => ({
 })
 
 const normalizeFormValues = (values: BYOKFormValues): FlatBYOKDefaults => ({
+  'byok_setting.field_rules': JSON.stringify(values.byok_setting.field_rules),
   'byok_setting.enabled': values.byok_setting.enabled,
   'byok_setting.allow_custom_base_url':
     values.byok_setting.allow_custom_base_url,
@@ -209,6 +248,7 @@ type BYOKSectionProps = {
 export function BYOKSection({ defaultValues }: BYOKSectionProps) {
   const { t } = useTranslation()
   const updateOption = useUpdateOption()
+  const queryClient = useQueryClient()
 
   const formDefaults = useMemo(
     () => buildFormDefaults(defaultValues),
@@ -240,16 +280,33 @@ export function BYOKSection({ defaultValues }: BYOKSectionProps) {
     [t]
   )
 
-  const editableFieldOptions = useMemo(
-    () =>
-      Object.entries(EDITABLE_FIELD_LABELS).map(([value, label]) => ({
-        value,
-        label: t(label),
-      })),
-    [t]
-  )
-
+  const editable = form.watch('byok_setting.editable_fields')
+  const modes = [
+    { value: 'free', label: t('Free input') },
+    { value: 'choices', label: t('Only listed values') },
+    { value: 'fixed', label: t('Fixed value') },
+  ]
   const onSubmit = async (values: BYOKFormValues) => {
+    for (const [name, rule] of Object.entries(
+      values.byok_setting.field_rules
+    )) {
+      rule.values = rule.values.map((value) => value.trim())
+      if (rule.mode === 'choices') {
+        rule.values = [...new Set(rule.values.filter(Boolean))]
+      }
+      if (rule.mode === 'choices' && !rule.values.length) {
+        toast.error(
+          t('Add at least one choice for {{field}}', {
+            field: t(
+              EDITABLE_FIELD_LABELS[name] ??
+                personalOptions[name]?.label ??
+                name
+            ),
+          })
+        )
+        return
+      }
+    }
     const normalized = normalizeFormValues(values)
     const changedKeys = (
       Object.keys(normalized) as Array<keyof FlatBYOKDefaults>
@@ -268,6 +325,9 @@ export function BYOKSection({ defaultValues }: BYOKSectionProps) {
       })
     }
 
+    void queryClient.invalidateQueries({
+      queryKey: PERSONAL_CHANNEL_META_QUERY_KEY,
+    })
     baselineRef.current = normalized
     baselineSerializedRef.current = JSON.stringify(normalized)
     form.reset(buildFormDefaults(normalized))
@@ -370,27 +430,188 @@ export function BYOKSection({ defaultValues }: BYOKSectionProps) {
             control={form.control}
             name='byok_setting.editable_fields'
             render={({ field }) => (
-              <FormItem>
-                <FormLabel>{t('Fields users may edit')}</FormLabel>
+              <SettingsSwitchItem>
+                <SettingsSwitchContent>
+                  <FormLabel>{t('Allow key changes after creation')}</FormLabel>
+                </SettingsSwitchContent>
                 <FormControl>
-                  <MultiSelect
-                    options={editableFieldOptions}
-                    selected={field.value ?? []}
-                    onChange={field.onChange}
-                    placeholder={t('Select the fields users may change')}
-                    emptyText={t('No matching items')}
+                  <Switch
+                    checked={field.value.includes('key')}
+                    onCheckedChange={(checked) =>
+                      field.onChange(
+                        checked
+                          ? [...field.value, 'key']
+                          : field.value.filter((name) => name !== 'key')
+                      )
+                    }
                   />
                 </FormControl>
+              </SettingsSwitchItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name='byok_setting.field_rules'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Field rules')}</FormLabel>
                 <FormDescription>
                   {t(
-                    'Unchecked fields stay locked to the defaults you configure here.'
+                    'Rules apply when creating or saving a channel. Enter one choice per line. Values are visible to users. Do not enter secrets.'
                   )}
                 </FormDescription>
+                <Tabs defaultValue='connection'>
+                  <TabsList variant='line' className='h-auto flex-wrap'>
+                    <TabsTrigger value='connection'>
+                      {t('Connection & Models')}
+                    </TabsTrigger>
+                    <TabsTrigger value='quick'>
+                      {t('Quick options')}
+                    </TabsTrigger>
+                    <TabsTrigger value='routing'>
+                      {t('Routing & Mapping')}
+                    </TabsTrigger>
+                    <TabsTrigger value='request'>
+                      {t('Request & Response')}
+                    </TabsTrigger>
+                    <TabsTrigger value='other'>
+                      {t('Other Settings')}
+                    </TabsTrigger>
+                  </TabsList>
+                  {['connection', 'quick', 'routing', 'request', 'other'].map(
+                    (area) => (
+                      <TabsContent key={area} value={area}>
+                        <div className='divide-y rounded-lg border px-4'>
+                          {ruleLabels
+                            .filter(
+                              ([name]) =>
+                                (personalOptions[name]?.area ??
+                                  ruleAreas[name]) === area
+                            )
+                            .map(([name, label]) => {
+                              const rule = field.value[name]
+                              const kind =
+                                personalOptions[name]?.kind ??
+                                ([
+                                  'force_format',
+                                  'thinking_to_content',
+                                ].includes(name)
+                                  ? 'bool'
+                                  : 'text')
+                              const available = fieldChoices[kind]?.map(
+                                (value) => {
+                                  let label = value
+                                  if (value === 'true') label = t('Enabled')
+                                  if (value === 'false') label = t('Disabled')
+                                  return { value, label }
+                                }
+                              )
+                              const inherited = editable.includes(name)
+                                ? t('Free input')
+                                : t('Locked')
+                              const fallback = personalOptions[name]
+                                ? t('Disabled')
+                                : `${t('Default')} · ${inherited}`
+                              const update = (values: string[]) =>
+                                field.onChange({
+                                  ...field.value,
+                                  [name]: { mode: rule?.mode, values },
+                                })
+                              const title = t(label)
+                              let editor = null
+                              if (rule?.mode === 'choices') {
+                                editor = available ? (
+                                  <MultiSelect
+                                    options={available}
+                                    selected={rule.values ?? []}
+                                    onChange={update}
+                                    placeholder={title}
+                                  />
+                                ) : (
+                                  <Textarea
+                                    aria-label={title}
+                                    rows={2}
+                                    value={(rule.values ?? []).join('\n')}
+                                    onChange={(event) =>
+                                      update(event.target.value.split('\n'))
+                                    }
+                                  />
+                                )
+                              } else if (rule?.mode === 'fixed') {
+                                editor = available ? (
+                                  <Combobox
+                                    aria-label={title}
+                                    options={available}
+                                    value={rule.values?.[0]}
+                                    onValueChange={(val) =>
+                                      val && update([val])
+                                    }
+                                  />
+                                ) : (
+                                  <Textarea
+                                    rows={1}
+                                    aria-label={title}
+                                    value={rule.values?.[0] ?? ''}
+                                    onChange={(event) =>
+                                      update([event.target.value])
+                                    }
+                                  />
+                                )
+                              }
+                              return (
+                                <div
+                                  key={name}
+                                  className='grid items-center gap-3 py-3 md:grid-cols-[minmax(10rem,1fr)_12rem_2fr]'
+                                >
+                                  <span className='text-sm font-medium'>
+                                    {title}
+                                  </span>
+                                  <Combobox
+                                    aria-label={`${title} · ${t('Mode')}`}
+                                    options={[
+                                      { value: 'inherit', label: fallback },
+                                      ...modes,
+                                    ]}
+                                    value={rule?.mode ?? 'inherit'}
+                                    onValueChange={(mode: string | null) => {
+                                      if (!mode || mode === rule?.mode) return
+                                      const next = { ...field.value }
+                                      if (mode === 'inherit') delete next[name]
+                                      else if (
+                                        mode === 'free' ||
+                                        mode === 'choices' ||
+                                        mode === 'fixed'
+                                      ) {
+                                        let values: string[] = []
+                                        if (mode === 'fixed') {
+                                          values = [
+                                            rule?.values?.[0] ??
+                                              available?.[0]?.value ??
+                                              '',
+                                          ]
+                                        }
+                                        if (mode === 'choices') {
+                                          values =
+                                            rule?.values?.filter(Boolean) ?? []
+                                        }
+                                        next[name] = { mode, values }
+                                      }
+                                      field.onChange(next)
+                                    }}
+                                  />
+                                  {editor}
+                                </div>
+                              )
+                            })}
+                        </div>
+                      </TabsContent>
+                    )
+                  )}
+                </Tabs>
                 <FormMessage />
               </FormItem>
             )}
           />
-
           <SettingsFormGrid>
             <FormField
               control={form.control}

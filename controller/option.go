@@ -333,6 +333,16 @@ func UpdateOption(c *gin.Context) {
 			})
 			return
 		}
+	case "byok_setting.field_rules":
+		var rules map[string]operation_setting.BYOKFieldRule
+		if err := common.UnmarshalJsonStr(option.Value.(string), &rules); err != nil || rules == nil {
+			common.ApiError(c, fmt.Errorf("invalid personal channel rules"))
+			return
+		}
+		if err := validatePersonalChannelRules(rules); err != nil {
+			common.ApiError(c, err)
+			return
+		}
 	case operation_setting.ToolPriceOptionKey:
 		err = operation_setting.ValidateToolPricesJSON(option.Value.(string))
 		if err != nil {

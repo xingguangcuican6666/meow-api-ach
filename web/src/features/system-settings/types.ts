@@ -429,6 +429,7 @@ export type OperationsSettings = {
   'perf_metrics_setting.flush_interval': number
   'perf_metrics_setting.bucket_time': 'hour' | 'minute' | '5min'
   'perf_metrics_setting.retention_days': number
+  'byok_setting.field_rules': string
   'byok_setting.enabled': boolean
   'byok_setting.allowed_channel_types': number[]
   'byok_setting.editable_fields': string[]

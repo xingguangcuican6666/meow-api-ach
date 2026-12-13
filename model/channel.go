@@ -529,6 +529,8 @@ func (channel *Channel) UpdatePersonalChannel() error {
 		return errors.New("personal channel requires id and owner")
 	}
 	updates := map[string]any{
+		"OpenAIOrganization":  channel.OpenAIOrganization,
+		"remark":              channel.Remark,
 		"type":                channel.Type,
 		"name":                channel.Name,
 		"key":                 channel.Key,

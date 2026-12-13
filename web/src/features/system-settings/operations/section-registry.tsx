@@ -143,6 +143,8 @@ const OPERATIONS_SECTIONS = [
     build: (settings: OperationsSettings) => (
       <BYOKSection
         defaultValues={{
+          'byok_setting.field_rules':
+            settings['byok_setting.field_rules'] ?? '{}',
           'byok_setting.enabled': settings['byok_setting.enabled'] ?? false,
           'byok_setting.allowed_channel_types': settings[
             'byok_setting.allowed_channel_types'

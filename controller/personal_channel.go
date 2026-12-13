@@ -21,10 +21,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 package controller
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,6 +39,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -66,20 +70,21 @@ const (
 // column stay server-assigned, so an extra key in the body can never reach the
 // database.
 type personalChannelRequest struct {
-	Name              *string `json:"name"`
-	Type              *int    `json:"type"`
-	BaseURL           *string `json:"base_url"`
-	Key               *string `json:"key"`
-	Models            *string `json:"models"`
-	TestModel         *string `json:"test_model"`
-	ModelMapping      *string `json:"model_mapping"`
-	Priority          *int64  `json:"priority"`
-	Weight            *uint   `json:"weight"`
-	ParamOverride     *string `json:"param_override"`
-	HeaderOverride    *string `json:"header_override"`
-	ForceFormat       *bool   `json:"force_format"`
-	ThinkingToContent *bool   `json:"thinking_to_content"`
-	SystemPrompt      *string `json:"system_prompt"`
+	Options           map[string]string `json:"options,omitempty"`
+	Name              *string           `json:"name"`
+	Type              *int              `json:"type"`
+	BaseURL           *string           `json:"base_url"`
+	Key               *string           `json:"key"`
+	Models            *string           `json:"models"`
+	TestModel         *string           `json:"test_model"`
+	ModelMapping      *string           `json:"model_mapping"`
+	Priority          *int64            `json:"priority"`
+	Weight            *uint             `json:"weight"`
+	ParamOverride     *string           `json:"param_override"`
+	HeaderOverride    *string           `json:"header_override"`
+	ForceFormat       *bool             `json:"force_format"`
+	ThinkingToContent *bool             `json:"thinking_to_content"`
+	SystemPrompt      *string           `json:"system_prompt"`
 }
 
 func personalChannelGroup(userId int) string {
@@ -228,8 +233,7 @@ func personalChannelFieldPresets(setting *operation_setting.BYOKSetting) map[str
 // When custom addresses are switched off the request value is discarded and the
 // channel falls back to the provider's built-in address; a provider without a
 // built-in address then cannot be created at all.
-func resolvePersonalBaseURL(raw string, channelType int) (*string, error) {
-	setting := operation_setting.GetBYOKSetting()
+func resolvePersonalBaseURL(setting *operation_setting.BYOKSetting, raw string, channelType int) (*string, error) {
 	if !setting.AllowCustomBaseURL || !setting.IsFieldEditable(operation_setting.BYOKFieldBaseURL) {
 		if constant.GetChannelBaseURL(channelType) == "" {
 			return nil, errors.New("custom base URL is not allowed for this channel type")
@@ -264,10 +268,10 @@ func clampPersonalWeight(value uint) uint {
 }
 
 // buildPersonalChannelSetting serialises the subset of ChannelSettings the
-// operator exposes. Proxy, task plugin bindings and transport tuning never
+// operator exposes. Proxy and task plugin bindings never
 // come from a user: they would change where and how the platform connects.
-func buildPersonalChannelSetting(req *personalChannelRequest, creating bool) *string {
-	setting := operation_setting.GetBYOKSetting()
+func buildPersonalChannelSetting(setting *operation_setting.BYOKSetting, req *personalChannelRequest, creating bool) *string {
+
 	channelSetting := dto.ChannelSettings{}
 	if setting.IsFieldEditable(operation_setting.BYOKFieldForceFormat) {
 		switch {
@@ -306,8 +310,7 @@ func buildPersonalChannelSetting(req *personalChannelRequest, creating bool) *st
 // personalChannelOwnsSetting reports whether the operator exposes any
 // ChannelSettings field. When it does, the request is the complete desired
 // state of that subset, so clearing every switch must also clear the column.
-func personalChannelOwnsSetting() bool {
-	setting := operation_setting.GetBYOKSetting()
+func personalChannelOwnsSetting(setting *operation_setting.BYOKSetting) bool {
 	return setting.IsFieldEditable(operation_setting.BYOKFieldForceFormat) ||
 		setting.IsFieldEditable(operation_setting.BYOKFieldThinking) ||
 		setting.IsFieldEditable(operation_setting.BYOKFieldSystemPrompt)
@@ -316,9 +319,10 @@ func personalChannelOwnsSetting() bool {
 // applyPersonalChannelFields copies the user-editable request fields onto the
 // channel. Fields the operator did not open up are left untouched, so on update
 // they keep their stored value and on create they keep the operator defaults.
-func applyPersonalChannelFields(channel *model.Channel, req *personalChannelRequest, creating bool) error {
-	setting := operation_setting.GetBYOKSetting()
-
+func applyPersonalChannelFields(setting *operation_setting.BYOKSetting, channel *model.Channel, req *personalChannelRequest, creating bool) error {
+	if err := applyPersonalFieldRules(setting, req); err != nil {
+		return err
+	}
 	if setting.IsFieldEditable(operation_setting.BYOKFieldName) && req.Name != nil {
 		name := strings.TrimSpace(*req.Name)
 		if name == "" {
@@ -400,8 +404,11 @@ func applyPersonalChannelFields(channel *model.Channel, req *personalChannelRequ
 			channel.HeaderOverride = normalizeOptionalJSON(personalChannelFieldDefault(setting, operation_setting.BYOKFieldHeaderOverride))
 		}
 	}
-	if personalChannelOwnsSetting() {
-		channel.Setting = buildPersonalChannelSetting(req, creating)
+	if personalChannelOwnsSetting(setting) || len(setting.FieldRules) > 0 {
+		channel.Setting = buildPersonalChannelSetting(setting, req, creating)
+	}
+	if len(setting.FieldRules) > 0 {
+		return applyPersonalOptions(channel, req.Options, setting.FieldRules)
 	}
 	return nil
 }
@@ -434,25 +441,26 @@ func defaultPersonalChannelModels(setting *operation_setting.BYOKSetting) string
 // sanitizedPersonalChannel is the response shape for the owner. It exposes
 // configuration and health but never the stored credential.
 type sanitizedPersonalChannel struct {
-	Id             int    `json:"id"`
-	Name           string `json:"name"`
-	Type           int    `json:"type"`
-	BaseURL        string `json:"base_url"`
-	KeySet         bool   `json:"key_set"`
-	Models         string `json:"models"`
-	TestModel      string `json:"test_model"`
-	ModelMapping   string `json:"model_mapping"`
-	Priority       int64  `json:"priority"`
-	Weight         int    `json:"weight"`
-	Status         int    `json:"status"`
-	TestTime       int64  `json:"test_time"`
-	ResponseTime   int    `json:"response_time"`
-	UsedQuota      int64  `json:"used_quota"`
-	CreatedTime    int64  `json:"created_time"`
-	Setting        string `json:"setting"`
-	ParamOverride  string `json:"param_override"`
-	HeaderOverride string `json:"header_override"`
-	Group          string `json:"group"`
+	Options        map[string]string `json:"options,omitempty"`
+	Id             int               `json:"id"`
+	Name           string            `json:"name"`
+	Type           int               `json:"type"`
+	BaseURL        string            `json:"base_url"`
+	KeySet         bool              `json:"key_set"`
+	Models         string            `json:"models"`
+	TestModel      string            `json:"test_model"`
+	ModelMapping   string            `json:"model_mapping"`
+	Priority       int64             `json:"priority"`
+	Weight         int               `json:"weight"`
+	Status         int               `json:"status"`
+	TestTime       int64             `json:"test_time"`
+	ResponseTime   int               `json:"response_time"`
+	UsedQuota      int64             `json:"used_quota"`
+	CreatedTime    int64             `json:"created_time"`
+	Setting        string            `json:"setting"`
+	ParamOverride  string            `json:"param_override"`
+	HeaderOverride string            `json:"header_override"`
+	Group          string            `json:"group"`
 }
 
 func sanitizePersonalChannel(channel *model.Channel) sanitizedPersonalChannel {
@@ -481,6 +489,7 @@ func sanitizePersonalChannel(channel *model.Channel) sanitizedPersonalChannel {
 		baseURL = *channel.BaseURL
 	}
 	return sanitizedPersonalChannel{
+		Options:        personalChannelOptions(channel),
 		Id:             channel.Id,
 		Name:           channel.Name,
 		Type:           channel.Type,
@@ -506,7 +515,7 @@ func sanitizePersonalChannel(channel *model.Channel) sanitizedPersonalChannel {
 // GetPersonalChannelMeta returns the operator's preconfiguration so the user
 // form can render exactly the choices it is allowed to offer.
 func GetPersonalChannelMeta(c *gin.Context) {
-	setting := operation_setting.GetBYOKSetting()
+	setting := personalChannelPolicy()
 	types := make([]gin.H, 0, len(setting.AllowedChannelTypes))
 	for _, channelType := range setting.AllowedChannelTypes {
 		types = append(types, gin.H{
@@ -521,7 +530,8 @@ func GetPersonalChannelMeta(c *gin.Context) {
 		"group_ratio":            setting.Ratio(),
 		"allowed_channel_types":  types,
 		"editable_fields":        setting.EditableFields,
-		"allow_custom_base_url":  setting.AllowCustomBaseURL && setting.IsFieldEditable(operation_setting.BYOKFieldBaseURL),
+		"field_rules":            setting.FieldRules,
+		"allow_custom_base_url":  setting.AllowCustomBaseURL && (setting.IsFieldEditable(operation_setting.BYOKFieldBaseURL) || setting.FieldRules["base_url"].Mode == "fixed"),
 		"max_channels_per_user":  setting.MaxChannelsPerUser,
 		"max_models_per_channel": setting.MaxModelsPerChannel,
 		"model_presets":          setting.ModelPresets,
@@ -586,7 +596,7 @@ func CreatePersonalChannel(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	setting := operation_setting.GetBYOKSetting()
+	setting := personalChannelPolicy()
 	if req.Type == nil {
 		common.ApiErrorI18n(c, i18n.MsgPersonalChannelTypeNotAllowed)
 		return
@@ -608,7 +618,7 @@ func CreatePersonalChannel(c *gin.Context) {
 		Group:       personalChannelGroup(userId),
 	}
 	channel.Key = strings.TrimSpace(*req.Key)
-	if err := applyPersonalChannelFields(channel, &req, true); err != nil {
+	if err := applyPersonalChannelFields(setting, channel, &req, true); err != nil {
 		common.ApiError(c, err)
 		return
 	}
@@ -620,7 +630,7 @@ func CreatePersonalChannel(c *gin.Context) {
 			requestedBaseURL = *prefill
 		}
 	}
-	baseURL, err := resolvePersonalBaseURL(requestedBaseURL, channel.Type)
+	baseURL, err := resolvePersonalBaseURL(setting, requestedBaseURL, channel.Type)
 	if err != nil {
 		common.ApiErrorI18n(c, i18n.MsgPersonalChannelBaseURLInvalid, map[string]any{"Reason": err.Error()})
 		return
@@ -675,7 +685,7 @@ func UpdatePersonalChannel(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	setting := operation_setting.GetBYOKSetting()
+	setting := personalChannelPolicy()
 	// The channel type is fixed at creation: it decides the upstream protocol
 	// and the built-in address, and it is not one of the operator-editable
 	// fields, so an update keeps the stored type no matter what the body says.
@@ -688,28 +698,28 @@ func UpdatePersonalChannel(c *gin.Context) {
 			channel.Key = key
 		}
 	}
-	if err := applyPersonalChannelFields(channel, &req, false); err != nil {
+	// Saving retries an auto-disabled channel unless its status is restricted.
+	channel.Status = common.ChannelStatusEnabled
+	channel.Other = ""
+	if err := applyPersonalChannelFields(setting, channel, &req, false); err != nil {
 		common.ApiError(c, err)
 		return
 	}
 	if setting.IsFieldEditable(operation_setting.BYOKFieldBaseURL) {
-		baseURL, err := resolvePersonalBaseURL(derefString(req.BaseURL), channel.Type)
+		baseURL, err := resolvePersonalBaseURL(setting, derefString(req.BaseURL), channel.Type)
 		if err != nil {
 			common.ApiErrorI18n(c, i18n.MsgPersonalChannelBaseURLInvalid, map[string]any{"Reason": err.Error()})
 			return
 		}
 		channel.BaseURL = baseURL
 	}
-	// The owner saves the channel, so an automatically disabled edge is given
-	// another chance; the operator endpoints refuse personal channels and would
-	// otherwise leave it permanently unusable.
-	channel.Status = common.ChannelStatusEnabled
 	channel.OwnerUserId = userId
 	channel.Group = personalChannelGroup(userId)
 	channel.Tag = nil
 	channel.ChannelInfo = model.ChannelInfo{}
-	channel.OtherSettings = ""
-	channel.Other = ""
+	if len(setting.FieldRules) == 0 {
+		channel.OtherSettings = ""
+	}
 	if err := validateChannel(channel, false); err != nil {
 		common.ApiError(c, err)
 		return
@@ -781,7 +791,7 @@ func TestPersonalChannel(c *gin.Context) {
 		return
 	}
 	startedAt := time.Now()
-	result := testChannel(c.Request.Context(), channel, userId, c.Query("model"), c.Query("endpoint_type"), c.Query("stream") == "true")
+	result := testChannel(c.Request.Context(), channel, userId, derefString(channel.TestModel), c.Query("endpoint_type"), c.Query("stream") == "true")
 	elapsed := float64(time.Since(startedAt).Milliseconds()) / 1000.0
 	model.InitChannelCache()
 	recordUserSecurityAudit(c, userId, "personal_channel.test", map[string]any{
@@ -817,4 +827,134 @@ func derefString(value *string) string {
 		return ""
 	}
 	return *value
+}
+
+// FetchPersonalChannelModels uses either a saved, owner-scoped connection or
+// the submitted draft. Never send a stored credential to a draft address.
+func FetchPersonalChannelModels(c *gin.Context) {
+	if !personalChannelEnabled(c) {
+		return
+	}
+	var draft struct {
+		ID      int    `json:"id"`
+		Type    int    `json:"type"`
+		Key     string `json:"key"`
+		BaseURL string `json:"base_url"`
+	}
+	settings := personalChannelPolicy()
+	if common.DecodeJson(c.Request.Body, &draft) != nil || !settings.IsFieldEditable("models") {
+		common.ApiErrorI18n(c, i18n.MsgModelGetListFailed)
+		return
+	}
+	if draft.ID != 0 {
+		saved, err := model.GetPersonalChannelById(draft.ID, c.GetInt("id"), true)
+		if err != nil {
+			common.ApiErrorI18n(c, i18n.MsgPersonalChannelNotFound)
+			return
+		}
+		draft.Type = saved.Type
+		draft.Key = saved.Key
+		draft.BaseURL = derefString(saved.BaseURL)
+	}
+	draft.Key = strings.TrimSpace(draft.Key)
+	if !settings.IsChannelTypeAllowed(draft.Type) || draft.Key == "" {
+		common.ApiErrorI18n(c, i18n.MsgModelGetListFailed)
+		return
+	}
+	address := strings.TrimRight(strings.TrimSpace(draft.BaseURL), "/")
+	if !settings.AllowCustomBaseURL || !settings.IsFieldEditable("base_url") && settings.FieldRules["base_url"].Mode != "fixed" {
+		if draft.ID != 0 && address != "" && address != constant.GetChannelBaseURL(draft.Type) {
+			common.ApiErrorI18n(c, i18n.MsgModelGetListFailed)
+			return
+		}
+		address = ""
+	} else if rule, exists := settings.FieldRules["base_url"]; exists {
+		resolved, err := resolvePersonalField("base_url", draft.BaseURL, rule)
+		if err != nil || draft.ID != 0 && strings.TrimRight(resolved, "/") != address {
+			common.ApiErrorI18n(c, i18n.MsgModelGetListFailed)
+			return
+		}
+		address = strings.TrimRight(resolved, "/")
+	}
+	if address == "" {
+		address = constant.GetChannelBaseURL(draft.Type)
+	}
+	client := service.GetSSRFProtectedHTTPClient()
+	if client == nil || !system_setting.GetFetchSetting().EnableSSRFProtection {
+		common.ApiErrorI18n(c, i18n.MsgModelGetListFailed)
+		return
+	}
+	ids, err := discoverPersonalModels(c.Request.Context(), client, address, draft.Type, draft.Key)
+	if err != nil {
+		common.ApiErrorI18n(c, i18n.MsgModelGetListFailed)
+		return
+	}
+	if rule := settings.FieldRules["models"]; rule.Mode == "choices" {
+		ids = slices.DeleteFunc(ids, func(id string) bool { return !slices.Contains(rule.Values, id) })
+	}
+	common.ApiSuccess(c, ids)
+}
+
+func discoverPersonalModels(ctx context.Context, client *http.Client, address string, channelType int, key string) ([]string, error) {
+	target, err := url.Parse(address)
+	if err != nil || target.Scheme != "https" || target.Hostname() == "" || target.User != nil || target.RawQuery != "" || target.Fragment != "" {
+		return nil, errors.New("expected an HTTPS upstream")
+	}
+	path := "v1/models"
+	headers := GetAuthHeader(key)
+	switch channelType {
+	case constant.ChannelTypeAnthropic:
+		headers = GetClaudeAuthHeader(key)
+	case constant.ChannelTypeGemini:
+		path = "v1beta/models"
+		headers = http.Header{"X-Goog-Api-Key": []string{key}}
+	case constant.ChannelTypeAli:
+		path = "compatible-mode/v1/models"
+	case constant.ChannelTypeVolcEngine:
+		path = "api/v3/models"
+	}
+	endpoint := target.JoinPath(path).String()
+	if err := service.ValidateSSRFProtectedFetchURL(endpoint); err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header = headers
+	bounded := http.Client{Transport: client.Transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := bounded.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, errors.New("model discovery failed")
+	}
+	const limit = 4 << 20
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil || len(body) > limit {
+		return nil, errors.New("invalid model list")
+	}
+	var ids []string
+	if channelType == constant.ChannelTypeGemini {
+		var data struct {
+			Models []struct {
+				Name string `json:"name"`
+			} `json:"models"`
+		}
+		if err := common.Unmarshal(body, &data); err != nil {
+			return nil, err
+		}
+		for _, item := range data.Models {
+			ids = append(ids, strings.TrimPrefix(item.Name, "models/"))
+		}
+		ids = normalizeModelNames(ids)
+	} else {
+		ids, err = parseOpenAIModelIDs(body)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return slices.DeleteFunc(ids, func(id string) bool { return len(id) > 255 || strings.Contains(id, ",") || strings.Contains(id, key) }), nil
 }

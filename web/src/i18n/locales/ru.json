@@ -1,5 +1,15 @@
 {
   "translation": {
+    "Free input": "Свободный ввод",
+    "Only listed values": "Только из списка",
+    "Field rules": "Правила полей",
+    "Rules apply when creating or saving a channel. Enter one choice per line. Values are visible to users. Do not enter secrets.": "Правила применяются при создании и сохранении канала. По одному варианту в строке. Пользователи видят эти значения. Не вводите секреты.",
+    "Allow key changes after creation": "Разрешить смену ключа после создания",
+    "Add at least one choice for {{field}}": "Добавьте хотя бы один вариант для поля {{field}}",
+    "Channel forced retry rules": "Правила принудительных повторов канала",
+    "Forced retry status codes": "Коды принудительного повтора",
+    "Forced retry keywords": "Ключевые слова принудительного повтора",
+    "Fixed value": "Фиксированное значение",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

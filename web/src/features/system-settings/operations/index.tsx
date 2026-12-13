@@ -63,6 +63,7 @@ const defaultOperationsSettings: OperationsSettings = {
   'perf_metrics_setting.flush_interval': 5,
   'perf_metrics_setting.bucket_time': 'hour',
   'perf_metrics_setting.retention_days': 0,
+  'byok_setting.field_rules': '{}',
   'byok_setting.enabled': false,
   'byok_setting.allowed_channel_types': [1, 14, 24],
   'byok_setting.editable_fields': [

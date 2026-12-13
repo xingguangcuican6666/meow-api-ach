@@ -20,7 +20,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 import { z } from 'zod'
 
-import { PERSONAL_CHANNEL_FIELD, type PersonalChannelField } from '../constants'
+import {
+  fieldChoices,
+  personalOptions,
+  PERSONAL_CHANNEL_FIELD,
+  type PersonalChannelField,
+} from '../constants'
 import type {
   PersonalChannel,
   PersonalChannelMeta,
@@ -39,6 +44,8 @@ export function isFieldEditable(
   meta: PersonalChannelMeta | undefined,
   field: PersonalChannelField
 ): boolean {
+  const rule = meta?.field_rules?.[field]
+  if (rule) return rule.mode !== 'fixed'
   return meta?.editable_fields.includes(field) ?? false
 }
 
@@ -77,6 +84,7 @@ export function getPersonalChannelFormSchema(
   const nameEditable = isFieldEditable(meta, PERSONAL_CHANNEL_FIELD.NAME)
   const maxModels = meta?.max_models_per_channel ?? 0
   return z.object({
+    options: z.record(z.string(), z.string()).optional(),
     name: nameEditable
       ? z.string().trim().min(1, 'Name is required')
       : z.string().optional(),
@@ -170,6 +178,64 @@ export function buildPersonalChannelFormDefaults(
   meta: PersonalChannelMeta | undefined,
   channel?: PersonalChannel
 ): PersonalChannelFormValues {
+  const values = initialPersonalChannelValues(meta, channel)
+  for (const [name, rule] of Object.entries(meta?.field_rules ?? {})) {
+    const option = personalOptions[name]
+    if (option) {
+      const valid = fieldChoices[option.kind]
+      let value =
+        channel?.options?.[name] ??
+        (name === 'auto_ban' || name === 'status' ? 'true' : '')
+      if (rule.mode === 'free' && valid && !valid.includes(value)) {
+        value = valid[0]
+      }
+      if (
+        rule.mode === 'fixed' ||
+        (rule.mode === 'choices' && !rule.values.includes(value))
+      ) {
+        value = rule.values[0] ?? ''
+      }
+      values.options ??= {}
+      values.options[name] = value
+      continue
+    }
+    if (
+      rule.mode === 'free' ||
+      name === 'key' ||
+      !Object.hasOwn(values, name)
+    ) {
+      continue
+    }
+    let value = rule.values[0] ?? ''
+    if (rule.mode === 'choices') {
+      if (name === 'models') {
+        const allowed = values.models
+          ?.split(',')
+          .map((model) => model.trim())
+          .filter((model) => rule.values.includes(model))
+        if (allowed?.length) value = allowed.join(',')
+      } else if (
+        rule.values.includes(
+          String(values[name as keyof PersonalChannelFormValues])
+        )
+      ) {
+        continue
+      }
+    }
+    if (name === 'priority' || name === 'weight') values[name] = Number(value)
+    else if (name === 'force_format' || name === 'thinking_to_content') {
+      values[name] = value === 'true'
+    } else if (name !== 'type' && name !== 'options') {
+      Object.assign(values, { [name]: value })
+    }
+  }
+  return values
+}
+
+function initialPersonalChannelValues(
+  meta: PersonalChannelMeta | undefined,
+  channel?: PersonalChannel
+): PersonalChannelFormValues {
   if (channel) {
     const flags = readChannelSettingFlags(channel.setting)
     return {
@@ -250,6 +316,13 @@ export function buildPersonalChannelPayload(
   mode: PersonalChannelFormMode
 ): PersonalChannelRequest {
   const payload: PersonalChannelRequest = {}
+  for (const [name, value] of Object.entries(values.options ?? {})) {
+    const rule = meta?.field_rules?.[name]
+    if (rule && rule.mode !== 'fixed' && personalOptions[name]) {
+      payload.options ??= {}
+      payload.options[name] = value
+    }
+  }
   if (isFieldEditable(meta, PERSONAL_CHANNEL_FIELD.NAME)) {
     payload.name = values.name?.trim() ?? ''
   }
@@ -259,7 +332,7 @@ export function buildPersonalChannelPayload(
   if (isFieldEditable(meta, PERSONAL_CHANNEL_FIELD.BASE_URL)) {
     payload.base_url = optionalText(values.base_url) ?? ''
   }
-  if (isFieldEditable(meta, PERSONAL_CHANNEL_FIELD.KEY)) {
+  if (mode === 'create' || isFieldEditable(meta, PERSONAL_CHANNEL_FIELD.KEY)) {
     const key = values.key?.trim()
     if (key) payload.key = key
   }

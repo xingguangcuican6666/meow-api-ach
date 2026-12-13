@@ -63,8 +63,15 @@ var defaultBYOKEditableFields = []string{
 	BYOKFieldModelMapping,
 }
 
+// BYOKFieldRule overrides the legacy editable list for one non-secret field.
+type BYOKFieldRule struct {
+	Mode   string   `json:"mode"`
+	Values []string `json:"values"`
+}
+
 // BYOKSetting 控制用户自带渠道功能的开关、可选项和可编辑范围。
 type BYOKSetting struct {
+	FieldRules map[string]BYOKFieldRule `json:"field_rules"`
 	// Enabled 总开关；关闭后禁止新建和编辑，已有渠道仍可通过原 token 使用。
 	Enabled bool `json:"enabled"`
 	// AllowedChannelTypes 用户可选择的渠道类型，管理员从这里预配置选项。
@@ -106,6 +113,7 @@ type BYOKSetting struct {
 }
 
 var byokSetting = BYOKSetting{
+	FieldRules:          map[string]BYOKFieldRule{},
 	Enabled:             false,
 	AllowedChannelTypes: []int{1, 14, 24},
 	EditableFields:      append([]string(nil), defaultBYOKEditableFields...),

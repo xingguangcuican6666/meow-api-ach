@@ -1,5 +1,15 @@
 {
   "translation": {
+    "Free input": "Nhập tự do",
+    "Only listed values": "Chỉ chọn từ danh sách",
+    "Field rules": "Quy tắc trường",
+    "Rules apply when creating or saving a channel. Enter one choice per line. Values are visible to users. Do not enter secrets.": "Áp dụng khi tạo hoặc lưu kênh. Mỗi dòng một lựa chọn. Người dùng thấy các giá trị này. Không nhập thông tin bí mật.",
+    "Allow key changes after creation": "Cho phép đổi khóa sau khi tạo",
+    "Add at least one choice for {{field}}": "Thêm ít nhất một lựa chọn cho {{field}}",
+    "Channel forced retry rules": "Quy tắc bắt buộc thử lại của kênh",
+    "Forced retry status codes": "Mã trạng thái bắt buộc thử lại",
+    "Forced retry keywords": "Từ khóa bắt buộc thử lại",
+    "Fixed value": "Giá trị cố định",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

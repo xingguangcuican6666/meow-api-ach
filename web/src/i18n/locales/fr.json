@@ -1,5 +1,15 @@
 {
   "translation": {
+    "Free input": "Saisie libre",
+    "Only listed values": "Liste uniquement",
+    "Field rules": "Règles des champs",
+    "Rules apply when creating or saving a channel. Enter one choice per line. Values are visible to users. Do not enter secrets.": "Les règles s’appliquent à la création et à l’enregistrement. Un choix par ligne. Ces valeurs sont visibles par les utilisateurs. Ne saisissez aucun secret.",
+    "Allow key changes after creation": "Autoriser le changement de clé après création",
+    "Add at least one choice for {{field}}": "Ajoutez au moins un choix pour {{field}}",
+    "Channel forced retry rules": "Règles de nouvelle tentative forcée du canal",
+    "Forced retry status codes": "Codes de nouvelle tentative forcée",
+    "Forced retry keywords": "Mots-clés de nouvelle tentative forcée",
+    "Fixed value": "Valeur fixe",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

@@ -1,5 +1,15 @@
 {
   "translation": {
+    "Free input": "Free input",
+    "Only listed values": "Only listed values",
+    "Field rules": "Field rules",
+    "Rules apply when creating or saving a channel. Enter one choice per line. Values are visible to users. Do not enter secrets.": "Rules apply when creating or saving a channel. Enter one choice per line. Values are visible to users. Do not enter secrets.",
+    "Allow key changes after creation": "Allow key changes after creation",
+    "Add at least one choice for {{field}}": "Add at least one choice for {{field}}",
+    "Channel forced retry rules": "Channel forced retry rules",
+    "Forced retry status codes": "Forced retry status codes",
+    "Forced retry keywords": "Forced retry keywords",
+    "Fixed value": "Fixed value",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

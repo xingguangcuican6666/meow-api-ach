@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next'
 import { SectionPageLayout } from '@/components/layout'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { PersonalChannelsDialogs } from './components/personal-channels-dialogs'
 import { PersonalChannelsList } from './components/personal-channels-list'
@@ -72,10 +73,11 @@ function PersonalChannelsBody() {
 }
 
 export function PersonalChannels() {
+  const userId = useAuthStore((state) => state.auth.user?.id)
   const { t } = useTranslation()
 
   return (
-    <PersonalChannelsProvider>
+    <PersonalChannelsProvider key={userId}>
       <SectionPageLayout fixedContent>
         <SectionPageLayout.Title>
           {t('Personal Channels')}

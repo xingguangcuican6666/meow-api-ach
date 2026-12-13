@@ -46,13 +46,24 @@ it('opens the create drawer when the server returns null presets', async () => {
         enabled: true,
         group: 'byok_7',
         group_ratio: 0,
-        allowed_channel_types: [{ id: 1, name: 'OpenAI', base_url: '' }],
+        allowed_channel_types: [
+          { id: 1, name: 'OpenAI', base_url: '' },
+          { id: 14, name: 'Anthropic', base_url: '' },
+        ],
         editable_fields: Object.values(PERSONAL_CHANNEL_FIELD),
         allow_custom_base_url: true,
         max_channels_per_user: 0,
         max_models_per_channel: 0,
         model_presets: null,
         field_presets: null,
+        field_rules: {
+          name: { mode: 'fixed', values: ['Managed'] },
+          models: {
+            mode: 'choices',
+            values: ['allowed-model', 'second-model'],
+          },
+          auto_ban: { mode: 'free', values: [] },
+        },
       },
     },
   })
@@ -70,5 +81,31 @@ it('opens the create drawer when the server returns null presets', async () => {
   expect(
     await screen.findByRole('dialog', { name: 'New personal channel' })
   ).toBeVisible()
-  expect(screen.getByDisplayValue('OpenAI')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: /Change provider/ }))
+  expect(screen.getAllByRole('option')).toHaveLength(2)
+  expect(
+    screen.queryByRole('option', { name: /Gemini/ })
+  ).not.toBeInTheDocument()
+  await user.click(screen.getByRole('option', { name: /#1$/ }))
+  expect(screen.queryByText('Models & Groups')).not.toBeInTheDocument()
+  expect(screen.getByText('Managed')).toBeVisible()
+  expect(screen.getByText('allowed-model')).toBeVisible()
+  const autoBan = screen.getByRole('switch', { name: 'Auto Ban' })
+  expect(autoBan).toBeChecked()
+  await user.click(autoBan)
+  expect(autoBan).not.toBeChecked()
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue({ data: { success: true, data: ['second-model'] } })
+  await user.type(
+    screen.getByLabelText(/API Key/, { selector: 'input' }),
+    'test-key'
+  )
+  await user.click(screen.getByRole('button', { name: 'Fetch from Upstream' }))
+  expect(await screen.findByText('second-model')).toBeVisible()
+  expect(post).toHaveBeenCalledWith('/api/user/personal_channels/models', {
+    type: 1,
+    base_url: '',
+    key: 'test-key',
+  })
 })

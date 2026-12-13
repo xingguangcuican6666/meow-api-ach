@@ -29,11 +29,24 @@ import { z } from 'zod'
 // is on file.
 // ============================================================================
 
+export const personalFieldRulesSchema = z.record(
+  z.string(),
+  z.object({
+    mode: z.enum(['free', 'choices', 'fixed']),
+    values: z
+      .array(z.string())
+      .nullish()
+      .transform((values) => values ?? []),
+  })
+)
+export type PersonalFieldRules = z.infer<typeof personalFieldRulesSchema>
+
 export const personalChannelSchema = z.object({
   id: z.number(),
   name: z.string(),
   type: z.number(),
   base_url: z.string().default(''),
+  options: z.record(z.string(), z.string()).optional(),
   key_set: z.boolean(),
   models: z.string().default(''),
   test_model: z.string().default(''),
@@ -54,6 +67,7 @@ export const personalChannelSchema = z.object({
 export type PersonalChannel = z.infer<typeof personalChannelSchema>
 
 export const personalChannelMetaSchema = z.object({
+  field_rules: personalFieldRulesSchema.nullish(),
   enabled: z.boolean(),
   group: z.string(),
   group_ratio: z.number(),
@@ -99,6 +113,7 @@ export type PersonalChannelMeta = z.infer<typeof personalChannelMetaSchema>
  * applies the ones the operator opened up in byok_setting.
  */
 export type PersonalChannelRequest = {
+  options?: Record<string, string>
   name?: string
   type?: number
   base_url?: string

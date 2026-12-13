@@ -74,3 +74,173 @@ export const ERROR_MESSAGES = {
   UNEXPECTED: 'Unexpected error. Please try again.',
   LIMIT_REACHED: 'You have reached the personal channel limit',
 } as const
+
+export const personalOptions: Record<
+  string,
+  { label: string; area: string; kind: string }
+> = {
+  status: { label: 'Enabled Status', area: 'connection', kind: 'bool' },
+  other: { label: 'Other', area: 'connection', kind: 'text' },
+  is_enterprise_account: {
+    label: 'Enterprise Account',
+    area: 'connection',
+    kind: 'bool',
+  },
+  upstream_model_update_check_enabled: {
+    label: 'Detect model updates',
+    area: 'quick',
+    kind: 'bool',
+  },
+  upstream_model_update_auto_sync_enabled: {
+    label: 'Auto Sync Upstream Models',
+    area: 'other',
+    kind: 'bool',
+  },
+  upstream_model_update_ignored_models: {
+    label: 'Ignored upstream models',
+    area: 'other',
+    kind: 'text',
+  },
+  auto_ban: { label: 'Auto Ban', area: 'quick', kind: 'bool' },
+  responses_websocket_enabled: {
+    label: 'Responses WebSocket',
+    area: 'quick',
+    kind: 'bool',
+  },
+  pass_through_body_enabled: {
+    label: 'Pass Through Body',
+    area: 'quick',
+    kind: 'bool',
+  },
+  openai_organization: {
+    label: 'OpenAI Organization',
+    area: 'connection',
+    kind: 'text',
+  },
+  remark: { label: 'Remark', area: 'other', kind: 'text' },
+  status_code_mapping: {
+    label: 'Status Code Mapping',
+    area: 'routing',
+    kind: 'json',
+  },
+  system_prompt_override: {
+    label: 'System Prompt Concatenation',
+    area: 'request',
+    kind: 'bool',
+  },
+  http_protocol: { label: 'HTTP Protocol', area: 'other', kind: 'protocol' },
+  http2_connection_shards: {
+    label: 'HTTP/2 Connection Shards',
+    area: 'other',
+    kind: 'shards',
+  },
+  azure_responses_version: {
+    label: 'Responses API Version',
+    area: 'other',
+    kind: 'text',
+  },
+  vertex_key_type: {
+    label: 'Vertex AI Key Format',
+    area: 'other',
+    kind: 'vertex',
+  },
+  aws_key_type: { label: 'AWS Key Format', area: 'other', kind: 'aws' },
+  allow_service_tier: {
+    label: 'Allow service_tier passthrough',
+    area: 'request',
+    kind: 'bool',
+  },
+  disable_store: {
+    label: 'Disable store passthrough',
+    area: 'request',
+    kind: 'bool',
+  },
+  allow_safety_identifier: {
+    label: 'Allow safety_identifier passthrough',
+    area: 'request',
+    kind: 'bool',
+  },
+  allow_include_obfuscation: {
+    label: 'Allow include usage obfuscation passthrough',
+    area: 'request',
+    kind: 'bool',
+  },
+  allow_inference_geo: {
+    label: 'Allow inference_geo passthrough',
+    area: 'request',
+    kind: 'bool',
+  },
+  allow_speed: {
+    label: 'Allow speed passthrough',
+    area: 'request',
+    kind: 'bool',
+  },
+  claude_beta_query: {
+    label: 'Allow Claude beta query passthrough',
+    area: 'request',
+    kind: 'bool',
+  },
+  ollama_openai_chat: {
+    label: 'Use OpenAI-compatible Ollama chat API',
+    area: 'other',
+    kind: 'bool',
+  },
+  disable_task_polling_sleep: {
+    label: 'Skip async task polling delay',
+    area: 'other',
+    kind: 'bool',
+  },
+  empty_response_retry_override_enabled: {
+    label: 'Empty response retry override',
+    area: 'other',
+    kind: 'bool',
+  },
+  empty_response_retry_enabled: {
+    label: 'Retry empty responses',
+    area: 'other',
+    kind: 'bool',
+  },
+  empty_response_retry_in_place: {
+    label: 'Retry on the same channel',
+    area: 'other',
+    kind: 'bool',
+  },
+  runtime_automatic_disable_override_enabled: {
+    label: 'Runtime auto-disable rules',
+    area: 'other',
+    kind: 'bool',
+  },
+  automatic_retry_override_enabled: {
+    label: 'Channel forced retry rules',
+    area: 'other',
+    kind: 'bool',
+  },
+  runtime_automatic_disable_status_codes: {
+    label: 'Runtime error status codes',
+    area: 'other',
+    kind: 'text',
+  },
+  runtime_automatic_disable_keywords: {
+    label: 'Runtime error keywords',
+    area: 'other',
+    kind: 'text',
+  },
+  automatic_retry_status_codes: {
+    label: 'Forced retry status codes',
+    area: 'other',
+    kind: 'text',
+  },
+  automatic_retry_keywords: {
+    label: 'Forced retry keywords',
+    area: 'other',
+    kind: 'text',
+  },
+}
+
+export const fieldChoices: Record<string, string[]> = {
+  bool: ['false', 'true'],
+  protocol: ['auto', 'http1'],
+  aws: ['ak_sk', 'api_key'],
+  vertex: ['json', 'api_key'],
+  shards: ['1', '2', '3', '4', '5', '6', '7', '8'],
+}

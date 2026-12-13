@@ -152,6 +152,7 @@ func TestPersonalChannelRejectsForeignOwnerAndOverLimit(t *testing.T) {
 		call    personalChannelCall
 		handler gin.HandlerFunc
 	}{
+		{name: "discover", call: personalChannelCall{method: http.MethodPost, path: "/api/user/personal_channels/models", body: `{"id":` + ownedID + `}`, userId: 8}, handler: FetchPersonalChannelModels},
 		{name: "read", call: personalChannelCall{method: http.MethodGet, path: "/api/user/personal_channels/" + ownedID, params: map[string]string{"id": ownedID}, userId: 8}, handler: GetPersonalChannel},
 		{name: "update", call: personalChannelCall{method: http.MethodPut, path: "/api/user/personal_channels/" + ownedID, body: `{"name":"hijack"}`, params: map[string]string{"id": ownedID}, userId: 8}, handler: UpdatePersonalChannel},
 		{name: "delete", call: personalChannelCall{method: http.MethodDelete, path: "/api/user/personal_channels/" + ownedID, params: map[string]string{"id": ownedID}, userId: 8}, handler: DeletePersonalChannel},
@@ -335,4 +336,98 @@ func TestPersonalChannelCreateWithNoDefaultsConfigured(t *testing.T) {
 	assert.Nil(t, stored.ModelMapping)
 	assert.Nil(t, stored.ParamOverride)
 	assert.Nil(t, stored.HeaderOverride)
+}
+
+func TestPersonalChannelRulesOnCreateAndUpdate(t *testing.T) {
+	db := setupPersonalChannelTest(t)
+	fetch := system_setting.GetFetchSetting()
+	old := fetch.EnableSSRFProtection
+	fetch.EnableSSRFProtection = false
+	t.Cleanup(func() { fetch.EnableSSRFProtection = old })
+	setting := operation_setting.GetBYOKSetting()
+	setting.FieldRules = map[string]operation_setting.BYOKFieldRule{
+		"status":                              {Mode: "fixed", Values: []string{"false"}},
+		"upstream_model_update_check_enabled": {Mode: "fixed", Values: []string{"true"}},
+		"base_url":                            {Mode: "fixed", Values: []string{"https://api.example.com"}},
+		"name":                                {Mode: "fixed", Values: []string{"Managed"}},
+		"models":                              {Mode: "choices", Values: []string{"a", "b"}},
+		"priority":                            {Mode: "fixed", Values: []string{"0"}},
+		"force_format":                        {Mode: "fixed", Values: []string{"true"}},
+		"auto_ban":                            {Mode: "fixed", Values: []string{"false"}},
+		"openai_organization":                 {Mode: "free"},
+		"http_protocol":                       {Mode: "choices", Values: []string{"auto", "http1"}},
+		"disable_store":                       {Mode: "fixed", Values: []string{"true"}},
+	}
+	require.NoError(t, validatePersonalChannelRules(setting.FieldRules))
+	call := personalChannelCall{method: http.MethodPost, path: "/api/user/personal_channels", userId: 7}
+	for _, body := range []string{
+		`{"type":1,"key":"test","models":"a,other","options":{"http_protocol":"auto"}}`,
+		`{"type":1,"key":"test","models":"a","options":{"http_protocol":"bad"}}`,
+		`{"type":1,"key":"test","options":{"http_protocol":"auto"}}`,
+	} {
+		call.body = body
+		assert.Equal(t, false, decodePersonalChannelResponse(t, runPersonalChannelHandler(t, call, CreatePersonalChannel))["success"])
+	}
+	call.body = `{"type":1,"key":"test","models":"a,b","name":"ignored","priority":42,"group":"byok_8","options":{"http_protocol":"auto","openai_organization":"org-a","proxy":"ignored"}}`
+	result := decodePersonalChannelResponse(t, runPersonalChannelHandler(t, call, CreatePersonalChannel))
+	require.Equal(t, true, result["success"], result)
+	var stored model.Channel
+	require.NoError(t, db.First(&stored).Error)
+	assert.Equal(t, "Managed", stored.Name)
+	assert.Equal(t, "byok_7", stored.Group)
+	assert.False(t, stored.GetAutoBan())
+	assert.Zero(t, stored.GetPriority())
+	assert.True(t, stored.GetSetting().ForceFormat)
+	assert.Empty(t, stored.GetSetting().Proxy)
+	assert.True(t, stored.GetOtherSettings().DisableStore)
+	call.method = http.MethodPut
+	call.params = map[string]string{"id": strconv.Itoa(stored.Id)}
+	call.body = `{"models":"other","options":{"http_protocol":"auto"}}`
+	assert.Equal(t, false, decodePersonalChannelResponse(t, runPersonalChannelHandler(t, call, UpdatePersonalChannel))["success"])
+	setting.FieldRules["name"] = operation_setting.BYOKFieldRule{Mode: "fixed", Values: []string{"Changed"}}
+	call.body = `{"models":"b","name":"injected","group":"default","options":{"http_protocol":"http1","openai_organization":"org-b"}}`
+	result = decodePersonalChannelResponse(t, runPersonalChannelHandler(t, call, UpdatePersonalChannel))
+	require.Equal(t, true, result["success"], result)
+	var updated model.Channel
+	require.NoError(t, db.First(&updated, stored.Id).Error)
+	assert.Equal(t, "Changed", updated.Name)
+	assert.Equal(t, "https://api.example.com", updated.GetBaseURL())
+	assert.Equal(t, common.ChannelStatusManuallyDisabled, updated.Status)
+	assert.False(t, updated.GetOtherSettings().UpstreamModelUpdateCheckEnabled)
+	assert.Equal(t, "true", sanitizePersonalChannel(&updated).Options["upstream_model_update_check_enabled"])
+	assert.Equal(t, "byok_7", updated.Group)
+	assert.Equal(t, "org-b", derefString(updated.OpenAIOrganization))
+	assert.Equal(t, "http1", updated.GetSetting().HTTPProtocol)
+	assert.Equal(t, "b", updated.Models)
+	assert.False(t, updated.GetAutoBan())
+}
+
+func TestPersonalChannelRuleValidation(t *testing.T) {
+	for name, value := range map[string]string{"key": "secret", "group": "other", "owner_user_id": "8", "priority": "1001", "weight": "-1", "param_override": "[]", "force_format": "yes", "http2_connection_shards": "9"} {
+		assert.Error(t, validatePersonalChannelRules(map[string]operation_setting.BYOKFieldRule{name: {Mode: "fixed", Values: []string{value}}}), name)
+	}
+}
+
+func TestPersonalModelDiscovery(t *testing.T) {
+	fetch := system_setting.GetFetchSetting()
+	old := *fetch
+	fetch.EnableSSRFProtection = false // Only for the isolated TLS test server.
+	t.Cleanup(func() { *fetch = old })
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "Bearer test-secret", r.Header.Get("Authorization"))
+		if r.URL.Path == "/redirect/v1/models" {
+			http.Redirect(w, r, "/v1/models", http.StatusFound)
+			return
+		}
+		assert.Equal(t, "/v1/models", r.URL.Path)
+		_, _ = w.Write([]byte(`{"data":[{"id":"m"},{"id":"m"},{"id":"test-secret"},{"id":"one,two"}]}`))
+	}))
+	defer server.Close()
+	ids, err := discoverPersonalModels(t.Context(), server.Client(), server.URL, 1, "test-secret")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"m"}, ids)
+	for _, target := range []string{server.URL + "/redirect", "http://example.com", server.URL + "?q=1"} {
+		_, err := discoverPersonalModels(t.Context(), server.Client(), target, 1, "test-secret")
+		assert.Error(t, err)
+	}
 }

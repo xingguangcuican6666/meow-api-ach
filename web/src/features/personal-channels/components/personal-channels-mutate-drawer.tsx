@@ -19,7 +19,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Server } from 'lucide-react'
+import { ChevronDown, Server } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useForm, type SubmitErrorHandler } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
@@ -42,11 +42,26 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import {
+  ChannelQuickOptionBar,
+  type QuickOption,
+} from '@/features/channels/components/channel-quick-options'
+import { ChannelTypeLogo } from '@/features/channels/components/channel-type-badge'
+import {
+  PassthroughWarningDialog,
+  type PassthroughKind,
+} from '@/features/channels/components/dialogs/passthrough-warning-dialog'
+import { ChannelProviderPicker } from '@/features/channels/components/drawers/channel-provider-picker'
+import { getChannelTypeLabel } from '@/features/channels/lib'
 import type { ChannelConfigurationSection } from '@/features/channels/lib/channel-configuration'
+import {
+  getHeaderPassthroughState,
+  setHeaderPassthrough,
+} from '@/features/channels/lib/header-passthrough'
 import { handleServerError } from '@/lib/handle-server-error'
 
 import { createPersonalChannel, updatePersonalChannel } from '../api'
-import { ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
+import { personalOptions, ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
 import { usePersonalChannelMeta } from '../hooks/use-personal-channel-meta'
 import {
   buildPersonalChannelFormDefaults,
@@ -72,6 +87,8 @@ export function PersonalChannelsMutateDrawer(
   const { meta } = usePersonalChannelMeta()
   const { triggerRefresh } = usePersonalChannels()
   const isUpdate = Boolean(props.currentRow)
+  const [choosing, setChoosing] = useState(false)
+  const [warning, setWarning] = useState<PassthroughKind | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [section, setSection] =
     useState<ChannelConfigurationSection>('connection')
@@ -88,6 +105,8 @@ export function PersonalChannelsMutateDrawer(
 
   useEffect(() => {
     if (!props.open) return
+    setChoosing(false)
+    setWarning(null)
     setSection('connection')
     form.reset(
       buildPersonalChannelFormDefaults(meta, props.currentRow ?? undefined)
@@ -95,6 +114,51 @@ export function PersonalChannelsMutateDrawer(
   }, [props.open, props.currentRow, meta, form])
 
   const watched = form.watch()
+  const quick: QuickOption[] = []
+  for (const [name, option] of Object.entries(personalOptions)) {
+    const rule = meta?.field_rules?.[name]
+    if (option.area !== 'quick' || !rule) continue
+    quick.push({
+      key: name,
+      label: t(option.label),
+      checked: watched.options?.[name] === 'true',
+      disabled:
+        isSubmitting ||
+        rule.mode === 'fixed' ||
+        (rule.mode === 'choices' && rule.values.length < 2),
+      onCheckedChange: (checked) => {
+        if (name === 'pass_through_body_enabled' && checked) setWarning('body')
+        else {
+          form.setValue(`options.${name}`, String(checked), {
+            shouldDirty: true,
+          })
+        }
+      },
+    })
+  }
+  const headerState = getHeaderPassthroughState(watched.header_override)
+  if (
+    meta?.editable_fields.includes('header_override') &&
+    (!meta.field_rules?.header_override ||
+      meta.field_rules.header_override.mode === 'free')
+  ) {
+    quick.push({
+      key: 'headers',
+      label: t('Pass Through Request Headers'),
+      checked: headerState === 'enabled',
+      disabled: isSubmitting || headerState === 'invalid',
+      onCheckedChange: (checked) => {
+        if (checked) setWarning('headers')
+        else {
+          form.setValue(
+            'header_override',
+            setHeaderPassthrough(watched.header_override, false),
+            { shouldDirty: true }
+          )
+        }
+      },
+    })
+  }
   const configuration = useMemo(
     () =>
       getPersonalChannelConfiguration(
@@ -155,21 +219,48 @@ export function PersonalChannelsMutateDrawer(
         if (!value) form.reset()
       }}
     >
-      <SheetContent
-        className={sideDrawerContentClassName('max-w-none sm:!max-w-[880px]')}
-      >
+      <SheetContent className={sideDrawerContentClassName('sm:max-w-7xl')}>
         <SheetHeader className={sideDrawerHeaderClassName()}>
-          <SheetTitle className='flex items-center gap-2'>
-            <IconBadge tone='info' size='md'>
-              <Server className='size-4' />
-            </IconBadge>
-            {isUpdate ? t('Edit personal channel') : t('New personal channel')}
-          </SheetTitle>
-          <SheetDescription>
-            {t(
-              'Requests through this channel use your own upstream key and stay in a group only you can reach.'
+          <div className='flex flex-wrap items-center gap-3'>
+            <SheetTitle className='flex items-center gap-2'>
+              <IconBadge tone='info' size='md'>
+                <Server className='size-4' />
+              </IconBadge>
+              {isUpdate
+                ? t('Edit personal channel')
+                : t('New personal channel')}
+            </SheetTitle>
+            <Button
+              variant='outline'
+              type='button'
+              disabled={
+                isSubmitting ||
+                isUpdate ||
+                (meta?.allowed_channel_types.length ?? 0) < 2
+              }
+              aria-expanded={choosing}
+              onClick={() => setChoosing(!choosing)}
+            >
+              <ChannelTypeLogo type={watched.type} size={18} />
+              {t(getChannelTypeLabel(watched.type))}
+              {!isUpdate && (meta?.allowed_channel_types.length ?? 0) > 1 && (
+                <>
+                  {choosing ? t('Back to configuration') : t('Change provider')}
+                  <ChevronDown />
+                </>
+              )}
+            </Button>
+          </div>
+          <div className='flex flex-wrap items-center justify-between gap-2'>
+            <SheetDescription>
+              {t(
+                'Requests through this channel use your own upstream key and stay in a group only you can reach.'
+              )}
+            </SheetDescription>
+            {!choosing && quick.length > 0 && (
+              <ChannelQuickOptionBar options={quick} />
             )}
-          </SheetDescription>
+          </div>
         </SheetHeader>
 
         {/*
@@ -177,17 +268,63 @@ export function PersonalChannelsMutateDrawer(
         useFormContext, and every FormField below it needs the same provider.
         */}
         <Form {...form}>
-          <PersonalChannelFormBody
-            meta={meta}
-            mode={isUpdate ? 'update' : 'create'}
-            channel={props.currentRow ?? null}
-            section={section}
-            onSectionChange={setSection}
-            configuration={configuration}
-            disabled={isSubmitting}
-            onSubmit={form.handleSubmit(onSubmit, onInvalid)}
-          />
+          {choosing ? (
+            <ChannelProviderPicker
+              plugins={[]}
+              canBindPlugin={false}
+              loading={false}
+              failed={false}
+              onRetry={() => setChoosing(false)}
+              allowedTypes={
+                meta?.allowed_channel_types.map((item) => item.id) ?? []
+              }
+              currentProvider={{ kind: 'builtin', type: watched.type }}
+              disabled={isSubmitting}
+              onSelect={(target) => {
+                if (target.kind !== 'builtin') return
+                form.setValue('type', target.type, {
+                  shouldDirty: true,
+                  shouldValidate: true,
+                })
+                setChoosing(false)
+                setSection('connection')
+              }}
+            />
+          ) : (
+            <PersonalChannelFormBody
+              meta={meta}
+              mode={isUpdate ? 'update' : 'create'}
+              channel={props.currentRow ?? null}
+              section={section}
+              onSectionChange={setSection}
+              configuration={configuration}
+              disabled={isSubmitting}
+              onSubmit={form.handleSubmit(onSubmit, onInvalid)}
+            />
+          )}
         </Form>
+        <PassthroughWarningDialog
+          open={warning !== null}
+          kind={warning}
+          onOpenChange={(open) => {
+            if (!open) setWarning(null)
+          }}
+          handleConfirm={() => {
+            if (warning === 'body') {
+              form.setValue('options.pass_through_body_enabled', 'true', {
+                shouldDirty: true,
+              })
+            }
+            if (warning === 'headers') {
+              form.setValue(
+                'header_override',
+                setHeaderPassthrough(watched.header_override, true),
+                { shouldDirty: true }
+              )
+            }
+            setWarning(null)
+          }}
+        />
 
         <SheetFooter className={sideDrawerFooterClassName()}>
           <SheetClose
@@ -198,7 +335,9 @@ export function PersonalChannelsMutateDrawer(
           <Button
             form='personal-channel-form'
             type='submit'
-            disabled={isSubmitting}
+            disabled={
+              isSubmitting || choosing || !meta?.allowed_channel_types.length
+            }
           >
             {isUpdate ? t('Save changes') : t('Create personal channel')}
           </Button>

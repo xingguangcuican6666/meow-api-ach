@@ -57,6 +57,7 @@ import {
 import { ChannelTypeLogo } from '../channel-type-badge'
 
 type ChannelProviderPickerProps = {
+  allowedTypes?: readonly number[]
   isCreating?: boolean
   plugins: TaskPluginOption[]
   currentProvider?: ChannelProviderTarget | null
@@ -115,6 +116,9 @@ export function ChannelProviderPicker(props: ChannelProviderPickerProps) {
       searchText: string
     }> = []
     for (const option of CHANNEL_TYPE_OPTIONS) {
+      if (props.allowedTypes && !props.allowedTypes.includes(option.value)) {
+        continue
+      }
       if (option.value === CHANNEL_TYPE_TASK_PLUGIN) {
         if (!props.canBindPlugin || (filter !== 'all' && filter !== 'plugin')) {
           continue
@@ -184,6 +188,7 @@ export function ChannelProviderPicker(props: ChannelProviderPickerProps) {
     filter,
     i18n.language,
     keyword,
+    props.allowedTypes,
     props.isCreating,
     props.canBindPlugin,
     props.currentProvider,
@@ -199,6 +204,7 @@ export function ChannelProviderPicker(props: ChannelProviderPickerProps) {
     /^\d+$/.test(search.trim()) &&
     Number.isSafeInteger(customType) &&
     customType > 0 &&
+    (!props.allowedTypes || props.allowedTypes.includes(customType)) &&
     !CHANNEL_TYPE_OPTIONS.some((option) => option.value === customType)
   const showPluginStatus =
     props.canBindPlugin && (filter === 'all' || filter === 'plugin')

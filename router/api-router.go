@@ -139,6 +139,7 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.POST("/personal_channels", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("personal-channel"), controller.CreatePersonalChannel)
 				selfRoute.PUT("/personal_channels/:id", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("personal-channel"), controller.UpdatePersonalChannel)
 				selfRoute.DELETE("/personal_channels/:id", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("personal-channel"), controller.DeletePersonalChannel)
+				selfRoute.POST("/personal_channels/models", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("personal-channel-models"), controller.FetchPersonalChannelModels)
 				selfRoute.POST("/personal_channels/:id/test", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("personal-channel-test"), controller.TestPersonalChannel)
 
 				// 2FA routes

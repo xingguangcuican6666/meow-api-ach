@@ -95,3 +95,13 @@ export async function testPersonalChannel(
   )
   return response.data
 }
+
+export async function fetchPersonalModels(
+  connection: { id: number } | { type: number; key: string; base_url: string }
+): Promise<ApiResponse<string[]>> {
+  const response = await api.post<ApiResponse<string[]>>(
+    '/api/user/personal_channels/models',
+    connection
+  )
+  return response.data
+}

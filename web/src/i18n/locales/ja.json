@@ -1,5 +1,15 @@
 {
   "translation": {
+    "Free input": "自由入力",
+    "Only listed values": "候補のみ",
+    "Field rules": "項目のルール",
+    "Rules apply when creating or saving a channel. Enter one choice per line. Values are visible to users. Do not enter secrets.": "作成・保存時に適用されます。候補は1行に1つ入力してください。利用者に表示されるため、秘密情報は入力しないでください。",
+    "Allow key changes after creation": "作成後のキー変更を許可",
+    "Add at least one choice for {{field}}": "{{field}} に候補を追加してください",
+    "Channel forced retry rules": "チャネルの強制再試行ルール",
+    "Forced retry status codes": "強制再試行のステータスコード",
+    "Forced retry keywords": "強制再試行のキーワード",
+    "Fixed value": "固定値",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

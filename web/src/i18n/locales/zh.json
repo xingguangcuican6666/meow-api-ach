@@ -1,5 +1,15 @@
 {
   "translation": {
+    "Free input": "自由输入",
+    "Only listed values": "仅限候选",
+    "Field rules": "字段规则",
+    "Rules apply when creating or saving a channel. Enter one choice per line. Values are visible to users. Do not enter secrets.": "创建或保存渠道时应用规则。候选值每行一个。用户可见这些值，请勿填写密钥等敏感信息。",
+    "Allow key changes after creation": "允许创建后更换密钥",
+    "Add at least one choice for {{field}}": "请为「{{field}}」添加至少一个候选值",
+    "Channel forced retry rules": "渠道强制重试规则",
+    "Forced retry status codes": "强制重试状态码",
+    "Forced retry keywords": "强制重试关键词",
+    "Fixed value": "强制固定",
     "360": "360",
     "1000": "1000",
     "10000": "10000",
