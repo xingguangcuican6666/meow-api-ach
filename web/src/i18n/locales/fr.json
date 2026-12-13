@@ -1,8 +1,7 @@
 {
   "translation": {
-    "Download all channel configurations": "Télécharger toutes les configurations des canaux",
-    "The JSON file includes all site channels, even disabled ones. Personal channels and the API key field are excluded. Custom headers and URLs may contain secrets. Store the file securely.": "Le fichier JSON contient tous les canaux du site, même désactivés. Les canaux personnels et le champ de clé API sont exclus. Les en-têtes personnalisés et les URL peuvent contenir des secrets. Conservez ce fichier en lieu sûr.",
-    "Could not download all channel configurations. Please retry.": "Téléchargement incomplet des configurations des canaux. Veuillez réessayer.",
+    "Download personal channels": "Télécharger mes canaux personnels",
+    "Download all your personal channels as JSON. API keys are excluded. Custom headers and URLs may contain secrets. Store the file securely.": "Téléchargez tous vos canaux personnels au format JSON sans les clés API. Les en-têtes personnalisés et les URL peuvent contenir des secrets. Conservez le fichier en lieu sûr.",
     "Free input": "Saisie libre",
     "Only listed values": "Liste uniquement",
     "Field rules": "Règles des champs",

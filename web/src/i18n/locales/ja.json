@@ -1,8 +1,7 @@
 {
   "translation": {
-    "Download all channel configurations": "すべてのチャネル設定をダウンロード",
-    "The JSON file includes all site channels, even disabled ones. Personal channels and the API key field are excluded. Custom headers and URLs may contain secrets. Store the file securely.": "JSON ファイルには無効なものを含むすべてのサイトチャネルが含まれます。個人チャネルと API キー欄は除外されます。カスタムヘッダーや URL に機密情報が含まれる可能性があるため、安全に保管してください。",
-    "Could not download all channel configurations. Please retry.": "すべてのチャネル設定をダウンロードできませんでした。再試行してください。",
+    "Download personal channels": "個人チャネルをダウンロード",
+    "Download all your personal channels as JSON. API keys are excluded. Custom headers and URLs may contain secrets. Store the file securely.": "すべての個人チャネルを JSON でダウンロードします。API キーは含まれません。カスタムヘッダーや URL に機密情報が含まれる場合があるため、安全に保管してください。",
     "Free input": "自由入力",
     "Only listed values": "候補のみ",
     "Field rules": "項目のルール",

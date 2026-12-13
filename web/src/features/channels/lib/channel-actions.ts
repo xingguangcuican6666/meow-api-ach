@@ -23,7 +23,6 @@ import { toast } from 'sonner'
 import { handleServerError } from '@/lib/handle-server-error'
 
 import {
-  getChannels,
   copyChannel,
   deleteChannel,
   testChannel,
@@ -44,7 +43,7 @@ import {
   convertChannelToMultiKey,
 } from '../api'
 import { CHANNEL_STATUS, ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
-import type { Channel, ChannelTestResponse, CopyChannelParams } from '../types'
+import type { ChannelTestResponse, CopyChannelParams } from '../types'
 
 // ============================================================================
 // Query Keys
@@ -412,12 +411,9 @@ export async function handleMergeChannels(
     const response = await mergeChannels({ ids })
     if (response.success) {
       toast.success(
-        i18next.t(
-          'Channels merged into one multi-key channel ({{count}} keys)',
-          {
-            count: response.data?.count ?? 0,
-          }
-        )
+        i18next.t('Channels merged into one multi-key channel ({{count}} keys)', {
+          count: response.data?.count ?? 0,
+        })
       )
       queryClient?.invalidateQueries({ queryKey: channelsQueryKeys.lists() })
       onSuccess?.()
@@ -766,33 +762,5 @@ export async function handleUpdateAllBalances(
     }
   } catch (error) {
     handleServerError(error, i18next.t('Failed to update all balances'))
-  }
-}
-
-export async function collectChannelConfigurations() {
-  const channels: Omit<Channel, 'key'>[] = []
-  const ids = new Set<number>()
-  let total: number | undefined
-  for (let p = 1; ; p++) {
-    const { success, data } = await getChannels({
-      p,
-      page_size: 100,
-      id_sort: true,
-      tag_mode: false,
-    })
-    if (!success || !data || data.page !== p) {
-      throw new Error('Channel page unavailable')
-    }
-    total ??= data.total
-    if (total !== data.total || channels.length + data.items.length > total) {
-      throw new Error('Channel count changed')
-    }
-    for (const { key: _key, ...channel } of data.items) {
-      if (ids.has(channel.id)) throw new Error('Duplicate channel')
-      ids.add(channel.id)
-      channels.push(channel)
-    }
-    if (channels.length === total) return channels
-    if (!data.items.length) throw new Error('Incomplete channel list')
   }
 }
