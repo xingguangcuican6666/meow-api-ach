@@ -1,9 +1,8 @@
 package controller
 
 import (
-	"maps"
+	"slices"
 
-	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
@@ -21,9 +20,17 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 		return []model.Pricing{}
 	}
 
+	hiddenPersonalGroup := func(group string) bool {
+		_, usable := usableGroup[group]
+		return !usable && operation_setting.IsBYOKGroup(group)
+	}
 	filtered := make([]model.Pricing, 0, len(pricing))
 	for _, item := range pricing {
-		if common.StringsContains(item.EnableGroup, "all") {
+		// Shared models can also belong to other users. Keep the cached slice intact.
+		if slices.ContainsFunc(item.EnableGroup, hiddenPersonalGroup) {
+			item.EnableGroup = slices.DeleteFunc(slices.Clone(item.EnableGroup), hiddenPersonalGroup)
+		}
+		if slices.Contains(item.EnableGroup, "all") {
 			filtered = append(filtered, item)
 			continue
 		}
@@ -39,15 +46,15 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 
 func GetPricing(c *gin.Context) {
 	pricing := model.GetPricing()
-	userId, exists := c.Get("id")
-	usableGroup := map[string]string{}
-	groupRatio := map[string]float64{}
-	maps.Copy(groupRatio, ratio_setting.GetGroupRatioCopy())
-	var group string
-	if exists {
-		user, err := model.GetUserCache(userId.(int))
+	groupRatio := ratio_setting.GetGroupRatioCopy()
+	var group, personalGroup string
+	if userID := c.GetInt("id"); userID > 0 {
+		user, err := model.GetUserCache(userID)
 		if err == nil {
 			group = user.Group
+			if operation_setting.GetBYOKSetting().Enabled {
+				personalGroup = operation_setting.BYOKGroupName(userID)
+			}
 			for g := range groupRatio {
 				ratio, ok := ratio_setting.GetGroupGroupRatio(group, g)
 				if ok {
@@ -57,23 +64,25 @@ func GetPricing(c *gin.Context) {
 		}
 	}
 
-	usableGroup = service.GetUserUsableGroups(group)
-	// The BYOK personal group is provisioned per user and never stored in the
-	// admin ratio map, so it is added for its owner here; without it the
-	// owner's own personal channels would be filtered out of the price page.
-	if exists && operation_setting.GetBYOKSetting().Enabled {
-		personalGroup := operation_setting.BYOKGroupName(userId.(int))
+	usableGroup := service.GetUserUsableGroups(group)
+	// A configured public group must never grant access to a personal group.
+	for name := range usableGroup {
+		if operation_setting.IsBYOKGroup(name) {
+			delete(usableGroup, name)
+		}
+	}
+	if personalGroup != "" {
 		usableGroup[personalGroup] = i18n.T(c, i18n.MsgPersonalChannelGroupDesc)
 		groupRatio[personalGroup] = operation_setting.GetBYOKSetting().Ratio()
 	}
 	pricing = filterPricingByUsableGroups(pricing, usableGroup)
-	// check groupRatio contains usableGroup
-	for group := range ratio_setting.GetGroupRatioCopy() {
+	for group := range groupRatio {
 		if _, ok := usableGroup[group]; !ok {
 			delete(groupRatio, group)
 		}
 	}
 
+	c.Header("Cache-Control", "private, no-store")
 	c.JSON(200, gin.H{
 		"success":            true,
 		"data":               pricing,
@@ -81,7 +90,7 @@ func GetPricing(c *gin.Context) {
 		"group_ratio":        groupRatio,
 		"usable_group":       usableGroup,
 		"supported_endpoint": model.GetSupportedEndpointMap(),
-		"auto_groups":        service.GetUserAutoGroup(group),
+		"auto_groups":        slices.DeleteFunc(service.GetUserAutoGroup(group), operation_setting.IsBYOKGroup),
 		"pricing_version":    "a42d372ccf0b5dd13ecf71203521f9d2",
 	})
 }

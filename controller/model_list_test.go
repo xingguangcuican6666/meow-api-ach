@@ -10,6 +10,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/setting"
@@ -528,4 +529,74 @@ func TestSetupLoginDoesNotTouchPasswordWhenPasswordFieldOmitted(t *testing.T) {
 	var stored model.User
 	require.NoError(t, db.First(&stored, user.Id).Error)
 	assert.Equal(t, hashedPassword, stored.Password)
+}
+
+func TestPricingIsolatesPersonalGroups(t *testing.T) {
+	db := setupModelListControllerTestDB(t)
+	require.NoError(t, i18n.Init())
+	byok := operation_setting.GetBYOKSetting()
+	enabled := byok.Enabled
+	groups := setting.UserUsableGroups2JSONString()
+	auto := setting.AutoGroups2JsonString()
+	t.Cleanup(func() {
+		byok.Enabled = enabled
+		model.InvalidatePricingCache()
+		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(groups))
+		require.NoError(t, setting.UpdateAutoGroupsByJsonString(auto))
+	})
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","byok_8":"stale"}`))
+	require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["default","byok_8"]`))
+	require.NoError(t, db.Create(&model.User{Id: 7, Username: "owner", Group: "default", Status: common.UserStatusEnabled}).Error)
+	require.NoError(t, db.Create(&[]model.Ability{
+		{Group: "byok_7", Model: "private-only", ChannelId: 1, Enabled: true},
+		{Group: "byok_8", Model: "other-private", ChannelId: 2, Enabled: true},
+		{Group: "default", Model: "shared", ChannelId: 3, Enabled: true},
+		{Group: "byok_7", Model: "shared", ChannelId: 1, Enabled: true},
+		{Group: "byok_8", Model: "shared", ChannelId: 2, Enabled: true},
+		{Group: "all", Model: "universal", ChannelId: 4, Enabled: true},
+		{Group: "byok_8", Model: "universal", ChannelId: 2, Enabled: true},
+	}).Error)
+	model.InvalidatePricingCache()
+	for _, tc := range []struct {
+		name    string
+		id      int
+		enabled bool
+	}{
+		{"guest", 0, true}, {"owner", 7, true}, {"disabled", 7, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			byok.Enabled = tc.enabled
+			rec := httptest.NewRecorder()
+			ctx, _ := gin.CreateTestContext(rec)
+			ctx.Request = httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
+			if tc.id > 0 {
+				ctx.Set("id", tc.id)
+			}
+			GetPricing(ctx)
+			var result struct {
+				Data   []model.Pricing    `json:"data"`
+				Usable map[string]string  `json:"usable_group"`
+				Ratios map[string]float64 `json:"group_ratio"`
+				Auto   []string           `json:"auto_groups"`
+			}
+			require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &result))
+			prices := pricingByModelName(result.Data)
+			assert.NotContains(t, result.Usable, "byok_8")
+			assert.NotContains(t, result.Ratios, "byok_8")
+			assert.NotContains(t, result.Auto, "byok_8")
+			assert.NotContains(t, prices, "other-private")
+			assert.ElementsMatch(t, []string{"all"}, prices["universal"].EnableGroup)
+			if tc.enabled && tc.id > 0 {
+				assert.Contains(t, result.Usable, "byok_7")
+				assert.Contains(t, result.Ratios, "byok_7")
+				assert.Contains(t, prices, "private-only")
+				assert.ElementsMatch(t, []string{"default", "byok_7"}, prices["shared"].EnableGroup)
+			} else {
+				assert.NotContains(t, rec.Body.String(), "byok_7")
+				assert.NotContains(t, prices, "private-only")
+				assert.ElementsMatch(t, []string{"default"}, prices["shared"].EnableGroup)
+			}
+		})
+	}
+	assert.ElementsMatch(t, []string{"default", "byok_7", "byok_8"}, pricingByModelName(model.GetPricing())["shared"].EnableGroup)
 }
