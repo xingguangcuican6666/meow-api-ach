@@ -80,37 +80,42 @@ func resolveUserSortOptions(sortOptions []UserSortOptions) UserSortOptions {
 // User if you add sensitive fields, don't forget to clean them in setupLogin function.
 // Otherwise, the sensitive information will be saved on local storage in plain text!
 type User struct {
-	Id                   int            `json:"id"`
-	Username             string         `json:"username" gorm:"unique;index" validate:"max=20"`
-	Password             string         `json:"password" gorm:"not null;" validate:"min=8,max=128"`
-	HasPassword          bool           `json:"-" gorm:"-:all"`
-	OriginalPassword     string         `json:"original_password" gorm:"-:all"` // this field is only for Password change verification, don't save it to database!
-	DisplayName          string         `json:"display_name" gorm:"index" validate:"max=20"`
-	Role                 int            `json:"role" gorm:"type:int;default:1"`   // admin, common
-	Status               int            `json:"status" gorm:"type:int;default:1"` // enabled, disabled
-	Email                string         `json:"email" gorm:"index" validate:"max=50"`
-	GitHubId             string         `json:"github_id" gorm:"column:github_id;index"`
-	DiscordId            string         `json:"discord_id" gorm:"column:discord_id;index"`
-	OidcId               string         `json:"oidc_id" gorm:"column:oidc_id;index"`
-	WeChatId             string         `json:"wechat_id" gorm:"column:wechat_id;index"`
-	TelegramId           string         `json:"telegram_id" gorm:"column:telegram_id;index"`
-	VerificationCode     string         `json:"verification_code" gorm:"-:all"`                         // this field is only for Email verification, don't save it to database!
-	AccessToken          *string        `json:"-" gorm:"type:char(32);column:access_token;uniqueIndex"` // this token is for system management
-	AccessTokenCreatedAt *int64         `json:"-" gorm:"type:bigint;column:access_token_created_at"`
-	Quota                int            `json:"quota" gorm:"type:int;default:0"`
-	UsedQuota            int            `json:"used_quota" gorm:"type:int;default:0;column:used_quota"` // used quota
-	RequestCount         int            `json:"request_count" gorm:"type:int;default:0;"`               // request number
-	Group                string         `json:"group" gorm:"type:varchar(64);default:'default'"`
-	Groups               string         `json:"groups" gorm:"type:varchar(255);column:groups"` // comma-separated additional groups beyond Group, see GetExtraGroups
-	AffCode              string         `json:"aff_code" gorm:"type:varchar(32);column:aff_code;uniqueIndex"`
-	AffCount             int            `json:"aff_count" gorm:"type:int;default:0;column:aff_count"`
-	AffQuota             int            `json:"aff_quota" gorm:"type:int;default:0;column:aff_quota"`           // 邀请剩余额度
-	AffHistoryQuota      int            `json:"aff_history_quota" gorm:"type:int;default:0;column:aff_history"` // 邀请历史额度
-	InviterId            int            `json:"inviter_id" gorm:"type:int;column:inviter_id;index"`
-	DeletedAt            gorm.DeletedAt `gorm:"index"`
-	LinuxDOId            string         `json:"linux_do_id" gorm:"column:linux_do_id;index"`
-	Setting              string         `json:"setting" gorm:"type:text;column:setting"`
-	Remark               string         `json:"remark,omitempty" gorm:"type:varchar(255)" validate:"max=255"`
+	Id                   int     `json:"id"`
+	Username             string  `json:"username" gorm:"unique;index" validate:"max=20"`
+	Password             string  `json:"password" gorm:"not null;" validate:"min=8,max=128"`
+	HasPassword          bool    `json:"-" gorm:"-:all"`
+	OriginalPassword     string  `json:"original_password" gorm:"-:all"` // this field is only for Password change verification, don't save it to database!
+	DisplayName          string  `json:"display_name" gorm:"index" validate:"max=20"`
+	Role                 int     `json:"role" gorm:"type:int;default:1"`   // admin, common
+	Status               int     `json:"status" gorm:"type:int;default:1"` // enabled, disabled
+	Email                string  `json:"email" gorm:"index" validate:"max=50"`
+	GitHubId             string  `json:"github_id" gorm:"column:github_id;index"`
+	DiscordId            string  `json:"discord_id" gorm:"column:discord_id;index"`
+	OidcId               string  `json:"oidc_id" gorm:"column:oidc_id;index"`
+	WeChatId             string  `json:"wechat_id" gorm:"column:wechat_id;index"`
+	TelegramId           string  `json:"telegram_id" gorm:"column:telegram_id;index"`
+	VerificationCode     string  `json:"verification_code" gorm:"-:all"`                         // this field is only for Email verification, don't save it to database!
+	AccessToken          *string `json:"-" gorm:"type:char(32);column:access_token;uniqueIndex"` // this token is for system management
+	AccessTokenCreatedAt *int64  `json:"-" gorm:"type:bigint;column:access_token_created_at"`
+	// Quota is the total wallet balance. It always equals PaidQuota + FreeQuota;
+	// PaidQuota is funded by top-ups, redemption codes and balance purchases,
+	// FreeQuota by check-in, gifts and administrator grants.
+	Quota           int            `json:"quota" gorm:"type:int;default:0"`
+	PaidQuota       int            `json:"paid_quota" gorm:"type:int;default:0;column:paid_quota"`
+	FreeQuota       int            `json:"free_quota" gorm:"type:int;default:0;column:free_quota"`
+	UsedQuota       int            `json:"used_quota" gorm:"type:int;default:0;column:used_quota"` // used quota
+	RequestCount    int            `json:"request_count" gorm:"type:int;default:0;"`               // request number
+	Group           string         `json:"group" gorm:"type:varchar(64);default:'default'"`
+	Groups          string         `json:"groups" gorm:"type:varchar(255);column:groups"` // comma-separated additional groups beyond Group, see GetExtraGroups
+	AffCode         string         `json:"aff_code" gorm:"type:varchar(32);column:aff_code;uniqueIndex"`
+	AffCount        int            `json:"aff_count" gorm:"type:int;default:0;column:aff_count"`
+	AffQuota        int            `json:"aff_quota" gorm:"type:int;default:0;column:aff_quota"`           // 邀请剩余额度
+	AffHistoryQuota int            `json:"aff_history_quota" gorm:"type:int;default:0;column:aff_history"` // 邀请历史额度
+	InviterId       int            `json:"inviter_id" gorm:"type:int;column:inviter_id;index"`
+	DeletedAt       gorm.DeletedAt `gorm:"index"`
+	LinuxDOId       string         `json:"linux_do_id" gorm:"column:linux_do_id;index"`
+	Setting         string         `json:"setting" gorm:"type:text;column:setting"`
+	Remark          string         `json:"remark,omitempty" gorm:"type:varchar(255)" validate:"max=255"`
 	// CanCreateOAuthApp lets an admin grant a common user permission to register
 	// OAuth applications (new-api as an identity provider). Admins and root can
 	// always create applications regardless of this flag; it governs common users
@@ -132,6 +137,8 @@ func (user *User) ToBaseUser() *UserBase {
 		Group:       user.Group,
 		Groups:      user.Groups,
 		Quota:       user.Quota,
+		PaidQuota:   user.PaidQuota,
+		FreeQuota:   user.FreeQuota,
 		Status:      user.Status,
 		Role:        user.Role,
 		Username:    user.Username,
@@ -610,7 +617,7 @@ func GetSelfUserById(id int) (*User, error) {
 	err := DB.Model(&User{}).Select([]string{
 		"id", "username", "display_name", "role", "status", "email",
 		"github_id", "discord_id", "oidc_id", "wechat_id", "telegram_id",
-		"group", "quota", "used_quota", "request_count", "aff_code", "aff_count",
+		"group", "quota", "paid_quota", "free_quota", "used_quota", "request_count", "aff_code", "aff_count",
 		"aff_quota", "aff_history", "inviter_id", "linux_do_id", "setting",
 		"stripe_customer", "auth_version", "can_create_oauth_app",
 		"pending_ban_reason", "pending_ban_deadline",
@@ -728,9 +735,10 @@ func (user *User) TransferAffQuotaToQuota(quota int) error {
 		return errors.New("邀请额度不足！")
 	}
 
-	// 更新用户额度
+	// 更新用户额度；邀请额度转入免费额度
 	user.AffQuota -= quota
-	user.Quota += quota
+	user.FreeQuota += quota
+	user.Quota = user.PaidQuota + user.FreeQuota
 
 	// 保存用户状态
 	if err := tx.Save(user).Error; err != nil {
@@ -824,6 +832,8 @@ func (user *User) insertWithTx(tx *gorm.DB, registration bool) error {
 			return err
 		}
 		user.Quota = common.QuotaForNewUser
+		user.PaidQuota = 0
+		user.FreeQuota = common.QuotaForNewUser
 		user.AffCode = common.GetRandomString(4)
 
 		// 初始化用户设置，包括默认的边栏配置
@@ -858,7 +868,7 @@ func (user *User) finishInsert(inviterId int) {
 	}
 	if inviterId != 0 && operation_setting.IsPaymentComplianceConfirmed() {
 		if common.QuotaForInvitee > 0 {
-			_ = IncreaseUserQuota(user.Id, common.QuotaForInvitee, true)
+			_ = IncreaseUserQuotaByBucket(user.Id, common.QuotaForInvitee, UserQuotaFree, true)
 			RecordLog(user.Id, LogTypeSystem, fmt.Sprintf("使用邀请码赠送 %s", logger.LogQuota(common.QuotaForInvitee)))
 		}
 		if common.QuotaForInviter > 0 {
@@ -905,7 +915,7 @@ func (user *User) FinalizeOAuthUserCreation(inviterId int) {
 	}
 	if inviterId != 0 && operation_setting.IsPaymentComplianceConfirmed() {
 		if common.QuotaForInvitee > 0 {
-			_ = IncreaseUserQuota(user.Id, common.QuotaForInvitee, true)
+			_ = IncreaseUserQuotaByBucket(user.Id, common.QuotaForInvitee, UserQuotaFree, true)
 			RecordLog(user.Id, LogTypeSystem, fmt.Sprintf("使用邀请码赠送 %s", logger.LogQuota(common.QuotaForInvitee)))
 		}
 		if common.QuotaForInviter > 0 {
@@ -964,6 +974,8 @@ func (user *User) UpdateWithTx(tx *gorm.DB, updatePassword bool) error {
 	if err = tx.Model(&current).Omit(
 		"access_token",
 		"quota",
+		"paid_quota",
+		"free_quota",
 		"used_quota",
 		"request_count",
 		"aff_count",
@@ -1464,75 +1476,28 @@ func GetUserSetting(id int, fromDB bool) (settingMap dto.UserSetting, err error)
 	return userBase.GetSetting(), nil
 }
 
+// IncreaseUserQuota credits the free quota bucket. The free bucket is the
+// default for grants that are not funded by money: registration gifts, invite
+// rewards, check-in awards and administrative grants. Money-funded credits
+// (top-ups, redemption codes, balance purchases) use the paid bucket.
 func IncreaseUserQuota(id int, quota int, db bool) (err error) {
 	if quota < 0 {
 		return errors.New("quota 不能为负数！")
 	}
-	if err := common.ValidateWalletQuota(quota); err != nil {
-		return err
-	}
-	if !db && common.BatchUpdateEnabled {
-		addNewRecord(BatchUpdateTypeUserQuota, id, quota)
-		gopool.Go(func() {
-			if err := cacheIncrUserQuota(id, int64(quota)); err != nil {
-				common.SysLog("failed to increase user quota: " + err.Error())
-			}
-		})
-		return nil
-	}
-	if err := increaseUserQuota(id, quota); err != nil {
-		return err
-	}
-	gopool.Go(func() {
-		if err := cacheIncrUserQuota(id, int64(quota)); err != nil {
-			common.SysLog("failed to increase user quota: " + err.Error())
-		}
-	})
-	return nil
-}
-
-func increaseUserQuota(id int, quota int) (err error) {
-	result := DB.Model(&User{}).
-		Where("id = ? AND quota <= ?", id, common.MaxWalletQuota-quota).
-		Update("quota", gorm.Expr("quota + ?", quota))
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 1 {
-		return nil
-	}
-	var count int64
-	if err := DB.Model(&User{}).Where("id = ?", id).Count(&count).Error; err != nil {
-		return err
-	}
-	if count == 0 {
-		return gorm.ErrRecordNotFound
-	}
-	return ErrWalletQuotaLimitExceeded
+	return IncreaseUserQuotaByBucket(id, quota, UserQuotaFree, db)
 }
 
 func DecreaseUserQuota(id int, quota int, db bool) (err error) {
 	if quota < 0 {
 		return errors.New("quota 不能为负数！")
 	}
-	gopool.Go(func() {
-		err := cacheDecrUserQuota(id, int64(quota))
-		if err != nil {
-			common.SysLog("failed to decrease user quota: " + err.Error())
-		}
-	})
-	if !db && common.BatchUpdateEnabled {
-		addNewRecord(BatchUpdateTypeUserQuota, id, -quota)
+	if quota == 0 {
 		return nil
 	}
-	return decreaseUserQuota(id, quota)
-}
-
-func decreaseUserQuota(id int, quota int) (err error) {
-	err = DB.Model(&User{}).Where("id = ?", id).Update("quota", gorm.Expr("quota - ?", quota)).Error
-	if err != nil {
-		return err
+	if !db && common.BatchUpdateEnabled {
+		return queueUserQuotaDebitBatch(id, quota)
 	}
+	_, err = DebitUserQuota(id, quota)
 	return err
 }
 
@@ -1601,18 +1566,19 @@ func updateUserUsedQuotaAndRequestCount(id int, quota int, count int) {
 	//}
 }
 
-func updateUserQuotaUsedQuotaAndRequestCount(id int, quota int, usedQuota int, requestCount int) {
-	if quota == 0 && usedQuota == 0 && requestCount == 0 {
+func updateUserQuotaUsedQuotaAndRequestCount(id int, quota int, usedQuota int, requestCount int, paidQuota int, freeQuota int) {
+	if quota == 0 && usedQuota == 0 && requestCount == 0 && paidQuota == 0 && freeQuota == 0 {
 		return
 	}
 
-	err := DB.Model(&User{}).Where("id = ?", id).Updates(
-		map[string]any{
-			"quota":         gorm.Expr("quota + ?", quota),
-			"used_quota":    gorm.Expr("used_quota + ?", usedQuota),
-			"request_count": gorm.Expr("request_count + ?", requestCount),
-		},
-	).Error
+	updates := map[string]any{
+		"quota":         gorm.Expr("quota + ?", quota),
+		"used_quota":    gorm.Expr("used_quota + ?", usedQuota),
+		"request_count": gorm.Expr("request_count + ?", requestCount),
+		"paid_quota":    gorm.Expr("paid_quota + ?", paidQuota),
+		"free_quota":    gorm.Expr("free_quota + ?", freeQuota),
+	}
+	err := DB.Model(&User{}).Where("id = ?", id).Updates(updates).Error
 	if err != nil {
 		common.SysLog("failed to batch update user quota, used quota and request count: " + err.Error())
 	}

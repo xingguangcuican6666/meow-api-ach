@@ -54,6 +54,8 @@ func (b *nativeRouteBilling) GetPreConsumedQuota() int {
 	return b.preConsumed
 }
 
+func (b *nativeRouteBilling) GetWalletQuotaBuckets() string { return "" }
+
 func (b *nativeRouteBilling) Reserve(quota int) error {
 	b.events = append(b.events, "reserve")
 	if err := model.DecreaseUserQuota(b.userID, quota, true); err != nil {

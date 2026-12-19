@@ -338,6 +338,8 @@ func (s *recordingBillingSettler) Reserve(targetQuota int) error {
 	return nil
 }
 
+func (*recordingBillingSettler) GetWalletQuotaBuckets() string { return "" }
+
 func TestPrepareTieredBillingForSelectedGroupUpdatesReservation(t *testing.T) {
 	const expr = `tier("base", p)`
 	billing := &recordingBillingSettler{preConsumedQuota: 50_000}
@@ -513,6 +515,88 @@ func TestBillingSessionReserveWalletTopUpDecrementsBalance(t *testing.T) {
 	userQuota, err := model.GetUserQuota(userID, false)
 	require.NoError(t, err)
 	assert.Equal(t, 450_000, userQuota)
+}
+
+// seedBucketedUser creates a wallet with an explicit paid/free split.
+func seedBucketedUser(t *testing.T, id int, paid, free int) {
+	t.Helper()
+	user := &model.User{
+		Id:        id,
+		Username:  "test_user",
+		Status:    common.UserStatusEnabled,
+		Quota:     paid + free,
+		PaidQuota: paid,
+		FreeQuota: free,
+	}
+	require.NoError(t, model.DB.Create(user).Error)
+}
+
+func getBucketedUser(t *testing.T, id int) model.User {
+	t.Helper()
+	var user model.User
+	require.NoError(t, model.DB.Select("quota", "paid_quota", "free_quota").First(&user, id).Error)
+	return user
+}
+
+func TestBillingSessionReserveSpendsFreeQuotaFirst(t *testing.T) {
+	truncate(t)
+
+	const userID = 703
+	seedBucketedUser(t, userID, 400_000, 100_000)
+
+	relayInfo := &relaycommon.RelayInfo{
+		UserId:       userID,
+		IsPlayground: true,
+	}
+	session := &BillingSession{relayInfo: relayInfo, funding: &WalletFunding{userId: userID}}
+
+	require.NoError(t, session.Reserve(80_000))
+
+	assert.Equal(t, 80_000, session.GetPreConsumedQuota())
+	assert.Equal(t, "paid=0,free=80000", session.GetWalletQuotaBuckets())
+	user := getBucketedUser(t, userID)
+	assert.Equal(t, 400_000, user.PaidQuota)
+	assert.Equal(t, 20_000, user.FreeQuota)
+	assert.Equal(t, 420_000, user.Quota)
+
+	// Settling below the reservation refunds the difference free-first.
+	require.NoError(t, session.Settle(50_000))
+	user = getBucketedUser(t, userID)
+	assert.Equal(t, 400_000, user.PaidQuota)
+	assert.Equal(t, 50_000, user.FreeQuota)
+	assert.Equal(t, 450_000, user.Quota)
+}
+
+func TestBillingSessionReserveSplitsAcrossBucketsOnSettleRefund(t *testing.T) {
+	truncate(t)
+
+	const userID = 704
+	seedBucketedUser(t, userID, 400_000, 100_000)
+
+	relayInfo := &relaycommon.RelayInfo{
+		UserId:       userID,
+		IsPlayground: true,
+	}
+	session := &BillingSession{relayInfo: relayInfo, funding: &WalletFunding{userId: userID}}
+
+	require.NoError(t, session.Reserve(150_000))
+	assert.Equal(t, "paid=50000,free=100000", session.GetWalletQuotaBuckets())
+	user := getBucketedUser(t, userID)
+	assert.Equal(t, 350_000, user.PaidQuota)
+	assert.Equal(t, 0, user.FreeQuota)
+	assert.Equal(t, 350_000, user.Quota)
+
+	// A top-up reserve is split free-first again and recorded alongside.
+	require.NoError(t, session.Reserve(200_000))
+	assert.Equal(t, "paid=100000,free=100000", session.GetWalletQuotaBuckets())
+
+	// A refund restores exactly the recorded split, taking paid quota back
+	// first: 80k of the over-reserve returns to the paid bucket.
+	require.NoError(t, session.Settle(120_000))
+	user = getBucketedUser(t, userID)
+	assert.Equal(t, 380_000, user.PaidQuota)
+	assert.Equal(t, 0, user.FreeQuota)
+	assert.Equal(t, 380_000, user.Quota)
 }
 
 func TestTryTieredSettleUsesFinalGroupAfterRetry(t *testing.T) {

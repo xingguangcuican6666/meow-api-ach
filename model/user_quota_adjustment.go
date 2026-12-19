@@ -35,6 +35,8 @@ func AdjustUserQuota(userID, operatorRole int, mode string, value int) (*UserQuo
 	}
 
 	var adjustment UserQuotaAdjustment
+	var cacheBuckets []UserQuotaBucket
+	cacheSign := 1
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		var user User
 		if err := lockForUpdate(tx).First(&user, userID).Error; err != nil {
@@ -60,7 +62,18 @@ func AdjustUserQuota(userID, operatorRole int, mode string, value int) (*UserQuo
 		// An unchanged override is a successful operation, including on MySQL
 		// configurations that count only changed rows in RowsAffected.
 		if after != user.Quota {
-			result := tx.Model(&User{}).Where("id = ?", userID).Update("quota", after)
+			// Manual adjustments are free quota: an increase is granted to the
+			// free bucket, a decrease is taken free-first, and both keep
+			// users.quota equal to paid + free.
+			delta := after - user.Quota
+			if delta > 0 {
+				cacheBuckets = []UserQuotaBucket{{Kind: UserQuotaFree, Amount: delta}}
+				cacheSign = 1
+			} else {
+				cacheBuckets = SplitUserQuotaDebit(-delta, user.FreeQuota)
+				cacheSign = -1
+			}
+			result := tx.Model(&User{}).Where("id = ?", userID).Updates(userQuotaBucketFields(cacheSign, cacheBuckets))
 			if result.Error != nil {
 				return result.Error
 			}
@@ -75,11 +88,10 @@ func AdjustUserQuota(userID, operatorRole int, mode string, value int) (*UserQuo
 		return nil, err
 	}
 
-	// Apply only the committed difference, preserving outstanding reservations.
-	// Both balances are bounded above, so their difference fits in int64.
-	delta := int64(adjustment.After) - int64(adjustment.Before)
-	if delta != 0 {
-		if err := cacheIncrUserQuota(userID, delta); err != nil {
+	// Apply only the committed bucket difference, preserving outstanding
+	// reservations.
+	if adjustment.After != adjustment.Before {
+		if err := cacheApplyUserQuotaBuckets(userID, cacheBuckets, cacheSign); err != nil {
 			common.SysError(fmt.Sprintf("failed to sync manual quota adjustment for user %d: %s", userID, err))
 		}
 	}

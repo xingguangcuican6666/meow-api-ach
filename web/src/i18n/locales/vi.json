@@ -7619,6 +7619,10 @@
     "Thinking to Content by default": "Thinking thành Content theo mặc định",
     "Initial value of the editable Thinking to Content switch": "Giá trị ban đầu của công tắc Thinking thành Content có thể chỉnh sửa",
     "Search or type an address...": "Tìm hoặc nhập địa chỉ...",
-    "Search or type a model...": "Tìm hoặc nhập mô hình..."
+    "Search or type a model...": "Tìm hoặc nhập mô hình...",
+    "Paid quota": "Hạn mức trả phí",
+    "Free quota": "Hạn mức miễn phí",
+    "Paid subscription": "Gói đăng ký trả phí",
+    "Free subscription": "Gói đăng ký miễn phí"
   }
 }

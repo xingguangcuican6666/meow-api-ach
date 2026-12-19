@@ -7619,6 +7619,10 @@
     "Thinking to Content by default": "默认开启 Thinking 转 Content",
     "Initial value of the editable Thinking to Content switch": "可编辑的 Thinking 转 Content 开关的初始值",
     "Search or type an address...": "搜索或输入地址...",
-    "Search or type a model...": "搜索或输入模型..."
+    "Search or type a model...": "搜索或输入模型...",
+    "Paid quota": "付费额度",
+    "Free quota": "免费额度",
+    "Paid subscription": "付费订阅",
+    "Free subscription": "免费订阅"
   }
 }

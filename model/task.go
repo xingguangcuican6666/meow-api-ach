@@ -125,6 +125,10 @@ type TaskPrivateData struct {
 	// SubscriptionLimitRefs 记录提交时预扣的订阅额度上限计数器（5h/7d/模型独立额度），
 	// 轮询阶段的差额结算与退款据此调整同一批计数器。
 	SubscriptionLimitRefs []types.SubscriptionLimitRef `json:"subscription_limit_refs,omitempty"`
+	// WalletQuotaBuckets records the paid/free wallet split of the reserved
+	// quota for wallet-funded tasks ("paid=X,free=Y"), so refunds restore the
+	// exact buckets that were charged.
+	WalletQuotaBuckets string `json:"wallet_quota_buckets,omitempty"`
 	// ResponsesBackground records that the openai_responses create request
 	// asked for background:true. Every task is durable and survives client
 	// disconnect regardless; this only echoes the protocol-level request
@@ -216,7 +220,7 @@ func (p *TaskPrivateData) Scan(val any) error {
 func (p TaskPrivateData) Value() (driver.Value, error) {
 	if p.Key == "" && p.UpstreamTaskID == "" && p.ResultURL == "" &&
 		p.Execution == nil && p.BillingSource == "" && p.SubscriptionId == 0 &&
-		len(p.SubscriptionLimitRefs) == 0 &&
+		len(p.SubscriptionLimitRefs) == 0 && p.WalletQuotaBuckets == "" &&
 		p.TokenId == 0 && p.NodeName == "" && p.BillingContext == nil &&
 		!p.ResponsesBackground && len(p.PluginState) == 0 && p.PollFailures == 0 &&
 		!p.ResultDiscarded {
@@ -547,7 +551,7 @@ func (Task *Task) Update() error {
 }
 
 func (t *Task) UpdateQuota() error {
-	return DB.Model(t).Update("quota", t.Quota).Error
+	return DB.Model(t).Select("quota", "private_data").Updates(t).Error
 }
 
 // UpdateWithStatus performs a conditional UPDATE guarded by fromStatus (CAS).

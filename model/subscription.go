@@ -41,7 +41,7 @@ var (
 
 const (
 	subscriptionPlanCacheNamespace     = "new-api:subscription_plan:v1"
-	subscriptionPlanInfoCacheNamespace = "new-api:subscription_plan_info:v1"
+	subscriptionPlanInfoCacheNamespace = "new-api:subscription_plan_info:v2"
 )
 
 var (
@@ -289,7 +289,12 @@ type UserSubscription struct {
 	EndTime   int64  `json:"end_time" gorm:"bigint;index;index:idx_user_sub_active,priority:3"`
 	Status    string `json:"status" gorm:"type:varchar(32);index;index:idx_user_sub_active,priority:2"` // active/expired/cancelled
 
-	Source string `json:"source" gorm:"type:varchar(32);default:'order'"` // order/admin
+	Source string `json:"source" gorm:"type:varchar(32);default:'order'"` // order/admin/balance
+	// Type classifies the subscription as paid or free. Paid subscriptions are
+	// bought with money or paid wallet balance; free subscriptions come from an
+	// administrator grant. The column defaults to free so every subscription
+	// that already existed when this field was introduced stays free.
+	Type string `json:"type" gorm:"column:plan_type;type:varchar(16);not null;default:'free'"`
 
 	LastResetTime int64 `json:"last_reset_time" gorm:"type:bigint;default:0"`
 	NextResetTime int64 `json:"next_reset_time" gorm:"type:bigint;default:0;index"`
@@ -592,6 +597,20 @@ func downgradeUserGroupForSubscriptionTx(tx *gorm.DB, sub *UserSubscription, now
 	return target, nil
 }
 
+const (
+	SubscriptionTypePaid = "paid"
+	SubscriptionTypeFree = "free"
+)
+
+// subscriptionTypeForSource maps a creation source to the subscription type:
+// administrator grants are free, purchases (orders and wallet balance) are paid.
+func subscriptionTypeForSource(source string) string {
+	if source == "admin" {
+		return SubscriptionTypeFree
+	}
+	return SubscriptionTypePaid
+}
+
 func CreateUserSubscriptionFromPlanTx(tx *gorm.DB, userId int, plan *SubscriptionPlan, source string) (*UserSubscription, error) {
 	if tx == nil {
 		return nil, errors.New("tx is nil")
@@ -657,6 +676,7 @@ func CreateUserSubscriptionFromPlanTx(tx *gorm.DB, userId int, plan *Subscriptio
 		EndTime:             endUnix,
 		Status:              "active",
 		Source:              source,
+		Type:                subscriptionTypeForSource(source),
 		LastResetTime:       lastReset,
 		NextResetTime:       nextReset,
 		UpgradeGroup:        upgradeGroup,
@@ -901,12 +921,14 @@ func PurchaseSubscriptionWithBalance(userId int, planId int) error {
 		if err := lockForUpdate(tx).Where("id = ?", userId).First(&user).Error; err != nil {
 			return err
 		}
-		if requiredQuota > 0 && user.Quota < requiredQuota {
-			return errors.New("余额不足")
+		// Balance purchases are paid subscriptions, so they spend paid quota
+		// only: free quota (check-in and administrator grants) cannot buy one.
+		if requiredQuota > 0 && user.PaidQuota < requiredQuota {
+			return errors.New("付费余额不足")
 		}
 		if requiredQuota > 0 {
 			if err := tx.Model(&User{}).Where("id = ?", userId).
-				Update("quota", gorm.Expr("quota - ?", requiredQuota)).Error; err != nil {
+				Updates(userQuotaBucketFields(-1, []UserQuotaBucket{{Kind: UserQuotaPaid, Amount: requiredQuota}})).Error; err != nil {
 				return err
 			}
 		}
@@ -947,9 +969,7 @@ func PurchaseSubscriptionWithBalance(userId int, planId int) error {
 	}
 
 	if chargedQuota > 0 {
-		if err := cacheDecrUserQuota(userId, int64(chargedQuota)); err != nil {
-			common.SysLog("failed to decrease user quota cache after subscription balance purchase: " + err.Error())
-		}
+		ApplyUserQuotaBucketsCache(userId, []UserQuotaBucket{{Kind: UserQuotaPaid, Amount: chargedQuota}}, -1)
 	}
 	if upgradeGroup != "" {
 		refreshSubscriptionUserGroupCache(userId, "subscription balance purchase")
@@ -1753,6 +1773,7 @@ func CleanupSubscriptionPreConsumeRecords(olderThanSeconds int64) (int64, error)
 type SubscriptionPlanInfo struct {
 	PlanId    int
 	PlanTitle string
+	PlanType  string
 }
 
 func GetSubscriptionPlanInfoByUserSubscriptionId(userSubscriptionId int) (*SubscriptionPlanInfo, error) {
@@ -1774,6 +1795,7 @@ func GetSubscriptionPlanInfoByUserSubscriptionId(userSubscriptionId int) (*Subsc
 	info := &SubscriptionPlanInfo{
 		PlanId:    sub.PlanId,
 		PlanTitle: plan.Title,
+		PlanType:  sub.Type,
 	}
 	_ = getSubscriptionPlanInfoCache().SetWithTTL(cacheKey, *info, subscriptionPlanInfoCacheTTL())
 	return info, nil

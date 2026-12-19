@@ -230,6 +230,10 @@ export interface UserWalletData {
   username: string
   /** Current quota balance */
   quota: number
+  /** Paid quota funded by top-ups and redemption codes */
+  paid_quota?: number
+  /** Free quota funded by check-in and administrator grants */
+  free_quota?: number
   /** Total used quota */
   used_quota: number
   /** Total request count */

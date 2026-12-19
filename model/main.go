@@ -84,6 +84,7 @@ func createRootAccountIfNeed() error {
 			DisplayName: "Root User",
 			AccessToken: nil,
 			Quota:       100000000,
+			FreeQuota:   100000000,
 		}
 		DB.Create(&rootUser)
 	}
@@ -283,7 +284,7 @@ func InitLogDB() (err error) {
 	return err
 }
 
-var userQuotaColumns = []string{"quota", "used_quota", "aff_quota", "aff_history"}
+var userQuotaColumns = []string{"quota", "used_quota", "aff_quota", "aff_history", "paid_quota", "free_quota"}
 
 // ensureUserQuotaColumns rejects a legacy 32-bit wallet schema before any
 // migrations run. The 64-bit-only build intentionally does not auto-upgrade
@@ -415,6 +416,28 @@ func migrateDB() error {
 		if err := DB.AutoMigrate(&SubscriptionPlan{}); err != nil {
 			return err
 		}
+	}
+	if err := migrateWalletQuotaBuckets(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// migrateWalletQuotaBuckets moves every balance that existed before the
+// paid/free split into the free bucket (negative legacy balances are debt and
+// move there too). It only touches rows whose buckets are both zero while quota
+// is not, so running it again on the next startup is a no-op and a wallet that
+// later spends to zero with both buckets at zero is never mistaken for a legacy
+// row.
+func migrateWalletQuotaBuckets() error {
+	result := DB.Model(&User{}).
+		Where("paid_quota = 0 AND free_quota = 0 AND quota <> 0").
+		Update("free_quota", gorm.Expr("quota"))
+	if result.Error != nil {
+		return fmt.Errorf("failed to backfill free quota: %w", result.Error)
+	}
+	if result.RowsAffected > 0 {
+		common.SysLog(fmt.Sprintf("migrated %d user wallet(s) to free quota", result.RowsAffected))
 	}
 	return nil
 }

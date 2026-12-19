@@ -103,6 +103,8 @@ export const userSubscriptionSchema = z.object({
   plan_id: z.number(),
   status: z.string(),
   source: z.string().optional(),
+  /** Paid subscriptions come from purchases; free ones from administrator grants */
+  type: z.string().optional(),
   start_time: z.number(),
   end_time: z.number(),
   amount_total: z.number(),

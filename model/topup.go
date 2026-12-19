@@ -84,17 +84,19 @@ func ValidateTopUpQuotaCapacity(userId int, creditedQuota int) error {
 }
 
 // creditTopUpQuota atomically enforces the wallet ceiling while adding quota.
-// Keeping the predicate and increment in one UPDATE prevents two
-// concurrent callbacks from both passing a separate read/check.
+// Money-funded credits always land in the paid bucket. Keeping the predicate
+// and increment in one UPDATE prevents two concurrent callbacks from both
+// passing a separate read/check.
 func creditTopUpQuota(tx *gorm.DB, userId int, creditedQuota int, updates map[string]any) error {
 	maxCurrentQuota, err := topUpQuotaMaxCurrent(creditedQuota)
 	if err != nil {
 		return err
 	}
 
-	updateFields := make(map[string]any, len(updates)+1)
+	updateFields := make(map[string]any, len(updates)+3)
 	maps.Copy(updateFields, updates)
 	updateFields["quota"] = gorm.Expr("quota + ?", creditedQuota)
+	updateFields["paid_quota"] = gorm.Expr("paid_quota + ?", creditedQuota)
 
 	result := tx.Model(&User{}).
 		Where("id = ? AND quota <= ?", userId, maxCurrentQuota).

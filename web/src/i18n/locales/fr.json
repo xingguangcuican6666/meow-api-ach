@@ -7619,6 +7619,10 @@
     "Thinking to Content by default": "Thinking vers Content par défaut",
     "Initial value of the editable Thinking to Content switch": "Valeur initiale de l'interrupteur Thinking vers Content modifiable",
     "Search or type an address...": "Rechercher ou saisir une adresse...",
-    "Search or type a model...": "Rechercher ou saisir un modèle..."
+    "Search or type a model...": "Rechercher ou saisir un modèle...",
+    "Paid quota": "Quota payant",
+    "Free quota": "Quota gratuit",
+    "Paid subscription": "Abonnement payant",
+    "Free subscription": "Abonnement gratuit"
   }
 }

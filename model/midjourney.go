@@ -26,6 +26,9 @@ type Midjourney struct {
 
 	TokenId          int `json:"-" gorm:"default:0"`
 	BillingChannelId int `json:"-" gorm:"default:0"`
+	// WalletQuotaBuckets records the paid/free wallet split of the charged
+	// quota ("paid=X,free=Y") so a refund restores the same buckets.
+	WalletQuotaBuckets string `json:"-" gorm:"type:varchar(64);default:''"`
 }
 
 // TaskQueryParams 用于包含所有搜索条件的结构体，可以根据需求添加更多字段
@@ -175,7 +178,7 @@ func (midjourney *Midjourney) Update() error {
 
 func (midjourney *Midjourney) UpdateBillingState() error {
 	return DB.Model(midjourney).
-		Select("quota", "token_id", "billing_channel_id").
+		Select("quota", "token_id", "billing_channel_id", "wallet_quota_buckets").
 		Updates(midjourney).Error
 }
 

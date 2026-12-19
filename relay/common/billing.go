@@ -21,4 +21,8 @@ type BillingSettler interface {
 
 	// Reserve 将预扣额度补到目标值；若目标值不高于当前预扣额度则不做任何事。
 	Reserve(targetQuota int) error
+
+	// GetWalletQuotaBuckets 返回当前预扣额度实际占用的钱包额度分桶
+	//（格式见 model.FormatUserQuotaBuckets），订阅计费返回空串。
+	GetWalletQuotaBuckets() string
 }

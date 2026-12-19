@@ -56,7 +56,7 @@ export function WalletStatsCard(props: WalletStatsCardProps) {
     {
       label: t('Current Balance'),
       value: formatQuota(props.user?.quota ?? 0),
-      description: t('Remaining quota'),
+      description: `${t('Paid quota')}: ${formatQuota(props.user?.paid_quota ?? 0)} · ${t('Free quota')}: ${formatQuota(props.user?.free_quota ?? 0)}`,
       icon: WalletCards,
       tone: 'success',
     },

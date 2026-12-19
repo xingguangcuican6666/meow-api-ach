@@ -306,8 +306,19 @@ export function UserSubscriptionsDialog(props: Props) {
                         <div className='font-medium'>
                           {planTitleMap.get(sub.plan_id) || `#${sub.plan_id}`}
                         </div>
-                        <div className='text-muted-foreground text-sm'>
-                          {t('Source')}: {sub.source || '-'}
+                        <div className='text-muted-foreground flex items-center gap-1.5 text-sm'>
+                          <span>
+                            {t('Source')}: {sub.source || '-'}
+                          </span>
+                          <StatusBadge
+                            label={
+                              sub.type === 'paid'
+                                ? t('Paid subscription')
+                                : t('Free subscription')
+                            }
+                            variant={sub.type === 'paid' ? 'info' : 'neutral'}
+                            copyable={false}
+                          />
                         </div>
                         {/* Scope decides whether this subscription can pay for a
                             given model at all, so it belongs beside the plan. */}

@@ -100,9 +100,8 @@ func userCheckinWithTransaction(checkin *Checkin, userId int, quotaAwarded int) 
 			return errors.New("签到失败，请稍后重试")
 		}
 
-		// 步骤2: 在事务中增加用户额度
-		if err := tx.Model(&User{}).Where("id = ?", userId).
-			Update("quota", gorm.Expr("quota + ?", quotaAwarded)).Error; err != nil {
+		// 步骤2: 在事务中增加用户免费额度
+		if err := increaseUserQuotaBucketsTx(tx, userId, []UserQuotaBucket{{Kind: UserQuotaFree, Amount: quotaAwarded}}, quotaAwarded); err != nil {
 			return errors.New("签到失败：更新额度出错")
 		}
 

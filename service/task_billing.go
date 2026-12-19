@@ -113,14 +113,34 @@ func taskIsSubscription(task *model.Task) bool {
 }
 
 // taskAdjustFunding 调整任务的资金来源（钱包或订阅），delta > 0 表示扣费，delta < 0 表示退还。
+// 钱包资金按免费额度优先扣减并更新任务保存的分桶，退还时按保存的分桶原路退回。
 func taskAdjustFunding(task *model.Task, delta int) error {
 	if taskIsSubscription(task) {
 		return model.PostConsumeUserSubscriptionDeltaWithLimits(task.PrivateData.SubscriptionId, int64(delta), task.PrivateData.SubscriptionLimitRefs)
 	}
 	if delta > 0 {
-		return model.DecreaseUserQuota(task.UserId, delta, false)
+		buckets, err := model.DebitUserQuota(task.UserId, delta)
+		if err != nil {
+			return err
+		}
+		recorded := model.ParseUserQuotaBuckets(task.PrivateData.WalletQuotaBuckets)
+		task.PrivateData.WalletQuotaBuckets = model.FormatUserQuotaBuckets(mergeUserQuotaBuckets(recorded, buckets))
+		return nil
 	}
-	return model.IncreaseUserQuota(task.UserId, -delta, false)
+	refund := -delta
+	recorded := model.ParseUserQuotaBuckets(task.PrivateData.WalletQuotaBuckets)
+	buckets := takeUserQuotaBuckets(recorded, refund)
+	if len(buckets) == 0 {
+		return model.IncreaseUserQuota(task.UserId, refund, false)
+	}
+	if total := userQuotaBucketsTotal(buckets); total != refund {
+		refund = total
+	}
+	if err := model.CreditUserQuotaBuckets(task.UserId, buckets, refund); err != nil {
+		return err
+	}
+	task.PrivateData.WalletQuotaBuckets = model.FormatUserQuotaBuckets(removeUserQuotaBuckets(recorded, buckets))
+	return nil
 }
 
 // taskAdjustTokenQuota 调整任务的令牌额度，delta > 0 表示扣费，delta < 0 表示退还。

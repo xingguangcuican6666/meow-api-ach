@@ -155,6 +155,15 @@ func (s *BillingSession) GetPreConsumedQuota() int {
 	return s.preConsumedQuota
 }
 
+// GetWalletQuotaBuckets 返回预扣额度实际占用的钱包分桶，供异步任务持久化退款依据。
+func (s *BillingSession) GetWalletQuotaBuckets() string {
+	funding, ok := s.funding.(*WalletFunding)
+	if !ok {
+		return ""
+	}
+	return model.FormatUserQuotaBuckets(funding.ReservedBuckets())
+}
+
 func (s *BillingSession) Reserve(targetQuota int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -173,11 +182,12 @@ func (s *BillingSession) Reserve(targetQuota int) error {
 		return nil
 	}
 
-	if err := s.reserveFunding(delta, imageRequest); err != nil {
+	reserved, err := s.reserveFunding(delta, imageRequest)
+	if err != nil {
 		return err
 	}
 	if err := s.reserveToken(delta); err != nil {
-		s.rollbackFundingReserve(delta)
+		s.rollbackFundingReserve(delta, reserved)
 		return err
 	}
 
@@ -260,32 +270,34 @@ func (s *BillingSession) preConsume(c *gin.Context, quota int) *types.NewAPIErro
 	return nil
 }
 
-func (s *BillingSession) reserveFunding(delta int, requireAvailableQuota bool) error {
+// reserveFunding reserves delta from the funding source and returns the wallet
+// buckets that funded it, so a rollback restores exactly the same buckets.
+func (s *BillingSession) reserveFunding(delta int, requireAvailableQuota bool) ([]model.UserQuotaBucket, error) {
 	switch funding := s.funding.(type) {
 	case *WalletFunding:
+		before := len(funding.consumedBuckets)
 		if requireAvailableQuota {
 			// Image quantity is known before submission, including retries and
 			// overrides. Reserve atomically instead of admitting wallet debt.
 			if err := funding.PreConsume(delta); err != nil {
 				if errors.Is(err, ErrInsufficientWalletQuota) {
-					return types.NewErrorWithStatusCode(err, types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
+					return nil, types.NewErrorWithStatusCode(err, types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
 				}
-				return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
+				return nil, types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
 			}
-			return nil
+			return append([]model.UserQuotaBucket(nil), funding.consumedBuckets[before:]...), nil
 		}
 		// 与结算补扣（SettleBilling 正差额 → WalletFunding.Settle）语义一致：
 		// 全额无条件扣减，余额不足的部分记为欠费（余额可为负），不中断请求，
 		// 保证日志记录的预扣额度与用户余额的实际变动始终对账一致。
-		// DecreaseUserQuota 仅在数据库错误时失败。
-		if err := model.DecreaseUserQuota(funding.userId, delta, false); err != nil {
-			return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
+		// Debit 仅在数据库错误时失败。
+		if err := funding.Debit(delta); err != nil {
+			return nil, types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
 		}
-		funding.consumed += delta
-		return nil
+		return append([]model.UserQuotaBucket(nil), funding.consumedBuckets[before:]...), nil
 	case *SubscriptionFunding:
 		if err := model.PostConsumeUserSubscriptionDeltaWithLimits(funding.subscriptionId, int64(delta), s.subscriptionLimitRefs()); err != nil {
-			return types.NewErrorWithStatusCode(
+			return nil, types.NewErrorWithStatusCode(
 				fmt.Errorf("订阅额度不足或未配置订阅: %s", err.Error()),
 				types.ErrorCodeInsufficientUserQuota,
 				http.StatusForbidden,
@@ -293,19 +305,17 @@ func (s *BillingSession) reserveFunding(delta int, requireAvailableQuota bool) e
 				types.ErrOptionWithNoRecordErrorLog(),
 			)
 		}
-		return nil
+		return nil, nil
 	default:
-		return types.NewError(fmt.Errorf("unsupported funding source: %s", s.funding.Source()), types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
+		return nil, types.NewError(fmt.Errorf("unsupported funding source: %s", s.funding.Source()), types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
 	}
 }
 
-func (s *BillingSession) rollbackFundingReserve(delta int) {
+func (s *BillingSession) rollbackFundingReserve(delta int, reserved []model.UserQuotaBucket) {
 	switch funding := s.funding.(type) {
 	case *WalletFunding:
-		if err := model.IncreaseUserQuota(funding.userId, delta, false); err != nil {
+		if err := funding.Credit(delta, reserved); err != nil {
 			common.SysLog("error rolling back wallet funding reserve: " + err.Error())
-		} else {
-			funding.consumed -= delta
 		}
 	case *SubscriptionFunding:
 		if err := model.PostConsumeUserSubscriptionDeltaWithLimits(funding.subscriptionId, -int64(delta), s.subscriptionLimitRefs()); err != nil {
@@ -384,10 +394,12 @@ func (s *BillingSession) syncRelayInfo() {
 		info.SubscriptionAmountUsedAfterPreConsume = sub.AmountUsedAfter + int64(s.extraReserved)
 		info.SubscriptionPlanId = sub.PlanId
 		info.SubscriptionPlanTitle = sub.PlanTitle
+		info.SubscriptionPlanType = sub.PlanType
 		info.SubscriptionLimitRefs = sub.limitRefs
 	} else {
 		info.SubscriptionId = 0
 		info.SubscriptionPreConsumed = 0
+		info.SubscriptionPlanType = ""
 		info.SubscriptionLimitRefs = nil
 	}
 }

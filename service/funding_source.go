@@ -36,15 +36,24 @@ var ErrInsufficientWalletQuota = errors.New("wallet quota insufficient")
 type WalletFunding struct {
 	userId   int
 	consumed int // 实际预扣的用户额度
+	// consumedBuckets records which wallet buckets funded the reservation
+	// (free quota first), so a refund restores exactly the same buckets.
+	consumedBuckets []model.UserQuotaBucket
 }
 
 func (w *WalletFunding) Source() string { return BillingSourceWallet }
+
+// ReservedBuckets returns the wallet buckets still funding this request, so an
+// asynchronous task can persist the split and refund the same buckets later.
+func (w *WalletFunding) ReservedBuckets() []model.UserQuotaBucket {
+	return append([]model.UserQuotaBucket(nil), w.consumedBuckets...)
+}
 
 func (w *WalletFunding) PreConsume(amount int) error {
 	if amount <= 0 {
 		return nil
 	}
-	reserved, err := model.TryReserveUserQuota(w.userId, amount)
+	buckets, reserved, err := model.TryReserveUserQuotaWithBuckets(w.userId, amount)
 	if err != nil {
 		return err
 	}
@@ -52,6 +61,44 @@ func (w *WalletFunding) PreConsume(amount int) error {
 		return ErrInsufficientWalletQuota
 	}
 	w.consumed = amount
+	w.consumedBuckets = buckets
+	return nil
+}
+
+// Debit debit quota without an availability check and record the buckets it
+// charged. A debit may leave the wallet in debt, mirroring DecreaseUserQuota.
+func (w *WalletFunding) Debit(quota int) error {
+	buckets, err := model.DebitUserQuota(w.userId, quota)
+	if err != nil {
+		return err
+	}
+	w.consumed += quota
+	w.consumedBuckets = append(w.consumedBuckets, buckets...)
+	return nil
+}
+
+// Credit refund quota into the given buckets and drop them from the recorded
+// split. With no recorded split it credits free quota, the same default as
+// IncreaseUserQuota.
+func (w *WalletFunding) Credit(quota int, buckets []model.UserQuotaBucket) error {
+	if quota <= 0 {
+		return nil
+	}
+	if len(buckets) == 0 {
+		if err := model.IncreaseUserQuota(w.userId, quota, false); err != nil {
+			return err
+		}
+		w.consumed -= quota
+		return nil
+	}
+	if total := userQuotaBucketsTotal(buckets); total != quota {
+		quota = total
+	}
+	if err := model.CreditUserQuotaBuckets(w.userId, buckets, quota); err != nil {
+		return err
+	}
+	w.consumed -= quota
+	w.consumedBuckets = removeUserQuotaBuckets(w.consumedBuckets, buckets)
 	return nil
 }
 
@@ -60,18 +107,84 @@ func (w *WalletFunding) Settle(delta int) error {
 		return nil
 	}
 	if delta > 0 {
-		return model.DecreaseUserQuota(w.userId, delta, false)
+		return w.Debit(delta)
 	}
-	return model.IncreaseUserQuota(w.userId, -delta, false)
+	refund := -delta
+	if len(w.consumedBuckets) == 0 {
+		return w.Credit(refund, nil)
+	}
+	return w.Credit(refund, takeUserQuotaBuckets(w.consumedBuckets, refund))
 }
 
 func (w *WalletFunding) Refund() error {
 	if w.consumed <= 0 {
 		return nil
 	}
-	// IncreaseUserQuota 是 quota += N 的非幂等操作，不能重试，否则会多退额度。
-	// 订阅的 RefundSubscriptionPreConsume 有 requestId 幂等保护所以可以重试。
-	return model.IncreaseUserQuota(w.userId, w.consumed, false)
+	if len(w.consumedBuckets) == 0 {
+		// CreditUserQuotaBuckets 是 quota += N 的非幂等操作，不能重试，否则会多退额度。
+		// 订阅的 RefundSubscriptionPreConsume 有 requestId 幂等保护所以可以重试。
+		return model.CreditUserQuotaBuckets(w.userId, []model.UserQuotaBucket{{Kind: model.UserQuotaFree, Amount: w.consumed}}, w.consumed)
+	}
+	return model.CreditUserQuotaBuckets(w.userId, w.consumedBuckets, w.consumed)
+}
+
+func userQuotaBucketsTotal(buckets []model.UserQuotaBucket) int {
+	total := 0
+	for _, bucket := range buckets {
+		total += bucket.Amount
+	}
+	return total
+}
+
+// mergeUserQuotaBuckets sums two paid/free splits into one.
+func mergeUserQuotaBuckets(a, b []model.UserQuotaBucket) []model.UserQuotaBucket {
+	result := make([]model.UserQuotaBucket, 0, len(a)+len(b))
+	result = append(result, a...)
+	result = append(result, b...)
+	return result
+}
+
+// takeUserQuotaBuckets selects up to amount from a recorded split. It takes
+// paid quota first so the remaining consumed split matches a free-first
+// split of the reduced cost.
+func takeUserQuotaBuckets(recorded []model.UserQuotaBucket, amount int) []model.UserQuotaBucket {
+	result := make([]model.UserQuotaBucket, 0, 2)
+	remaining := amount
+	for _, kind := range []string{model.UserQuotaPaid, model.UserQuotaFree} {
+		for _, bucket := range recorded {
+			if remaining <= 0 {
+				break
+			}
+			if bucket.Kind != kind {
+				continue
+			}
+			take := min(bucket.Amount, remaining)
+			if take > 0 {
+				result = append(result, model.UserQuotaBucket{Kind: kind, Amount: take})
+				remaining -= take
+			}
+		}
+	}
+	return result
+}
+
+func removeUserQuotaBuckets(recorded []model.UserQuotaBucket, refunded []model.UserQuotaBucket) []model.UserQuotaBucket {
+	if len(recorded) == 0 {
+		return recorded
+	}
+	result := make([]model.UserQuotaBucket, 0, len(recorded))
+	for _, bucket := range recorded {
+		remaining := bucket.Amount
+		for _, taken := range refunded {
+			if taken.Kind == bucket.Kind {
+				remaining -= taken.Amount
+			}
+		}
+		if remaining > 0 {
+			result = append(result, model.UserQuotaBucket{Kind: bucket.Kind, Amount: remaining})
+		}
+	}
+	return result
 }
 
 // ---------------------------------------------------------------------------
@@ -91,6 +204,7 @@ type SubscriptionFunding struct {
 	AmountUsedAfter int64
 	PlanId          int
 	PlanTitle       string
+	PlanType        string
 }
 
 func (s *SubscriptionFunding) Source() string { return BillingSourceSubscription }
@@ -110,6 +224,7 @@ func (s *SubscriptionFunding) PreConsume(_ int) error {
 	if planInfo, err := model.GetSubscriptionPlanInfoByUserSubscriptionId(res.UserSubscriptionId); err == nil && planInfo != nil {
 		s.PlanId = planInfo.PlanId
 		s.PlanTitle = planInfo.PlanTitle
+		s.PlanType = planInfo.PlanType
 	}
 	return nil
 }

@@ -53,6 +53,7 @@ import {
 } from '@/stores/system-config-store'
 
 import type { User } from '../../types'
+import { UserQuotaCell } from '../user-quota-cell'
 import { useUsersColumns } from '../users-columns'
 import { UsersProvider } from '../users-provider'
 import { UsersTable } from '../users-table'
@@ -214,6 +215,22 @@ it('preserves negative balances in details opened with the keyboard', async () =
   const detail = await screen.findByRole('dialog')
   expect(within(detail).getByText('-1')).toBeInTheDocument()
   expect(within(detail).getByText('2')).toBeInTheDocument()
+})
+
+it('breaks the balance into paid and free quota in the details popover', async () => {
+  render(
+    <I18nextProvider i18n={i18n}>
+      <UserQuotaCell remaining={1900} used={1100} paidQuota={900} freeQuota={1000} />
+    </I18nextProvider>
+  )
+  await userEvent.click(
+    screen.getByRole('button', { name: /Available Balance/ })
+  )
+  const detail = await screen.findByRole('dialog', { name: 'Quota ($)' })
+  expect(within(detail).getByText('Paid quota')).toBeInTheDocument()
+  expect(within(detail).getByText('Free quota')).toBeInTheDocument()
+  expect(within(detail).getByText('0.0018')).toBeInTheDocument()
+  expect(within(detail).getByText('0.002')).toBeInTheDocument()
 })
 
 it('shows the custom symbol only in the column header', () => {

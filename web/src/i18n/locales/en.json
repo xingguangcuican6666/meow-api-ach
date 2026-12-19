@@ -7619,6 +7619,10 @@
     "Thinking to Content by default": "Thinking to Content by default",
     "Initial value of the editable Thinking to Content switch": "Initial value of the editable Thinking to Content switch",
     "Search or type an address...": "Search or type an address...",
-    "Search or type a model...": "Search or type a model..."
+    "Search or type a model...": "Search or type a model...",
+    "Paid quota": "Paid quota",
+    "Free quota": "Free quota",
+    "Paid subscription": "Paid subscription",
+    "Free subscription": "Free subscription"
   }
 }

@@ -27,6 +27,8 @@ import { useSystemConfigStore } from '@/stores/system-config-store'
 type UserQuotaCellProps = {
   remaining: number
   used: number
+  paidQuota?: number
+  freeQuota?: number
 }
 
 export function UserQuotaCell(props: UserQuotaCellProps) {
@@ -42,6 +44,22 @@ export function UserQuotaCell(props: UserQuotaCellProps) {
   const formattedUsed = formatQuotaWithCurrency(props.used, {
     showSymbol: false,
   })
+  const details = [
+    { label: t('Available Balance'), value: formattedRemaining },
+    { label: t('Total Used'), value: formattedUsed },
+  ]
+  if (props.paidQuota !== undefined && props.freeQuota !== undefined) {
+    details.push(
+      {
+        label: t('Paid quota'),
+        value: formatQuotaWithCurrency(props.paidQuota, { showSymbol: false }),
+      },
+      {
+        label: t('Free quota'),
+        value: formatQuotaWithCurrency(props.freeQuota, { showSymbol: false }),
+      }
+    )
+  }
 
   return (
     <QuotaDetailsPopover
@@ -51,10 +69,7 @@ export function UserQuotaCell(props: UserQuotaCellProps) {
           ? `${t('Available Balance')} ${formattedRemaining}; ${t('Used amount')} ${formattedUsed}`
           : t('No Quota')
       }
-      details={[
-        { label: t('Available Balance'), value: formattedRemaining },
-        { label: t('Total Used'), value: formattedUsed },
-      ]}
+      details={details}
     >
       {hasQuota ? (
         <span className='grid min-w-0 grid-cols-1 gap-y-1 text-sm tabular-nums'>

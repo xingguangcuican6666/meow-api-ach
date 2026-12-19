@@ -7619,6 +7619,10 @@
     "Thinking to Content by default": "デフォルトで Thinking を Content に変換",
     "Initial value of the editable Thinking to Content switch": "編集可能な Thinking を Content に変換スイッチの初期値",
     "Search or type an address...": "アドレスを検索または入力...",
-    "Search or type a model...": "モデルを検索または入力..."
+    "Search or type a model...": "モデルを検索または入力...",
+    "Paid quota": "有料クォータ",
+    "Free quota": "無料クォータ",
+    "Paid subscription": "有料サブスクリプション",
+    "Free subscription": "無料サブスクリプション"
   }
 }

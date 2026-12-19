@@ -79,12 +79,16 @@ redis.call('HSET', KEYS[1],
 if ARGV[11] == '1' and redis.call('HEXISTS', KEYS[1], 'Quota') == 0 then
   redis.call('HSET', KEYS[1], 'Quota', ARGV[12])
 end
+if ARGV[11] == '1' and redis.call('HEXISTS', KEYS[1], 'PaidQuota') == 0 and redis.call('HEXISTS', KEYS[1], 'FreeQuota') == 0 then
+  redis.call('HSET', KEYS[1], 'PaidQuota', ARGV[14], 'FreeQuota', ARGV[15])
+end
 redis.call('EXPIRE', KEYS[1], ARGV[13])
 return 1`
 	result, err := common.RDB.Eval(context.Background(), script,
 		[]string{getUserCacheKey(user.Id), getUserAuthFenceKey(user.Id), getUserAuthVersionKey(user.Id)},
 		user.AuthVersion, user.Id, user.Group, user.Groups, user.Email, user.Status, user.Role,
 		user.Username, user.Setting, user.CacheSchema, includeQuotaArg, user.Quota, ttl,
+		user.PaidQuota, user.FreeQuota,
 	).Int()
 	if err != nil {
 		return err

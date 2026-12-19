@@ -961,6 +961,9 @@ func executeTaskSubmissionWith(
 	task.PrivateData.BillingSource = relayInfo.BillingSource
 	task.PrivateData.SubscriptionId = relayInfo.SubscriptionId
 	task.PrivateData.SubscriptionLimitRefs = relayInfo.SubscriptionLimitRefs
+	if relayInfo.Billing != nil {
+		task.PrivateData.WalletQuotaBuckets = relayInfo.Billing.GetWalletQuotaBuckets()
+	}
 	task.PrivateData.TokenId = relayInfo.TokenId
 	task.PrivateData.NodeName = common.NodeName
 	task.PrivateData.BillingContext = &model.TaskBillingContext{

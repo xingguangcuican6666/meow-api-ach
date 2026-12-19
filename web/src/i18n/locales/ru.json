@@ -7619,6 +7619,10 @@
     "Thinking to Content by default": "Thinking в Content по умолчанию",
     "Initial value of the editable Thinking to Content switch": "Начальное значение редактируемого переключателя Thinking в Content",
     "Search or type an address...": "Искать или ввести адрес...",
-    "Search or type a model...": "Искать или ввести модель..."
+    "Search or type a model...": "Искать или ввести модель...",
+    "Paid quota": "Платный лимит",
+    "Free quota": "Бесплатный лимит",
+    "Paid subscription": "Платная подписка",
+    "Free subscription": "Бесплатная подписка"
   }
 }
