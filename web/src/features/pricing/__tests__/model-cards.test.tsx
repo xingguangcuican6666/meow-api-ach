@@ -682,3 +682,34 @@ describe('model card usage metrics', () => {
     ).toBeNull()
   })
 })
+
+describe('model card group quota type', () => {
+  it('shows the selected group wallet quota type beside its name', () => {
+    render(
+      <ModelCard
+        model={pricingModel()}
+        onClick={vi.fn()}
+        selectedGroup='premium'
+        groupQuotaTypes={{ default: 'free', premium: 'paid' }}
+      />
+    )
+    expect(screen.getByText('Paid quota only')).toBeVisible()
+    expect(screen.queryByText('Free quota only')).not.toBeInTheDocument()
+  })
+
+  it('falls back to the first group and marks unconfigured groups free-first', () => {
+    const { rerender } = render(
+      <ModelCard
+        model={pricingModel()}
+        onClick={vi.fn()}
+        groupQuotaTypes={{ default: 'free', premium: 'paid' }}
+      />
+    )
+    expect(screen.getByText('Free quota only')).toBeVisible()
+
+    rerender(
+      <ModelCard model={pricingModel()} onClick={vi.fn()} groupQuotaTypes={{}} />
+    )
+    expect(screen.getByText('Free quota first')).toBeVisible()
+  })
+})

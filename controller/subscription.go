@@ -405,8 +405,9 @@ func AdminUpdateSubscriptionPlanStatus(c *gin.Context) {
 }
 
 type AdminBindSubscriptionRequest struct {
-	UserId int `json:"user_id"`
-	PlanId int `json:"plan_id"`
+	UserId int    `json:"user_id"`
+	PlanId int    `json:"plan_id"`
+	Type   string `json:"type"`
 }
 
 func AdminBindSubscription(c *gin.Context) {
@@ -419,7 +420,12 @@ func AdminBindSubscription(c *gin.Context) {
 		common.ApiErrorMsg(c, "参数错误")
 		return
 	}
-	msg, err := model.AdminBindSubscription(req.UserId, req.PlanId, "")
+	subType, ok := model.NormalizeSubscriptionType(req.Type)
+	if !ok {
+		common.ApiErrorMsg(c, "订阅类型无效")
+		return
+	}
+	msg, err := model.AdminBindSubscriptionWithType(req.UserId, req.PlanId, "", subType)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -448,7 +454,8 @@ func AdminListUserSubscriptions(c *gin.Context) {
 }
 
 type AdminCreateUserSubscriptionRequest struct {
-	PlanId int `json:"plan_id"`
+	PlanId int    `json:"plan_id"`
+	Type   string `json:"type"`
 }
 
 type AdminResetSubscriptionRequest struct {
@@ -525,7 +532,12 @@ func AdminCreateUserSubscription(c *gin.Context) {
 		common.ApiErrorMsg(c, "参数错误")
 		return
 	}
-	msg, err := model.AdminBindSubscription(userId, req.PlanId, "")
+	subType, ok := model.NormalizeSubscriptionType(req.Type)
+	if !ok {
+		common.ApiErrorMsg(c, "订阅类型无效")
+		return
+	}
+	msg, err := model.AdminBindSubscriptionWithType(userId, req.PlanId, "", subType)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -634,6 +646,39 @@ func AdminInvalidateUserSubscription(c *gin.Context) {
 	common.ApiSuccess(c, nil)
 }
 
+// AdminUpdateUserSubscriptionType changes whether a user subscription is paid
+// or free.
+func AdminUpdateUserSubscriptionType(c *gin.Context) {
+	subId, _ := strconv.Atoi(c.Param("id"))
+	if subId <= 0 {
+		common.ApiErrorMsg(c, "无效的订阅ID")
+		return
+	}
+	var req struct {
+		Type string `json:"type"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.ApiErrorMsg(c, "参数错误")
+		return
+	}
+	subType, ok := model.NormalizeSubscriptionType(req.Type)
+	if !ok || subType == "" {
+		common.ApiErrorMsg(c, "订阅类型无效")
+		return
+	}
+	previous, err := model.AdminUpdateUserSubscriptionType(subId, subType)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	recordManageAudit(c, "subscription.type_update", map[string]any{
+		"subscription_id": subId,
+		"from":            previous,
+		"to":              subType,
+	})
+	common.ApiSuccess(c, nil)
+}
+
 // AdminDeleteUserSubscription hard-deletes a user subscription.
 func AdminDeleteUserSubscription(c *gin.Context) {
 	subId, _ := strconv.Atoi(c.Param("id"))
@@ -675,6 +720,9 @@ func AdminListSubscriptions(c *gin.Context) {
 	if planId, err := strconv.Atoi(c.Query("plan_id")); err == nil {
 		filter.PlanId = planId
 	}
+	if subType, ok := model.NormalizeSubscriptionType(c.Query("type")); ok {
+		filter.Type = subType
+	}
 
 	pageInfo := common.GetPageQuery(c)
 	items, total, err := model.ListUserSubscriptions(filter, pageInfo)
@@ -692,8 +740,9 @@ type AdminBatchSubscriptionIdsRequest struct {
 }
 
 type AdminBatchGrantSubscriptionRequest struct {
-	UserIds []int `json:"user_ids"`
-	PlanId  int   `json:"plan_id"`
+	UserIds []int  `json:"user_ids"`
+	PlanId  int    `json:"plan_id"`
+	Type    string `json:"type"`
 }
 
 type AdminBatchResetSubscriptionRequest struct {
@@ -800,12 +849,18 @@ func AdminBatchGrantSubscription(c *gin.Context) {
 		common.ApiErrorMsg(c, "参数错误")
 		return
 	}
-	result, err := model.BatchGrantSubscriptionToUsers(req.UserIds, req.PlanId)
+	subType, ok := model.NormalizeSubscriptionType(req.Type)
+	if !ok {
+		common.ApiErrorMsg(c, "订阅类型无效")
+		return
+	}
+	result, err := model.BatchGrantSubscriptionToUsersWithType(req.UserIds, req.PlanId, subType)
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
 	respondSubscriptionBatch(c, "subscription.batch_grant", result, req.UserIds, map[string]any{
-		"plan_id": req.PlanId,
+		"plan_id":  req.PlanId,
+		"sub_type": subType,
 	})
 }

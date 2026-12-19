@@ -81,6 +81,12 @@ func GetPricing(c *gin.Context) {
 			delete(groupRatio, group)
 		}
 	}
+	groupQuotaTypes := map[string]string{}
+	for group, quotaType := range ratio_setting.GetGroupQuotaTypesCopy(nil) {
+		if _, ok := usableGroup[group]; ok {
+			groupQuotaTypes[group] = quotaType
+		}
+	}
 
 	c.Header("Cache-Control", "private, no-store")
 	c.JSON(200, gin.H{
@@ -88,6 +94,7 @@ func GetPricing(c *gin.Context) {
 		"data":               pricing,
 		"vendors":            model.GetVendors(),
 		"group_ratio":        groupRatio,
+		"group_quota_types":  groupQuotaTypes,
 		"usable_group":       usableGroup,
 		"supported_endpoint": model.GetSupportedEndpointMap(),
 		"auto_groups":        slices.DeleteFunc(service.GetUserAutoGroup(group), operation_setting.IsBYOKGroup),

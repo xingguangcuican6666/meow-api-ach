@@ -23,8 +23,24 @@ type UserQuotaAdjustment struct {
 	After    int
 }
 
+// AdjustUserQuota adjusts the wallet total. An increase is granted to the free
+// bucket and a decrease is taken free-first, so the operator only controls the
+// total.
 func AdjustUserQuota(userID, operatorRole int, mode string, value int) (*UserQuotaAdjustment, error) {
+	return AdjustUserQuotaByKind(userID, operatorRole, mode, value, "")
+}
+
+// AdjustUserQuotaByKind adjusts the wallet total while targeting one quota
+// bucket. kind is "" (default free bucket / free-first split), UserQuotaPaid
+// or UserQuotaFree. For add/subtract the whole change lands in the selected
+// bucket; for override the delta from the current total is applied to the
+// selected bucket so users.quota always equals paid + free.
+func AdjustUserQuotaByKind(userID, operatorRole int, mode string, value int, kind string) (*UserQuotaAdjustment, error) {
 	if userID <= 0 || (mode != "add" && mode != "subtract" && mode != "override") {
+		return nil, ErrInvalidUserQuotaAdjustment
+	}
+	kind, ok := normalizeUserQuotaKind(kind)
+	if !ok {
 		return nil, ErrInvalidUserQuotaAdjustment
 	}
 	if mode != "override" && value <= 0 {
@@ -54,6 +70,19 @@ func AdjustUserQuota(userID, operatorRole int, mode string, value int) (*UserQuo
 			quota = decimal.NewFromInt(int64(user.Quota)).Add(quota)
 		case "subtract":
 			quota = decimal.NewFromInt(int64(user.Quota)).Sub(quota)
+		case "override":
+			// With a bucket selected, override replaces that bucket's amount and
+			// keeps the other bucket, so the total is their sum.
+			if kind == UserQuotaPaid || kind == UserQuotaFree {
+				paid := decimal.NewFromInt(int64(user.PaidQuota))
+				free := decimal.NewFromInt(int64(user.FreeQuota))
+				if kind == UserQuotaPaid {
+					paid = decimal.NewFromInt(int64(value))
+				} else {
+					free = decimal.NewFromInt(int64(value))
+				}
+				quota = paid.Add(free)
+			}
 		}
 		after, err := common.WalletQuotaFromDecimalStrict(quota)
 		if err != nil {
@@ -62,11 +91,19 @@ func AdjustUserQuota(userID, operatorRole int, mode string, value int) (*UserQuo
 		// An unchanged override is a successful operation, including on MySQL
 		// configurations that count only changed rows in RowsAffected.
 		if after != user.Quota {
-			// Manual adjustments are free quota: an increase is granted to the
-			// free bucket, a decrease is taken free-first, and both keep
-			// users.quota equal to paid + free.
 			delta := after - user.Quota
-			if delta > 0 {
+			if kind == UserQuotaPaid || kind == UserQuotaFree {
+				if delta > 0 {
+					cacheBuckets = []UserQuotaBucket{{Kind: kind, Amount: delta}}
+					cacheSign = 1
+				} else {
+					cacheBuckets = []UserQuotaBucket{{Kind: kind, Amount: -delta}}
+					cacheSign = -1
+				}
+			} else if delta > 0 {
+				// Manual adjustments are free quota: an increase is granted to the
+				// free bucket, a decrease is taken free-first, and both keep
+				// users.quota equal to paid + free.
 				cacheBuckets = []UserQuotaBucket{{Kind: UserQuotaFree, Amount: delta}}
 				cacheSign = 1
 			} else {

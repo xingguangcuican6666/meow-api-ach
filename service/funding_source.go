@@ -36,6 +36,9 @@ var ErrInsufficientWalletQuota = errors.New("wallet quota insufficient")
 type WalletFunding struct {
 	userId   int
 	consumed int // 实际预扣的用户额度
+	// kind restricts wallet spending to one bucket ("paid" / "free") for groups
+	// configured with a quota type; empty keeps the free-first split.
+	kind string
 	// consumedBuckets records which wallet buckets funded the reservation
 	// (free quota first), so a refund restores exactly the same buckets.
 	consumedBuckets []model.UserQuotaBucket
@@ -53,7 +56,7 @@ func (w *WalletFunding) PreConsume(amount int) error {
 	if amount <= 0 {
 		return nil
 	}
-	buckets, reserved, err := model.TryReserveUserQuotaWithBuckets(w.userId, amount)
+	buckets, reserved, err := model.TryReserveUserQuotaWithBucketsKind(w.userId, amount, w.kind)
 	if err != nil {
 		return err
 	}
@@ -68,7 +71,7 @@ func (w *WalletFunding) PreConsume(amount int) error {
 // Debit debit quota without an availability check and record the buckets it
 // charged. A debit may leave the wallet in debt, mirroring DecreaseUserQuota.
 func (w *WalletFunding) Debit(quota int) error {
-	buckets, err := model.DebitUserQuota(w.userId, quota)
+	buckets, err := model.DebitUserQuotaWithKind(w.userId, quota, w.kind)
 	if err != nil {
 		return err
 	}

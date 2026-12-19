@@ -208,6 +208,7 @@ export interface SubscriptionBatchResult {
 export interface BatchGrantSubscriptionsRequest {
   user_ids: number[]
   plan_id: number
+  type?: 'paid' | 'free'
 }
 
 export interface BatchResetSubscriptionsRequest {
@@ -259,6 +260,7 @@ export interface SubscriptionPayResponse {
 
 export interface CreateUserSubscriptionRequest {
   plan_id: number
+  type?: 'paid' | 'free'
 }
 
 export interface ResetUserSubscriptionsRequest {

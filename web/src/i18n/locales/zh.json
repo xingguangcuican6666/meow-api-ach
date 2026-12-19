@@ -7623,6 +7623,26 @@
     "Paid quota": "付费额度",
     "Free quota": "免费额度",
     "Paid subscription": "付费订阅",
-    "Free subscription": "免费订阅"
+    "Free subscription": "免费订阅",
+    "Paid and free quota combined": "付费与免费额度合计",
+    "Added by top-up and paid subscription grants": "来自充值及付费订阅发放",
+    "Granted by check-in and admin rewards": "来自签到及管理员奖励",
+    "No paid subscriptions": "暂无付费订阅",
+    "No free subscriptions": "暂无免费订阅",
+    "Paid quota only": "仅付费额度",
+    "Free quota only": "仅免费额度",
+    "Free quota first": "免费额度优先",
+    "Paid only": "仅付费",
+    "Free only": "仅免费",
+    "Quota type": "额度类型",
+    "Group quota types": "分组额度类型",
+    "JSON map of group → wallet quota type the group spends: \"paid\" uses only paid quota and \"free\" only free quota. Groups not listed spend free quota first, then paid quota.": "分组 → 钱包额度类型的 JSON，用于限定该分组消耗哪类额度：\"paid\" 仅用付费额度，\"free\" 仅用免费额度。未列出的分组优先使用免费额度，再使用付费额度。",
+    "Default (automatic)": "默认（自动）",
+    "Grants go to free quota; deductions take free quota first.": "发放计入免费额度；扣减时优先扣免费额度。",
+    "Only the selected quota type is changed.": "仅调整所选类型的额度。",
+    "Subscription type": "订阅类型",
+    "Subscription type updated": "订阅类型已更新",
+    "Change to free subscription": "改为免费订阅",
+    "Change to paid subscription": "改为付费订阅"
   }
 }

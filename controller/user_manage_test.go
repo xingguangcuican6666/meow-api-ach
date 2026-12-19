@@ -693,3 +693,81 @@ func TestEnforcePendingBansLiftsFixedAndBansOverdue(t *testing.T) {
 	assert.Equal(t, common.UserStatusEnabled, reloadedPending.Status)
 	assert.Greater(t, reloadedPending.PendingBanDeadline, now, "an unfinished fix inside the grace period changes nothing")
 }
+
+func TestManageUserQuotaBucketSelector(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode, quotaType string
+		value, paid, free     int
+		wantPaid, wantFree    int
+	}{
+		{"add_paid", "add", "paid", 500, 1000, 300, 1500, 300},
+		{"add_free", "add", "free", 500, 1000, 300, 1000, 800},
+		{"subtract_paid", "subtract", "paid", 400, 1000, 300, 600, 300},
+		{"subtract_free", "subtract", "free", 200, 1000, 300, 1000, 100},
+		{"override_paid", "override", "paid", 700, 1000, 300, 700, 300},
+		{"override_free", "override", "free", 0, 1000, 300, 1000, 0},
+		{"override_default_keeps_total", "override", "", 800, 1000, 300, 800, 0},
+		{"add_default_grants_free", "add", "", 500, 1000, 300, 1000, 800},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupManageUserTestDB(t)
+			user := model.User{Username: "bucket-target", Role: common.RoleCommonUser, Quota: tc.paid + tc.free, PaidQuota: tc.paid, FreeQuota: tc.free, AffCode: "bucket-target-aff"}
+			require.NoError(t, db.Create(&user).Error)
+			createQuotaTestOperator(t, db, common.RoleRootUser)
+
+			body := fmt.Sprintf(`{"id":%d,"action":"add_quota","mode":%q,"value":%d,"quota_type":%q}`, user.Id, tc.mode, tc.value, tc.quotaType)
+			recorder := performManageUserRequest(t, body)
+			assert.Equal(t, http.StatusOK, recorder.Code)
+			require.Contains(t, recorder.Body.String(), `"success":true`)
+
+			require.NoError(t, db.First(&user, user.Id).Error)
+			assert.Equal(t, tc.wantPaid, user.PaidQuota, "paid bucket")
+			assert.Equal(t, tc.wantFree, user.FreeQuota, "free bucket")
+			assert.Equal(t, tc.wantPaid+tc.wantFree, user.Quota, "total is paid + free")
+
+			logs, total, err := model.GetAllLogs(model.LogTypeTopup, 0, 0, "", "", "", 0, 20, 0, "", "", "")
+			require.NoError(t, err)
+			require.EqualValues(t, 1, total)
+			require.Len(t, logs, 1)
+			var other model.AuditOther
+			require.NoError(t, common.UnmarshalJsonStr(logs[0].Other, &other))
+			require.NotNil(t, other.Op)
+			params, err := common.Marshal(other.Op.Params)
+			require.NoError(t, err)
+			var decoded map[string]any
+			require.NoError(t, common.Unmarshal(params, &decoded))
+			if tc.quotaType == "" {
+				assert.NotContains(t, decoded, "quota_type", "an automatic adjustment records no bucket")
+			} else {
+				assert.Equal(t, tc.quotaType, decoded["quota_type"])
+			}
+		})
+	}
+}
+
+func TestManageUserQuotaRejectsUnknownBucket(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	user := model.User{Username: "bucket-invalid", Role: common.RoleCommonUser, Quota: 1000, PaidQuota: 700, FreeQuota: 300, AffCode: "bucket-invalid-aff"}
+	require.NoError(t, db.Create(&user).Error)
+	createQuotaTestOperator(t, db, common.RoleRootUser)
+
+	recorder := performManageUserRequest(t, fmt.Sprintf(`{"id":%d,"action":"add_quota","mode":"add","value":10,"quota_type":"vip"}`, user.Id))
+	assert.Contains(t, recorder.Body.String(), `"success":false`)
+	require.NoError(t, db.First(&user, user.Id).Error)
+	assert.Equal(t, 1000, user.Quota)
+	assert.Equal(t, 700, user.PaidQuota)
+	assert.Equal(t, 300, user.FreeQuota)
+
+	var audits []model.AuditLog
+	require.NoError(t, model.LOG_DB.Find(&audits).Error)
+	require.Len(t, audits, 1)
+	assert.False(t, audits[0].Success)
+	params, err := common.Marshal(audits[0].Other.Op.Params)
+	require.NoError(t, err)
+	assert.NotContains(t, string(params), `"quota_type"`, "an invalid bucket is not echoed as if it had been applied")
+	assert.Contains(t, string(params), "invalid_parameters")
+
+	var count int64
+	require.NoError(t, model.LOG_DB.Model(&model.Log{}).Count(&count).Error)
+	assert.Zero(t, count)
+}

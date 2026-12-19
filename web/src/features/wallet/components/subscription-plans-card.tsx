@@ -21,7 +21,6 @@ import { useState, useEffect, useMemo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-import { RelayQuota } from '@/components/relay-ui/elements'
 import {
   StatusBadge,
   dotColorMap,
@@ -46,7 +45,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import { useIsRelayUi } from '@/context/console-mode-provider'
 import {
   getPublicPlans,
   getSelfSubscriptionFull,
@@ -109,7 +107,6 @@ export function SubscriptionPlansCard({
   onPurchaseSuccess,
 }: SubscriptionPlansCardProps) {
   const { t } = useTranslation()
-  const isRelay = useIsRelayUi()
 
   const [plans, setPlans] = useState<PlanRecord[]>([])
   const [activeSubscriptions, setActiveSubscriptions] = useState<
@@ -406,8 +403,42 @@ export function SubscriptionPlansCard({
           {hasAny && (
             <>
               <Separator className='my-3' />
-              <div className='max-h-64 space-y-3 overflow-y-auto pr-1'>
-                {allSubscriptions.map((sub) => {
+              {(
+                [
+                  {
+                    key: 'paid',
+                    label: t('Paid subscription'),
+                    subs: allSubscriptions.filter(
+                      (sub) => sub.subscription?.type === 'paid'
+                    ),
+                  },
+                  {
+                    key: 'free',
+                    label: t('Free subscription'),
+                    subs: allSubscriptions.filter(
+                      (sub) => sub.subscription?.type !== 'paid'
+                    ),
+                  },
+                ] as const
+              ).map((group) => (
+                <div key={group.key} className='mt-3 first:mt-0'>
+                  <div className='flex items-center justify-between gap-2'>
+                    <span className='text-muted-foreground text-xs font-semibold tracking-wider uppercase'>
+                      {group.label}
+                    </span>
+                    <span className='text-muted-foreground text-xs tabular-nums'>
+                      {group.subs.length}
+                    </span>
+                  </div>
+                  {group.subs.length === 0 ? (
+                    <p className='text-muted-foreground/60 mt-1 text-xs'>
+                      {group.key === 'paid'
+                        ? t('No paid subscriptions')
+                        : t('No free subscriptions')}
+                    </p>
+                  ) : (
+                    <div className='mt-2 max-h-64 space-y-3 overflow-y-auto pr-1'>
+                      {group.subs.map((sub) => {
                   const subscription = sub.subscription
                   const totalAmount = Number(subscription?.amount_total || 0)
                   const usedAmount = Number(subscription?.amount_used || 0)
@@ -503,48 +534,36 @@ export function SubscriptionPlansCard({
                           className='mt-1 text-xs'
                         />
                       )}
-                      {isRelay ? (
-                        <div className='mt-2'>
-                          <RelayQuota
-                            used={usedAmount}
-                            limit={totalAmount}
-                            label={t('Total Quota')}
-                          />
-                        </div>
-                      ) : (
-                        <>
-                          <div className='text-muted-foreground mt-1'>
-                            {t('Total Quota')}:{' '}
-                            {totalAmount > 0 ? (
-                              <Tooltip>
-                                <TooltipTrigger
-                                  render={<span className='cursor-help' />}
-                                >
-                                  {formatQuota(usedAmount)}/
-                                  {formatQuota(totalAmount)} · {t('Remaining')}{' '}
-                                  {formatQuota(remainAmount)}
-                                </TooltipTrigger>
-                                <TooltipContent>
-                                  {t('Raw Quota')}: {usedAmount}/{totalAmount} ·{' '}
-                                  {t('Remaining')} {remainAmount}
-                                </TooltipContent>
-                              </Tooltip>
-                            ) : (
-                              t('Unlimited')
-                            )}
-                            {totalAmount > 0 && (
-                              <span className='ml-2'>
-                                {t('Used')} {usagePercent}%
-                              </span>
-                            )}
-                          </div>
-                          {totalAmount > 0 && isActive && (
-                            <Progress
-                              value={usagePercent}
-                              className='mt-2 h-1.5'
-                            />
-                          )}
-                        </>
+                      <div className='text-muted-foreground mt-1'>
+                        {t('Total Quota')}:{' '}
+                        {totalAmount > 0 ? (
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={<span className='cursor-help' />}
+                            >
+                              {formatQuota(usedAmount)}/
+                              {formatQuota(totalAmount)} · {t('Remaining')}{' '}
+                              {formatQuota(remainAmount)}
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              {t('Raw Quota')}: {usedAmount}/{totalAmount} ·{' '}
+                              {t('Remaining')} {remainAmount}
+                            </TooltipContent>
+                          </Tooltip>
+                        ) : (
+                          t('Unlimited')
+                        )}
+                        {totalAmount > 0 && (
+                          <span className='ml-2'>
+                            {t('Used')} {usagePercent}%
+                          </span>
+                        )}
+                      </div>
+                      {totalAmount > 0 && isActive && (
+                        <Progress
+                          value={usagePercent}
+                          className='mt-2 h-1.5'
+                        />
                       )}
                       {isActive && (sub.quota_limits?.length ?? 0) > 0 && (
                         <div className='mt-2 space-y-1.5'>
@@ -597,8 +616,11 @@ export function SubscriptionPlansCard({
                       )}
                     </div>
                   )
-                })}
-              </div>
+                      })}
+                    </div>
+                  )}
+                </div>
+              ))}
             </>
           )}
 

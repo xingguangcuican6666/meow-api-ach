@@ -128,6 +128,7 @@ export type PricingData = {
   vendors: PricingVendor[]
   group_ratio: Record<string, number>
   usable_group: Record<string, { desc: string; ratio: number }>
+  group_quota_types?: Record<string, string>
   supported_endpoint: Record<string, string>
   auto_groups: string[]
 }

@@ -3,6 +3,7 @@ package controller
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
@@ -11,12 +12,32 @@ import (
 	"gorm.io/gorm"
 )
 
+// normalizeQuotaAdjustType validates the optional quota bucket selector of a
+// manual quota adjustment. An empty value keeps the default (free bucket on
+// grant, free-first on deduction).
+func normalizeQuotaAdjustType(value string) (string, bool) {
+	switch strings.TrimSpace(value) {
+	case "":
+		return "", true
+	case model.UserQuotaPaid:
+		return model.UserQuotaPaid, true
+	case model.UserQuotaFree:
+		return model.UserQuotaFree, true
+	default:
+		return "", false
+	}
+}
+
 func manageUserQuota(c *gin.Context, req ManageRequest) {
 	action := "generic"
+	quotaType, quotaTypeOK := normalizeQuotaAdjustType(req.QuotaType)
 	params := model.AuditFields{
 		"target_user_id":  req.Id,
 		"mode":            req.Mode,
 		"requested_quota": req.Value,
+	}
+	if quotaType != "" {
+		params["quota_type"] = quotaType
 	}
 	switch req.Mode {
 	case "add":
@@ -44,7 +65,13 @@ func manageUserQuota(c *gin.Context, req ManageRequest) {
 		markAuditLogged(c)
 	}()
 
-	adjustment, err := model.AdjustUserQuota(req.Id, c.GetInt("role"), req.Mode, req.Value)
+	var adjustment *model.UserQuotaAdjustment
+	var err error
+	if !quotaTypeOK {
+		err = model.ErrInvalidUserQuotaAdjustment
+	} else {
+		adjustment, err = model.AdjustUserQuotaByKind(req.Id, c.GetInt("role"), req.Mode, req.Value, quotaType)
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, model.ErrInvalidUserQuotaAdjustment):

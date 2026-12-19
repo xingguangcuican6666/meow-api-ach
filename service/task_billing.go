@@ -119,7 +119,8 @@ func taskAdjustFunding(task *model.Task, delta int) error {
 		return model.PostConsumeUserSubscriptionDeltaWithLimits(task.PrivateData.SubscriptionId, int64(delta), task.PrivateData.SubscriptionLimitRefs)
 	}
 	if delta > 0 {
-		buckets, err := model.DebitUserQuota(task.UserId, delta)
+		walletKind := ratio_setting.GetGroupQuotaType(task.Group)
+		buckets, err := model.DebitUserQuotaWithKind(task.UserId, delta, walletKind)
 		if err != nil {
 			return err
 		}

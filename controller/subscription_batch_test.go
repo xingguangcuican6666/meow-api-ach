@@ -440,3 +440,92 @@ func TestSubscriptionBatchEndpointsRequireAdmin(t *testing.T) {
 	require.NoError(t, logDB.Where("category = ?", model.AuditCategoryOperation).Find(&events).Error)
 	assert.Empty(t, events, "a rejected caller leaves no operation audit entry")
 }
+
+// TestAdminUpdateUserSubscriptionTypeEndpoint covers the paid/free switch an
+// administrator applies to an existing subscription: the stored plan_type, the
+// audit entry, and the refusals for an unknown or missing subscription.
+func TestAdminUpdateUserSubscriptionTypeEndpoint(t *testing.T) {
+	db, logDB, _ := openSubscriptionBatchTestDBs(t, "sqlite")
+
+	token := "subscription-type-audit-token"
+	admin := model.User{
+		Username: "subscription-type-admin", Password: "unused",
+		Role: common.RoleAdminUser, Status: common.UserStatusEnabled,
+		Group: "default", AccessToken: &token,
+	}
+	require.NoError(t, db.Create(&admin).Error)
+	owner := model.User{
+		Username: "subscription-type-owner", Password: "unused", AffCode: "subscription-type-owner-aff",
+		Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "default",
+	}
+	require.NoError(t, db.Create(&owner).Error)
+	plan := model.SubscriptionPlan{
+		Title: "Type plan", PriceAmount: 0,
+		DurationUnit: model.SubscriptionDurationMonth, DurationValue: 1,
+		TotalAmount: 1000, QuotaResetPeriod: model.SubscriptionResetNever,
+	}
+	require.NoError(t, db.Create(&plan).Error)
+	sub := model.UserSubscription{
+		UserId: owner.Id, PlanId: plan.Id, Status: "active",
+		StartTime: 1, EndTime: 3600, AmountTotal: 1000, AmountUsed: 0, Type: model.SubscriptionTypeFree,
+	}
+	require.NoError(t, db.Create(&sub).Error)
+
+	router := gin.New()
+	router.Use(middleware.RequestId())
+	group := router.Group("/api/subscription/admin")
+	group.Use(middleware.AdminAuth())
+	group.PUT("/user_subscriptions/:id/type", AdminUpdateUserSubscriptionType)
+
+	put := func(id int, body string) (*httptest.ResponseRecorder, map[string]any) {
+		t.Helper()
+		response := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/subscription/admin/user_subscriptions/%d/type", id), bytes.NewBufferString(body))
+		request.Header.Set("Authorization", "Bearer "+token)
+		router.ServeHTTP(response, request)
+		var decoded map[string]any
+		require.NoError(t, common.Unmarshal(response.Body.Bytes(), &decoded))
+		return response, decoded
+	}
+
+	response, decoded := put(sub.Id, `{"type":"paid"}`)
+	require.Equal(t, true, decoded["success"])
+	var stored model.UserSubscription
+	require.NoError(t, db.First(&stored, sub.Id).Error)
+	assert.Equal(t, model.SubscriptionTypePaid, stored.Type)
+
+	var events []model.AuditLog
+	require.NoError(t, logDB.Where(
+		"request_id = ? AND category = ?",
+		response.Header().Get(common.RequestIdKey), model.AuditCategoryOperation,
+	).Find(&events).Error)
+	require.Len(t, events, 1)
+	assert.Equal(t, "subscription.type_update", events[0].Action)
+	assert.True(t, events[0].Success)
+	encoded, err := common.Marshal(events[0].Other.Op.Params)
+	require.NoError(t, err)
+	var params struct {
+		SubscriptionId int    `json:"subscription_id"`
+		From           string `json:"from"`
+		To             string `json:"to"`
+	}
+	require.NoError(t, common.Unmarshal(encoded, &params))
+	assert.Equal(t, sub.Id, params.SubscriptionId)
+	assert.Equal(t, model.SubscriptionTypeFree, params.From)
+	assert.Equal(t, model.SubscriptionTypePaid, params.To)
+
+	// Unknown types and unknown subscriptions are refused without a change.
+	_, decoded = put(sub.Id, `{"type":"vip"}`)
+	assert.Equal(t, false, decoded["success"])
+	_, decoded = put(sub.Id, `{"type":""}`)
+	assert.Equal(t, false, decoded["success"])
+	_, decoded = put(999999, `{"type":"free"}`)
+	assert.Equal(t, false, decoded["success"])
+	require.NoError(t, db.First(&stored, sub.Id).Error)
+	assert.Equal(t, model.SubscriptionTypePaid, stored.Type, "a refused request leaves the type untouched")
+
+	_, decoded = put(sub.Id, `{"type":"free"}`)
+	require.Equal(t, true, decoded["success"])
+	require.NoError(t, db.First(&stored, sub.Id).Error)
+	assert.Equal(t, model.SubscriptionTypeFree, stored.Type)
+}

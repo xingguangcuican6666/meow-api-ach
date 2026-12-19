@@ -47,6 +47,7 @@ export function Pricing() {
     vendors,
     groupRatio,
     usableGroup,
+    groupQuotaTypes,
     endpointMap,
     autoGroups,
     isLoading,
@@ -131,6 +132,7 @@ export function Pricing() {
           tokenUnit={tokenUnit}
           showRechargePrice={showRechargePrice}
           selectedGroup={groupFilter}
+          groupQuotaTypes={groupQuotaTypes}
         />
       )
     }
@@ -143,6 +145,7 @@ export function Pricing() {
         tokenUnit={tokenUnit}
         showRechargePrice={showRechargePrice}
         selectedGroup={groupFilter}
+        groupQuotaTypes={groupQuotaTypes}
         onModelClick={handleModelClick}
       />
     )
@@ -217,6 +220,7 @@ export function Pricing() {
               vendors={vendors || []}
               groups={availableGroups}
               groupRatios={groupRatio}
+              groupQuotaTypes={groupQuotaTypes}
               tags={availableTags}
               models={models || []}
               hasActiveFilters={hasActiveFilters}
@@ -249,6 +253,7 @@ export function Pricing() {
                 vendors={vendors || []}
                 groups={availableGroups}
                 groupRatios={groupRatio}
+                groupQuotaTypes={groupQuotaTypes}
                 tags={availableTags}
                 models={models || []}
                 hasActiveFilters={hasActiveFilters}
@@ -269,6 +274,7 @@ export function Pricing() {
               model={selectedModel}
               groupRatio={groupRatio || {}}
               usableGroup={usableGroup || {}}
+              groupQuotaTypes={groupQuotaTypes || {}}
               endpointMap={
                 (endpointMap as Record<
                   string,

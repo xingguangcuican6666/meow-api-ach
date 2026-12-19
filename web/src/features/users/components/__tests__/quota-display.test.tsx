@@ -120,6 +120,38 @@ function QuotaTable(props: { remaining: number; used: number }) {
   )
 }
 
+// jsdom does not define SVGGeometryElement; animated SVG indicators read it
+// through instanceof and would throw while rendering.
+if (typeof globalThis.SVGGeometryElement === 'undefined') {
+  Object.defineProperty(globalThis, 'SVGGeometryElement', {
+    configurable: true,
+    value: class SVGGeometryElement extends SVGElement {},
+  })
+}
+// jsdom lacks the Web Animations API, which the animated control indicators
+// used by the quota dialog read while rendering.
+if (typeof Element.prototype.getAnimations !== 'function') {
+  const finishedAnimation = () =>
+    ({
+      id: '',
+      playState: 'finished',
+      finished: Promise.resolve(),
+      effect: null,
+      cancel: () => undefined,
+      play: () => undefined,
+      finish: () => undefined,
+      pause: () => undefined,
+    }) as unknown as Animation
+  Object.defineProperty(Element.prototype, 'getAnimations', {
+    configurable: true,
+    value: () => [],
+  })
+  Object.defineProperty(Element.prototype, 'animate', {
+    configurable: true,
+    value: () => finishedAnimation(),
+  })
+}
+
 beforeEach(() => {
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
   useSystemConfigStore
@@ -451,4 +483,70 @@ it('labels raw quota mode as tokens without introducing a currency symbol', () =
   expect(
     within(screen.getAllByRole('cell')[0]).getByText('200')
   ).toBeInTheDocument()
+})
+
+it('sends the selected wallet bucket with a manual quota adjustment', async () => {
+  const post = vi.spyOn(api, 'post').mockResolvedValue({
+    data: { success: true, message: '' },
+  } as never)
+  const onSuccess = vi.fn()
+  const { UserQuotaDialog } = await import('../user-quota-dialog')
+  render(
+    <I18nextProvider i18n={i18n}>
+      <UserQuotaDialog
+        open
+        onOpenChange={vi.fn()}
+        userId={42}
+        currentQuota={1000}
+        currentPaidQuota={700}
+        currentFreeQuota={300}
+        onSuccess={onSuccess}
+      />
+    </I18nextProvider>
+  )
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('combobox', { name: 'Quota type' }))
+  await user.click(await screen.findByRole('option', { name: 'Paid quota' }))
+  await user.type(screen.getByRole('spinbutton'), '1')
+  await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+  expect(post).toHaveBeenCalledWith(
+    '/api/user/manage',
+    expect.objectContaining({
+      id: 42,
+      action: 'add_quota',
+      mode: 'add',
+      quota_type: 'paid',
+    })
+  )
+  expect(onSuccess).toHaveBeenCalled()
+  post.mockRestore()
+})
+
+it('omits the bucket for the automatic default', async () => {
+  const post = vi.spyOn(api, 'post').mockResolvedValue({
+    data: { success: true, message: '' },
+  } as never)
+  const { UserQuotaDialog } = await import('../user-quota-dialog')
+  render(
+    <I18nextProvider i18n={i18n}>
+      <UserQuotaDialog
+        open
+        onOpenChange={vi.fn()}
+        userId={43}
+        currentQuota={1000}
+        onSuccess={vi.fn()}
+      />
+    </I18nextProvider>
+  )
+  const user = userEvent.setup()
+  await user.type(screen.getByRole('spinbutton'), '1')
+  await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+  // The key may be serialized as undefined; only a concrete bucket matters.
+  const payload = post.mock.calls[0][1] as Record<string, unknown>
+  expect(payload.quota_type).toBeUndefined()
+  post.mockRestore()
 })

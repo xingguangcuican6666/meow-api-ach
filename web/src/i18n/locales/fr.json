@@ -7623,6 +7623,26 @@
     "Paid quota": "Quota payant",
     "Free quota": "Quota gratuit",
     "Paid subscription": "Abonnement payant",
-    "Free subscription": "Abonnement gratuit"
+    "Free subscription": "Abonnement gratuit",
+    "Paid and free quota combined": "Quota payant et gratuit combinés",
+    "Added by top-up and paid subscription grants": "Ajouté par recharge et abonnements payants",
+    "Granted by check-in and admin rewards": "Accordé par les check-ins et les récompenses administrateur",
+    "No paid subscriptions": "Aucun abonnement payant",
+    "No free subscriptions": "Aucun abonnement gratuit",
+    "Paid quota only": "Quota payant uniquement",
+    "Free quota only": "Quota gratuit uniquement",
+    "Free quota first": "Quota gratuit d'abord",
+    "Paid only": "Payant seul",
+    "Free only": "Gratuit seul",
+    "Quota type": "Type de quota",
+    "Group quota types": "Types de quota par groupe",
+    "JSON map of group → wallet quota type the group spends: \"paid\" uses only paid quota and \"free\" only free quota. Groups not listed spend free quota first, then paid quota.": "Correspondance JSON groupe → type de quota du portefeuille consommé : \"paid\" n'utilise que le quota payant, \"free\" que le quota gratuit. Les groupes non listés consomment d'abord le quota gratuit puis le payant.",
+    "Default (automatic)": "Par défaut (automatique)",
+    "Grants go to free quota; deductions take free quota first.": "Les ajouts vont au quota gratuit ; les déductions prennent d'abord le quota gratuit.",
+    "Only the selected quota type is changed.": "Seul le type de quota sélectionné est modifié.",
+    "Subscription type": "Type d'abonnement",
+    "Subscription type updated": "Type d'abonnement mis à jour",
+    "Change to free subscription": "Passer en abonnement gratuit",
+    "Change to paid subscription": "Passer en abonnement payant"
   }
 }

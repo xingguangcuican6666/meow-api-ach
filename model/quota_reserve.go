@@ -19,8 +19,9 @@ const (
 )
 
 // userQuotaReserveScript deducts a wallet reservation from the cached
-// snapshot, spending free quota before paid quota. It returns {-1} for a
-// stale hash, {0} when the cached total cannot cover the amount, and
+// snapshot, spending free quota before paid quota unless the group restricts
+// the wallet to one bucket (ARGV[4] = "paid" or "free"). It returns {-1} for a
+// stale hash, {0} when the cached balance cannot cover the amount, and
 // {1, paidSpent} when the reservation succeeded; the free part is
 // amount - paidSpent.
 const userQuotaReserveScript = `
@@ -32,6 +33,7 @@ if tonumber(redis.call('HGET', KEYS[1], 'Id') or '0') ~= tonumber(ARGV[2])
   return {-1}
 end
 local amount = tonumber(ARGV[1])
+local kind = ARGV[4] or ''
 local quota = tonumber(redis.call('HGET', KEYS[1], 'Quota'))
 if quota == nil or quota < amount then
   return {0}
@@ -39,7 +41,16 @@ end
 local paid = tonumber(redis.call('HGET', KEYS[1], 'PaidQuota')) or 0
 local free = tonumber(redis.call('HGET', KEYS[1], 'FreeQuota')) or 0
 local freeSpent = 0
-if free > 0 then
+if kind == 'free' then
+  if free < amount then
+    return {0}
+  end
+  freeSpent = amount
+elseif kind == 'paid' then
+  if paid < amount then
+    return {0}
+  end
+elseif free > 0 then
   freeSpent = math.min(free, amount)
 end
 local paidSpent = amount - freeSpent
@@ -104,9 +115,9 @@ func quotaResultFromLua(result int, err error) (cacheQuotaResult, error) {
 	}
 }
 
-func cacheTryReserveUserQuota(userID int, amount int64) (cacheQuotaResult, int, error) {
+func cacheTryReserveUserQuota(userID int, amount int64, kind string) (cacheQuotaResult, int, error) {
 	reply, err := common.RDB.Eval(context.Background(), userQuotaReserveScript,
-		[]string{getUserCacheKey(userID)}, amount, userID, userCacheSchemaVersion).Slice()
+		[]string{getUserCacheKey(userID)}, amount, userID, userCacheSchemaVersion, kind).Slice()
 	if err != nil {
 		return cacheQuotaMiss, 0, err
 	}
@@ -245,20 +256,30 @@ func persistTokenQuotaDelta(id int, delta int) error {
 
 // reserveUserQuotaDB deducts free-first without Redis. The split is computed
 // from free_quota and guarded by that value in the UPDATE, so a concurrent
-// debit that changed the split simply retries against the new balance.
-func reserveUserQuotaDB(id int, quota int) ([]UserQuotaBucket, bool, error) {
+// debit that changed the split simply retries against the new balance. A
+// non-empty kind restricts the debit to that single bucket.
+func reserveUserQuotaDB(id int, quota int, kind string) ([]UserQuotaBucket, bool, error) {
 	for range 3 {
 		var user User
-		if err := DB.Select("free_quota").Where("id = ?", id).First(&user).Error; err != nil {
+		if err := DB.Select("free_quota", "paid_quota").Where("id = ?", id).First(&user).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil, false, nil
 			}
 			return nil, false, err
 		}
-		buckets := SplitUserQuotaDebit(quota, user.FreeQuota)
-		result := DB.Model(&User{}).
-			Where("id = ? AND quota >= ? AND free_quota = ?", id, quota, user.FreeQuota).
-			Updates(userQuotaBucketFields(-1, buckets))
+		buckets := SplitUserQuotaDebitForKind(quota, user.FreeQuota, user.PaidQuota, kind)
+		query := DB.Model(&User{}).Where("id = ? AND quota >= ? AND free_quota = ?", id, quota, user.FreeQuota)
+		if kind != "" {
+			if len(buckets) == 0 {
+				return nil, false, nil
+			}
+			column := "free_quota"
+			if kind == UserQuotaPaid {
+				column = "paid_quota"
+			}
+			query = query.Where(column+" >= ?", quota)
+		}
+		result := query.Updates(userQuotaBucketFields(-1, buckets))
 		if result.Error != nil {
 			return nil, false, result.Error
 		}
@@ -292,27 +313,38 @@ func TryReserveUserQuota(id int, quota int) (bool, error) {
 // which buckets funded the reservation (free quota first), so a settlement
 // or refund can restore the exact same buckets.
 func TryReserveUserQuotaWithBuckets(id int, quota int) ([]UserQuotaBucket, bool, error) {
+	return TryReserveUserQuotaWithBucketsKind(id, quota, "")
+}
+
+// TryReserveUserQuotaWithBucketsKind reserves wallet quota restricted to one
+// bucket. kind is "" (free quota first, then paid), UserQuotaPaid or
+// UserQuotaFree (only that bucket may fund the reservation).
+func TryReserveUserQuotaWithBucketsKind(id int, quota int, kind string) ([]UserQuotaBucket, bool, error) {
 	if quota < 0 {
 		return nil, false, errors.New("quota 不能为负数！")
+	}
+	kind, ok := normalizeUserQuotaKind(kind)
+	if !ok {
+		return nil, false, errors.New("invalid user quota kind")
 	}
 	if quota == 0 {
 		return nil, true, nil
 	}
 	if !common.RedisEnabled {
-		return reserveUserQuotaDB(id, quota)
+		return reserveUserQuotaDB(id, quota, kind)
 	}
 
-	result, paidSpent, err := cacheTryReserveUserQuota(id, int64(quota))
+	result, paidSpent, err := cacheTryReserveUserQuota(id, int64(quota), kind)
 	if err == nil && result == cacheQuotaMiss {
 		if _, hydrateErr := GetUserCache(id); hydrateErr == nil {
-			result, paidSpent, err = cacheTryReserveUserQuota(id, int64(quota))
+			result, paidSpent, err = cacheTryReserveUserQuota(id, int64(quota), kind)
 		}
 	}
 	if err != nil || result == cacheQuotaMiss {
 		if err != nil {
 			common.SysLog("user quota cache reserve unavailable, falling back to database: " + err.Error())
 		}
-		return reserveUserQuotaDB(id, quota)
+		return reserveUserQuotaDB(id, quota, kind)
 	}
 	if result == cacheQuotaInsufficient {
 		return nil, false, nil

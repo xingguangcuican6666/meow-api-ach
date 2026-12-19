@@ -102,6 +102,8 @@ type UserSubscriptionListFilter struct {
 	// keeps compiling, and NewSubscriptionSortOptions normalizes them.
 	SortBy    string
 	SortOrder string
+	// Type matches user_subscriptions.plan_type exactly (paid/free).
+	Type string
 }
 
 // UserSubscriptionListItem is one row of the cross-user admin list. The owner and
@@ -137,6 +139,9 @@ func ListUserSubscriptions(filter UserSubscriptionListFilter, pageInfo *common.P
 	}
 	if status := filter.Status; status != "" {
 		query = query.Where("status = ?", status)
+	}
+	if subType := filter.Type; subType != "" {
+		query = query.Where("plan_type = ?", subType)
 	}
 	if filter.ActiveOnly {
 		query = query.Where("status = ? AND end_time > ?", "active", GetDBTimestamp())
@@ -352,11 +357,21 @@ func BatchResetUserSubscriptions(ids []int, scope SubscriptionResetScope) (*Subs
 // BatchGrantSubscriptionToUsers grants planId to each user id, one transaction per
 // user so a purchase cap or a missing user only fails that entry.
 func BatchGrantSubscriptionToUsers(userIds []int, planId int) (*SubscriptionBatchResult, error) {
+	return BatchGrantSubscriptionToUsersWithType(userIds, planId, "")
+}
+
+// BatchGrantSubscriptionToUsersWithType is BatchGrantSubscriptionToUsers with
+// an explicit subscription type; an empty type grants free subscriptions.
+func BatchGrantSubscriptionToUsersWithType(userIds []int, planId int, subType string) (*SubscriptionBatchResult, error) {
 	if err := validateSubscriptionBatchInput(userIds); err != nil {
 		return nil, err
 	}
 	if planId <= 0 {
 		return nil, errors.New("invalid planId")
+	}
+	normalizedType, ok := NormalizeSubscriptionType(subType)
+	if !ok {
+		return nil, errors.New("invalid subscription type")
 	}
 	if _, err := GetSubscriptionPlanById(planId); err != nil {
 		return nil, err
@@ -364,7 +379,7 @@ func BatchGrantSubscriptionToUsers(userIds []int, planId int) (*SubscriptionBatc
 	result := &SubscriptionBatchResult{Requested: len(userIds), Items: make([]SubscriptionBatchItemOutcome, 0, len(userIds))}
 	for _, userId := range userIds {
 		outcome := SubscriptionBatchItemOutcome{UserId: userId, PlanId: planId}
-		message, err := AdminBindSubscription(userId, planId, "")
+		message, err := AdminBindSubscriptionWithType(userId, planId, "", normalizedType)
 		if err != nil {
 			outcome.Message = err.Error()
 			result.Failed++

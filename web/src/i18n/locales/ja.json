@@ -7623,6 +7623,26 @@
     "Paid quota": "有料クォータ",
     "Free quota": "無料クォータ",
     "Paid subscription": "有料サブスクリプション",
-    "Free subscription": "無料サブスクリプション"
+    "Free subscription": "無料サブスクリプション",
+    "Paid and free quota combined": "有料と無料のクォータ合計",
+    "Added by top-up and paid subscription grants": "チャージと有料サブスクリプションで付与",
+    "Granted by check-in and admin rewards": "チェックインと管理者特典で付与",
+    "No paid subscriptions": "有料サブスクリプションはありません",
+    "No free subscriptions": "無料サブスクリプションはありません",
+    "Paid quota only": "有料クォータのみ",
+    "Free quota only": "無料クォータのみ",
+    "Free quota first": "無料クォータ優先",
+    "Paid only": "有料のみ",
+    "Free only": "無料のみ",
+    "Quota type": "クォータ種別",
+    "Group quota types": "グループのクォータ種別",
+    "JSON map of group → wallet quota type the group spends: \"paid\" uses only paid quota and \"free\" only free quota. Groups not listed spend free quota first, then paid quota.": "グループ → 消費するウォレットのクォータ種別の JSON。\"paid\" は有料クォータのみ、\"free\" は無料クォータのみを使用します。未指定のグループは無料クォータを優先し、その後有料クォータを使用します。",
+    "Default (automatic)": "デフォルト（自動）",
+    "Grants go to free quota; deductions take free quota first.": "付与は無料クォータに入り、控除は無料クォータから優先的に行われます。",
+    "Only the selected quota type is changed.": "選択したクォータ種別のみが変更されます。",
+    "Subscription type": "サブスクリプション種別",
+    "Subscription type updated": "サブスクリプション種別を更新しました",
+    "Change to free subscription": "無料サブスクリプションに変更",
+    "Change to paid subscription": "有料サブスクリプションに変更"
   }
 }

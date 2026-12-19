@@ -600,3 +600,57 @@ func TestPricingIsolatesPersonalGroups(t *testing.T) {
 	}
 	assert.ElementsMatch(t, []string{"default", "byok_7", "byok_8"}, pricingByModelName(model.GetPricing())["shared"].EnableGroup)
 }
+
+func TestUpdateOptionGroupQuotaTypes(t *testing.T) {
+	db := setupModelListControllerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.Option{}))
+	model.InitOptionMap()
+	previous := ratio_setting.GroupQuotaTypesJSONString()
+	usable := setting.UserUsableGroups2JSONString()
+	t.Cleanup(func() {
+		require.NoError(t, ratio_setting.UpdateGroupQuotaTypesByJSONString(previous))
+		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(usable))
+	})
+
+	update := func(value string) *httptest.ResponseRecorder {
+		body, err := common.Marshal(OptionUpdateRequest{Key: "group_ratio_setting.group_quota_types", Value: value})
+		require.NoError(t, err)
+		recorder := httptest.NewRecorder()
+		context, _ := gin.CreateTestContext(recorder)
+		context.Request = httptest.NewRequest(http.MethodPut, "/api/option/", strings.NewReader(string(body)))
+		UpdateOption(context)
+		return recorder
+	}
+
+	for _, invalid := range []string{`{"default":"vip"}`, `[]`, `not json`} {
+		recorder := update(invalid)
+		assert.Contains(t, recorder.Body.String(), `"success":false`, "invalid %q is refused", invalid)
+		assert.Empty(t, ratio_setting.GetGroupQuotaType("default"), "a refused update leaves the setting untouched")
+	}
+
+	recorder := update(`{"vip":"paid","default":"free"}`)
+	require.Contains(t, recorder.Body.String(), `"success":true`)
+	assert.Equal(t, `{"default":"free","vip":"paid"}`, ratio_setting.GroupQuotaTypesJSONString())
+
+	var stored model.Option
+	require.NoError(t, db.Where("key = ?", "group_ratio_setting.group_quota_types").First(&stored).Error)
+	assert.Equal(t, `{"vip":"paid","default":"free"}`, stored.Value)
+
+	// The pricing endpoint lists the quota type of public groups only.
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","vip":"VIP"}`))
+	require.NoError(t, db.Create(&model.User{Id: 7, Username: "owner", Group: "default", Status: common.UserStatusEnabled}).Error)
+	require.NoError(t, db.Create(&model.Ability{Group: "default", Model: "quota-type-model", ChannelId: 1, Enabled: true}).Error)
+	model.InvalidatePricingCache()
+	t.Cleanup(model.InvalidatePricingCache)
+
+	pricingRecorder := httptest.NewRecorder()
+	pricingContext, _ := gin.CreateTestContext(pricingRecorder)
+	pricingContext.Request = httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
+	GetPricing(pricingContext)
+	var result struct {
+		GroupQuotaTypes map[string]string `json:"group_quota_types"`
+		Usable          map[string]string `json:"usable_group"`
+	}
+	require.NoError(t, common.Unmarshal(pricingRecorder.Body.Bytes(), &result))
+	assert.Equal(t, map[string]string{"default": "free", "vip": "paid"}, result.GroupQuotaTypes)
+}

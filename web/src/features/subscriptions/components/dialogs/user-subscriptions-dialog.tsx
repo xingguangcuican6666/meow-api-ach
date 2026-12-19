@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Ban, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { Ban, Plus, RefreshCcw, RotateCcw, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -41,6 +41,13 @@ import {
   DropdownMenuShortcut,
 } from '@/components/ui/dropdown-menu'
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
   Sheet,
   SheetContent,
   SheetHeader,
@@ -57,6 +64,7 @@ import {
   invalidateUserSubscription,
   deleteUserSubscription,
   resetUserSubscriptionsByPlan,
+  updateUserSubscriptionType,
 } from '../../api'
 import { formatQuotaLimitLabel, formatTimestamp } from '../../lib'
 import {
@@ -116,6 +124,7 @@ export function UserSubscriptionsDialog(props: Props) {
   const [plans, setPlans] = useState<PlanRecord[]>([])
   const [subs, setSubs] = useState<UserSubscriptionRecord[]>([])
   const [selectedPlanId, setSelectedPlanId] = useState<string>('')
+  const [createType, setCreateType] = useState<'paid' | 'free'>('free')
   const [resetting, setResetting] = useState(false)
   const [resetScope, setResetScope] = useState<SubscriptionResetScopeValue>(
     DEFAULT_SUBSCRIPTION_RESET_SCOPE
@@ -165,6 +174,7 @@ export function UserSubscriptionsDialog(props: Props) {
   useEffect(() => {
     if (props.open && props.user?.id) {
       setSelectedPlanId('')
+      setCreateType('free')
       loadData()
     }
   }, [props.open, props.user?.id, loadData])
@@ -178,6 +188,7 @@ export function UserSubscriptionsDialog(props: Props) {
     try {
       const res = await createUserSubscription(props.user.id, {
         plan_id: Number(selectedPlanId),
+        type: createType,
       })
       if (res.success) {
         toast.success(res.data?.message || t('Added successfully'))
@@ -273,6 +284,23 @@ export function UserSubscriptionsDialog(props: Props) {
                 className='flex-1'
                 placeholder={t('Select subscription plan')}
               />
+              <Select
+                value={createType}
+                onValueChange={(value) =>
+                  setCreateType(value === 'paid' ? 'paid' : 'free')
+                }
+              >
+                <SelectTrigger
+                  aria-label={t('Subscription type')}
+                  className='w-38'
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent alignItemWithTrigger={false}>
+                  <SelectItem value='free'>{t('Free subscription')}</SelectItem>
+                  <SelectItem value='paid'>{t('Paid subscription')}</SelectItem>
+                </SelectContent>
+              </Select>
               <Button
                 onClick={handleCreate}
                 disabled={creating || !selectedPlanId}
@@ -401,6 +429,36 @@ export function UserSubscriptionsDialog(props: Props) {
 
                     return (
                       <DataTableRowActionMenu ariaLabel={t('Actions')}>
+                        <DropdownMenuItem
+                          onClick={async () => {
+                            const nextType =
+                              sub.type === 'paid' ? 'free' : 'paid'
+                            try {
+                              const res = await updateUserSubscriptionType(
+                                sub.id,
+                                nextType
+                              )
+                              if (res.success) {
+                                toast.success(
+                                  t('Subscription type updated')
+                                )
+                                await loadData()
+                                props.onSuccess?.()
+                              } else {
+                                handleServerError(res)
+                              }
+                            } catch (error) {
+                              handleServerError(error, t('Operation failed'))
+                            }
+                          }}
+                        >
+                          {sub.type === 'paid'
+                            ? t('Change to free subscription')
+                            : t('Change to paid subscription')}
+                          <DropdownMenuShortcut>
+                            <RefreshCcw size={16} />
+                          </DropdownMenuShortcut>
+                        </DropdownMenuItem>
                         <DropdownMenuItem
                           disabled={!isActive}
                           onClick={() => {

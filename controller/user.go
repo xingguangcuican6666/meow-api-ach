@@ -1098,12 +1098,13 @@ func updateAdminPermissionsForUserInTx(c *gin.Context, tx *gorm.DB, userID int, 
 }
 
 type ManageRequest struct {
-	Id     int    `json:"id"`
-	Action string `json:"action"`
-	Value  int    `json:"value"`
-	Mode   string `json:"mode"`
-	Reason string `json:"reason"` // pending_ban: what the user must fix
-	Hours  int    `json:"hours"`  // pending_ban: grace period in hours
+	Id        int    `json:"id"`
+	Action    string `json:"action"`
+	Value     int    `json:"value"`
+	Mode      string `json:"mode"`
+	QuotaType string `json:"quota_type"`
+	Reason    string `json:"reason"` // pending_ban: what the user must fix
+	Hours     int    `json:"hours"`  // pending_ban: grace period in hours
 }
 
 // ManageUser Only admin user can do this

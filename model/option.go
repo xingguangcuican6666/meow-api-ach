@@ -361,6 +361,9 @@ func validateOptionValue(key string, value string) error {
 	if key == "GroupRatio" {
 		return ratio_setting.CheckGroupRatio(value)
 	}
+	if key == "group_ratio_setting.group_quota_types" {
+		return ratio_setting.CheckGroupQuotaTypes(value)
+	}
 	if err := operation_setting.ValidateQuotaOption(key, value); err != nil {
 		return err
 	}
@@ -979,6 +982,12 @@ func updateOptionMap(key string, value string) (err error) {
 func handleConfigUpdate(key, value string) bool {
 	if key == operation_setting.ToolPriceOptionKey {
 		operation_setting.LoadToolPricesFromJSONString(value)
+		return true
+	}
+	if key == "group_ratio_setting.group_quota_types" {
+		if err := ratio_setting.UpdateGroupQuotaTypesByJSONString(value); err != nil {
+			common.SysLog("invalid group_quota_types option ignored: " + err.Error())
+		}
 		return true
 	}
 

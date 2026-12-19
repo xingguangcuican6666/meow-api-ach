@@ -25,6 +25,13 @@ import { toast } from 'sonner'
 import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
 import { Combobox } from '@/components/ui/combobox'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { handleServerError } from '@/lib/handle-server-error'
 import {
   createServerError,
@@ -51,6 +58,7 @@ interface Props {
 export function GrantPlanDialog(props: Props) {
   const { t } = useTranslation()
   const [planId, setPlanId] = useState<string | null>(null)
+  const [grantType, setGrantType] = useState<'paid' | 'free'>('free')
 
   const { data: planOptions = [], isLoading: plansLoading } = useQuery({
     queryKey: ['admin-subscription-plans', 'grant-options'],
@@ -68,10 +76,15 @@ export function GrantPlanDialog(props: Props) {
   })
 
   const grant = useMutation({
-    mutationFn: async (options: { userIds: number[]; planId: number }) => {
+    mutationFn: async (options: {
+      userIds: number[]
+      planId: number
+      type: 'paid' | 'free'
+    }) => {
       const result = await batchGrantSubscriptions({
         user_ids: options.userIds,
         plan_id: options.planId,
+        type: options.type,
       })
       if (!result.success) throw createServerError(result)
       return result.data as SubscriptionBatchResult
@@ -128,6 +141,7 @@ export function GrantPlanDialog(props: Props) {
               grant.mutate({
                 userIds: props.users.map((user) => user.id),
                 planId: Number.parseInt(planId, 10),
+                type: grantType,
               })
             }}
           >
@@ -150,6 +164,23 @@ export function GrantPlanDialog(props: Props) {
           disabled={plansLoading || planOptions.length === 0}
           className='w-full'
         />
+        <label className='text-sm font-medium'>
+          {t('Subscription type')}
+        </label>
+        <Select
+          value={grantType}
+          onValueChange={(value) =>
+            setGrantType(value === 'paid' ? 'paid' : 'free')
+          }
+        >
+          <SelectTrigger aria-label={t('Subscription type')} className='w-full'>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent alignItemWithTrigger={false}>
+            <SelectItem value='free'>{t('Free subscription')}</SelectItem>
+            <SelectItem value='paid'>{t('Paid subscription')}</SelectItem>
+          </SelectContent>
+        </Select>
         {planOptions.length === 0 && !plansLoading ? (
           <p className='text-muted-foreground text-xs'>
             {t('No enabled subscription plan exists yet.')}

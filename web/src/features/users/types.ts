@@ -153,6 +153,8 @@ export interface ManageUserQuotaPayload {
   action: 'add_quota'
   mode: QuotaAdjustMode
   value: number
+  /** Restrict the adjustment to one wallet bucket; omitted keeps the default behavior. */
+  quota_type?: 'paid' | 'free'
 }
 
 // ============================================================================

@@ -7623,6 +7623,26 @@
     "Paid quota": "付費額度",
     "Free quota": "免費額度",
     "Paid subscription": "付費訂閱",
-    "Free subscription": "免費訂閱"
+    "Free subscription": "免費訂閱",
+    "Paid and free quota combined": "付費與免費額度合計",
+    "Added by top-up and paid subscription grants": "來自儲值及付費訂閱發放",
+    "Granted by check-in and admin rewards": "來自簽到及管理員獎勵",
+    "No paid subscriptions": "暫無付費訂閱",
+    "No free subscriptions": "暫無免費訂閱",
+    "Paid quota only": "僅付費額度",
+    "Free quota only": "僅免費額度",
+    "Free quota first": "免費額度優先",
+    "Paid only": "僅付費",
+    "Free only": "僅免費",
+    "Quota type": "額度類型",
+    "Group quota types": "分組額度類型",
+    "JSON map of group → wallet quota type the group spends: \"paid\" uses only paid quota and \"free\" only free quota. Groups not listed spend free quota first, then paid quota.": "分組 → 錢包額度類型的 JSON，用於限定該分組消耗哪類額度：\"paid\" 僅用付費額度，\"free\" 僅用免費額度。未列出的分組優先使用免費額度，再使用付費額度。",
+    "Default (automatic)": "預設（自動）",
+    "Grants go to free quota; deductions take free quota first.": "發放計入免費額度；扣減時優先扣免費額度。",
+    "Only the selected quota type is changed.": "僅調整所選類型的額度。",
+    "Subscription type": "訂閱類型",
+    "Subscription type updated": "訂閱類型已更新",
+    "Change to free subscription": "改為免費訂閱",
+    "Change to paid subscription": "改為付費訂閱"
   }
 }

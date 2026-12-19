@@ -2,6 +2,9 @@ package ratio_setting
 
 import (
 	"errors"
+	"fmt"
+	"sort"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting/config"
@@ -27,8 +30,20 @@ var groupGroupRatioMap = types.NewRWMap[string, map[string]float64]()
 
 var defaultGroupSpecialUsableGroup = map[string]map[string]string{}
 
+// GroupQuotaType values. An empty / unset value keeps the default split
+// behavior (free quota first, then paid quota). A set value restricts wallet
+// spending in that group to a single quota bucket.
+const (
+	GroupQuotaTypeDefault = ""
+	GroupQuotaTypePaid    = "paid"
+	GroupQuotaTypeFree    = "free"
+)
+
+var defaultGroupQuotaTypes = map[string]string{}
+
 type GroupRatioSetting struct {
 	GroupSpecialUsableGroup *types.RWMap[string, map[string]string] `json:"group_special_usable_group"`
+	GroupQuotaTypes         *types.RWMap[string, string]            `json:"group_quota_types"`
 }
 
 var groupRatioSetting GroupRatioSetting
@@ -37,11 +52,15 @@ func init() {
 	groupSpecialUsableGroup := types.NewRWMap[string, map[string]string]()
 	groupSpecialUsableGroup.AddAll(defaultGroupSpecialUsableGroup)
 
+	groupQuotaTypes := types.NewRWMap[string, string]()
+	groupQuotaTypes.AddAll(defaultGroupQuotaTypes)
+
 	groupRatioMap.AddAll(defaultGroupRatio)
 	groupGroupRatioMap.AddAll(defaultGroupGroupRatio)
 
 	groupRatioSetting = GroupRatioSetting{
 		GroupSpecialUsableGroup: groupSpecialUsableGroup,
+		GroupQuotaTypes:         groupQuotaTypes,
 	}
 
 	config.GlobalConfig.Register("group_ratio_setting", &groupRatioSetting)
@@ -51,6 +70,10 @@ func GetGroupRatioSetting() *GroupRatioSetting {
 	if groupRatioSetting.GroupSpecialUsableGroup == nil {
 		groupRatioSetting.GroupSpecialUsableGroup = types.NewRWMap[string, map[string]string]()
 		groupRatioSetting.GroupSpecialUsableGroup.AddAll(defaultGroupSpecialUsableGroup)
+	}
+	if groupRatioSetting.GroupQuotaTypes == nil {
+		groupRatioSetting.GroupQuotaTypes = types.NewRWMap[string, string]()
+		groupRatioSetting.GroupQuotaTypes.AddAll(defaultGroupQuotaTypes)
 	}
 	return &groupRatioSetting
 }
@@ -135,6 +158,128 @@ func CheckGroupRatio(jsonStr string) error {
 	for name, ratio := range checkGroupRatio {
 		if ratio < 0 {
 			return errors.New("group ratio must be not less than 0: " + name)
+		}
+	}
+	return nil
+}
+
+// NormalizeGroupQuotaType trims and lowercases a configured quota type and
+// reports whether it is one of the supported values.
+func NormalizeGroupQuotaType(value string) (string, bool) {
+	normalized := strings.ToLower(strings.TrimSpace(value))
+	switch normalized {
+	case GroupQuotaTypeDefault, GroupQuotaTypePaid, GroupQuotaTypeFree:
+		return normalized, true
+	default:
+		return "", false
+	}
+}
+
+// ParseGroupQuotaTypesJSONString parses and validates a group quota type map.
+// Empty values are dropped so the stored map only contains restrictions.
+func ParseGroupQuotaTypesJSONString(jsonStr string) (map[string]string, error) {
+	raw := make(map[string]string)
+	if strings.TrimSpace(jsonStr) == "" {
+		return raw, nil
+	}
+	if err := common.UnmarshalJsonStr(jsonStr, &raw); err != nil {
+		return nil, err
+	}
+	if raw == nil {
+		return nil, errors.New("group quota types must be a JSON object")
+	}
+	normalized := make(map[string]string, len(raw))
+	for group, value := range raw {
+		name := strings.TrimSpace(group)
+		if name == "" {
+			return nil, errors.New("group quota types contain an empty group name")
+		}
+		quotaType, ok := NormalizeGroupQuotaType(value)
+		if !ok {
+			return nil, fmt.Errorf("group quota type of %q must be \"paid\" or \"free\"", name)
+		}
+		if quotaType != GroupQuotaTypeDefault {
+			normalized[name] = quotaType
+		}
+	}
+	return normalized, nil
+}
+
+func CheckGroupQuotaTypes(jsonStr string) error {
+	_, err := ParseGroupQuotaTypesJSONString(jsonStr)
+	return err
+}
+
+// UpdateGroupQuotaTypesByJSONString validates and applies the group quota type
+// map. Invalid input leaves the previous configuration untouched.
+func UpdateGroupQuotaTypesByJSONString(jsonStr string) error {
+	normalized, err := ParseGroupQuotaTypesJSONString(jsonStr)
+	if err != nil {
+		return err
+	}
+	setting := GetGroupRatioSetting()
+	setting.GroupQuotaTypes.Clear()
+	setting.GroupQuotaTypes.AddAll(normalized)
+	return nil
+}
+
+// GetGroupQuotaType returns the quota bucket restriction configured for a group.
+// Empty means the default free-first split.
+func GetGroupQuotaType(group string) string {
+	setting := GetGroupRatioSetting()
+	if setting.GroupQuotaTypes == nil {
+		return GroupQuotaTypeDefault
+	}
+	value, ok := setting.GroupQuotaTypes.Get(group)
+	if !ok {
+		return GroupQuotaTypeDefault
+	}
+	quotaType, ok := NormalizeGroupQuotaType(value)
+	if !ok {
+		return GroupQuotaTypeDefault
+	}
+	return quotaType
+}
+
+// GetGroupQuotaTypesCopy returns a copy of the configured map, optionally
+// limited to the provided groups. A nil filter returns every entry.
+func GetGroupQuotaTypesCopy(groups []string) map[string]string {
+	setting := GetGroupRatioSetting()
+	if setting.GroupQuotaTypes == nil {
+		return map[string]string{}
+	}
+	all := setting.GroupQuotaTypes.ReadAll()
+	if groups == nil {
+		return all
+	}
+	filtered := make(map[string]string, len(groups))
+	for _, group := range groups {
+		if value, ok := all[group]; ok {
+			filtered[group] = value
+		}
+	}
+	return filtered
+}
+
+// GroupQuotaTypesJSONString serializes the configured quota types for storage.
+func GroupQuotaTypesJSONString() string {
+	return GetGroupRatioSetting().GroupQuotaTypes.MarshalJSONString()
+}
+
+// ValidateGroupQuotaTypes checks a map form used by settings tests and callers
+// that already decoded JSON themselves.
+func ValidateGroupQuotaTypes(values map[string]string) error {
+	if values == nil {
+		return nil
+	}
+	groups := make([]string, 0, len(values))
+	for group := range values {
+		groups = append(groups, group)
+	}
+	sort.Strings(groups)
+	for _, group := range groups {
+		if _, ok := NormalizeGroupQuotaType(values[group]); !ok {
+			return fmt.Errorf("group quota type of %q must be \"paid\" or \"free\"", group)
 		}
 	}
 	return nil

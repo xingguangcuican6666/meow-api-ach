@@ -31,6 +31,8 @@ import { getLobeIcon } from '@/lib/lobe-icon'
 import { parseTags } from '../lib/filters'
 import type { PricingModel } from '../types'
 import { CachedPriceCell } from './cached-price-cell'
+import { normalizeGroupQuotaType } from '../lib/group-quota-type'
+import { GroupQuotaTypeBadge } from './group-quota-type-badge'
 import { ModelBillingModeBadge } from './model-billing-mode-badge'
 import { ModelPriceCell, type ModelPriceCellOptions } from './model-price-cell'
 
@@ -38,7 +40,9 @@ import { ModelPriceCell, type ModelPriceCellOptions } from './model-price-cell'
 // Pricing Table Columns
 // ----------------------------------------------------------------------------
 
-export type PricingColumnsOptions = ModelPriceCellOptions
+export type PricingColumnsOptions = ModelPriceCellOptions & {
+  groupQuotaTypes?: Record<string, string>
+}
 
 export function usePricingColumns(
   options: PricingColumnsOptions = {}
@@ -191,7 +195,12 @@ export function usePricingColumns(
         return (
           <BadgeListCell
             items={groups.map((group) => (
-              <GroupBadge key={group} group={group} size='sm' />
+              <span key={group} className='inline-flex items-center gap-1'>
+                <GroupBadge group={group} size='sm' />
+                <GroupQuotaTypeBadge
+                  type={normalizeGroupQuotaType(options.groupQuotaTypes?.[group])}
+                />
+              </span>
             ))}
             tooltipClassName='max-w-[280px] p-2'
           />

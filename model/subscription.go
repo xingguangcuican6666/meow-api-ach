@@ -143,6 +143,47 @@ func InvalidateSubscriptionPlanCache(planId int) {
 	_ = infoCache.Purge()
 }
 
+// invalidateUserSubscriptionPlanInfoCache drops the cached plan info of one
+// user subscription after its plan type changes.
+func invalidateUserSubscriptionPlanInfoCache(userSubscriptionId int) {
+	if userSubscriptionId <= 0 {
+		return
+	}
+	_, _ = getSubscriptionPlanInfoCache().DeleteMany([]string{fmt.Sprintf("sub:%d", userSubscriptionId)})
+}
+
+// AdminUpdateUserSubscriptionType changes whether an existing subscription is
+// paid or free and drops its cached plan info. It reports the previous type.
+func AdminUpdateUserSubscriptionType(userSubscriptionId int, subType string) (string, error) {
+	if userSubscriptionId <= 0 {
+		return "", errors.New("invalid userSubscriptionId")
+	}
+	normalizedType, ok := NormalizeSubscriptionType(subType)
+	if !ok || normalizedType == "" {
+		return "", errors.New("invalid subscription type")
+	}
+	var previous string
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		var sub UserSubscription
+		if err := lockForUpdate(tx).Where("id = ?", userSubscriptionId).First(&sub).Error; err != nil {
+			return err
+		}
+		previous = sub.Type
+		if previous == normalizedType {
+			return nil
+		}
+		return tx.Model(&sub).Updates(map[string]any{
+			"plan_type":  normalizedType,
+			"updated_at": common.GetTimestamp(),
+		}).Error
+	})
+	if err != nil {
+		return "", err
+	}
+	invalidateUserSubscriptionPlanInfoCache(userSubscriptionId)
+	return previous, nil
+}
+
 // Subscription plan
 type SubscriptionPlan struct {
 	Id int `json:"id"`
@@ -611,7 +652,30 @@ func subscriptionTypeForSource(source string) string {
 	return SubscriptionTypePaid
 }
 
+// NormalizeSubscriptionType validates an administrator supplied subscription
+// type. An empty value reports ok with an empty result so callers can apply
+// their default.
+func NormalizeSubscriptionType(value string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "":
+		return "", true
+	case SubscriptionTypePaid:
+		return SubscriptionTypePaid, true
+	case SubscriptionTypeFree:
+		return SubscriptionTypeFree, true
+	default:
+		return "", false
+	}
+}
+
 func CreateUserSubscriptionFromPlanTx(tx *gorm.DB, userId int, plan *SubscriptionPlan, source string) (*UserSubscription, error) {
+	return CreateUserSubscriptionFromPlanTxWithType(tx, userId, plan, source, "")
+}
+
+// CreateUserSubscriptionFromPlanTxWithType is CreateUserSubscriptionFromPlanTx
+// with an explicit paid/free type. An empty subType falls back to the source
+// default (administrator grants are free, purchases are paid).
+func CreateUserSubscriptionFromPlanTxWithType(tx *gorm.DB, userId int, plan *SubscriptionPlan, source string, subType string) (*UserSubscription, error) {
 	if tx == nil {
 		return nil, errors.New("tx is nil")
 	}
@@ -620,6 +684,13 @@ func CreateUserSubscriptionFromPlanTx(tx *gorm.DB, userId int, plan *Subscriptio
 	}
 	if userId <= 0 {
 		return nil, errors.New("invalid user id")
+	}
+	normalizedType, ok := NormalizeSubscriptionType(subType)
+	if !ok {
+		return nil, errors.New("invalid subscription type")
+	}
+	if normalizedType == "" {
+		normalizedType = subscriptionTypeForSource(source)
 	}
 	if plan.MaxPurchasePerUser > 0 {
 		var count int64
@@ -676,7 +747,7 @@ func CreateUserSubscriptionFromPlanTx(tx *gorm.DB, userId int, plan *Subscriptio
 		EndTime:             endUnix,
 		Status:              "active",
 		Source:              source,
-		Type:                subscriptionTypeForSource(source),
+		Type:                normalizedType,
 		LastResetTime:       lastReset,
 		NextResetTime:       nextReset,
 		UpgradeGroup:        upgradeGroup,
@@ -844,8 +915,19 @@ func ExpireSubscriptionOrder(tradeNo string, expectedPaymentProvider string) err
 
 // Admin bind (no payment). Creates a UserSubscription from a plan.
 func AdminBindSubscription(userId int, planId int, sourceNote string) (string, error) {
+	return AdminBindSubscriptionWithType(userId, planId, sourceNote, "")
+}
+
+// AdminBindSubscriptionWithType is AdminBindSubscription with an explicit
+// subscription type ("paid" or "free"); an empty type grants a free
+// subscription.
+func AdminBindSubscriptionWithType(userId int, planId int, sourceNote string, subType string) (string, error) {
 	if userId <= 0 || planId <= 0 {
 		return "", errors.New("invalid userId or planId")
+	}
+	normalizedType, ok := NormalizeSubscriptionType(subType)
+	if !ok {
+		return "", errors.New("invalid subscription type")
 	}
 	plan, err := GetSubscriptionPlanById(planId)
 	if err != nil {
@@ -858,7 +940,7 @@ func AdminBindSubscription(userId int, planId int, sourceNote string) (string, e
 		if err := lockForUpdate(tx).Select("id").Where("id = ?", userId).First(&userRow).Error; err != nil {
 			return err
 		}
-		subscription, err := CreateUserSubscriptionFromPlanTx(tx, userId, plan, "admin")
+		subscription, err := CreateUserSubscriptionFromPlanTxWithType(tx, userId, plan, "admin", normalizedType)
 		if err == nil {
 			groupChanged = subscription.PrevUserGroup != ""
 		}

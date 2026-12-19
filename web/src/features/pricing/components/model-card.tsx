@@ -21,10 +21,8 @@ import { memo, useMemo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
-import { RelayModel } from '@/components/relay-ui/elements'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
-import { useIsRelayUi } from '@/context/console-mode-provider'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
@@ -43,6 +41,8 @@ import { isTokenBasedModel } from '../lib/model-helpers'
 import { formatPrice, formatRequestPrice } from '../lib/price'
 import { taskPriceLabel, taskUsageUnitLabel } from '../lib/task-price-display'
 import type { PricingModel, PriceType, TokenUnit } from '../types'
+import { normalizeGroupQuotaType } from '../lib/group-quota-type'
+import { GroupQuotaTypeBadge } from './group-quota-type-badge'
 import { ModelBillingModeBadge } from './model-billing-mode-badge'
 import { ModelPerfBadge, type ModelPerfBadgeData } from './model-perf-badge'
 
@@ -54,12 +54,12 @@ export interface ModelCardProps {
   tokenUnit?: TokenUnit
   showRechargePrice?: boolean
   selectedGroup?: string
+  groupQuotaTypes?: Record<string, string>
   perf?: ModelPerfBadgeData
 }
 
 export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
   const { t, i18n } = useTranslation()
-  const isRelay = useIsRelayUi()
   const tokenUnit = props.tokenUnit ?? DEFAULT_TOKEN_UNIT
   const priceRate = props.priceRate ?? 1
   const usdExchangeRate = props.usdExchangeRate ?? 1
@@ -259,51 +259,32 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
   return (
     <Card className='hover:ring-foreground/20 h-full min-w-0 gap-3 transition-colors'>
       <CardHeader className='flex flex-row items-start gap-3'>
-        {isRelay ? (
-          <div className='min-w-0 flex-1'>
-            <RelayModel
-              model={props.model.model_name}
-              provider={props.model.vendor_name || undefined}
-            />
-            {props.model.vendor_name && (
-              <p
-                className='text-muted-foreground mt-1 truncate text-xs'
-                title={props.model.vendor_name}
-              >
-                {props.model.vendor_name}
-              </p>
-            )}
-          </div>
-        ) : (
-          <>
-            <div
-              aria-hidden
-              className='bg-muted/50 flex size-10 shrink-0 items-center justify-center rounded-lg'
+        <div
+          aria-hidden
+          className='bg-muted/50 flex size-10 shrink-0 items-center justify-center rounded-lg'
+        >
+          {modelIcon || (
+            <span className='text-muted-foreground text-sm font-bold'>
+              {initial}
+            </span>
+          )}
+        </div>
+        <div className='min-w-0 flex-1'>
+          <h3
+            className='line-clamp-2 font-mono text-[15px] leading-snug font-semibold [overflow-wrap:anywhere]'
+            title={props.model.model_name}
+          >
+            {props.model.model_name}
+          </h3>
+          {props.model.vendor_name && (
+            <p
+              className='text-muted-foreground mt-1 truncate text-xs'
+              title={props.model.vendor_name}
             >
-              {modelIcon || (
-                <span className='text-muted-foreground text-sm font-bold'>
-                  {initial}
-                </span>
-              )}
-            </div>
-            <div className='min-w-0 flex-1'>
-              <h3
-                className='line-clamp-2 font-mono text-[15px] leading-snug font-semibold [overflow-wrap:anywhere]'
-                title={props.model.model_name}
-              >
-                {props.model.model_name}
-              </h3>
-              {props.model.vendor_name && (
-                <p
-                  className='text-muted-foreground mt-1 truncate text-xs'
-                  title={props.model.vendor_name}
-                >
-                  {props.model.vendor_name}
-                </p>
-              )}
-            </div>
-          </>
-        )}
+              {props.model.vendor_name}
+            </p>
+          )}
+        </div>
         <CopyButton
           value={props.model.model_name}
           tooltip={t('Copy model name')}
@@ -365,10 +346,19 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
                 <dt className='text-muted-foreground shrink-0'>
                   {t('Groups')}
                 </dt>
-                <dd className='flex min-w-0 items-baseline gap-1'>
+                <dd className='flex min-w-0 flex-wrap items-baseline gap-1'>
                   <span className='truncate' title={groups.join(', ')}>
                     {groups[0]}
                   </span>
+                  {props.selectedGroup ? (
+                    <GroupQuotaTypeBadge
+                      type={normalizeGroupQuotaType(props.groupQuotaTypes?.[props.selectedGroup])}
+                    />
+                  ) : (
+                    <GroupQuotaTypeBadge
+                      type={normalizeGroupQuotaType(props.groupQuotaTypes?.[groups[0]])}
+                    />
+                  )}
                   {groups.length > 1 && (
                     <span
                       className='text-muted-foreground shrink-0'

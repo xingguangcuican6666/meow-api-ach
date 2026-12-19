@@ -7623,6 +7623,26 @@
     "Paid quota": "Платный лимит",
     "Free quota": "Бесплатный лимит",
     "Paid subscription": "Платная подписка",
-    "Free subscription": "Бесплатная подписка"
+    "Free subscription": "Бесплатная подписка",
+    "Paid and free quota combined": "Платный и бесплатный лимиты вместе",
+    "Added by top-up and paid subscription grants": "Пополняется через оплату и платные подписки",
+    "Granted by check-in and admin rewards": "Начисляется за чекины и награды администратора",
+    "No paid subscriptions": "Нет платных подписок",
+    "No free subscriptions": "Нет бесплатных подписок",
+    "Paid quota only": "Только платный лимит",
+    "Free quota only": "Только бесплатный лимит",
+    "Free quota first": "Сначала бесплатный лимит",
+    "Paid only": "Только платный",
+    "Free only": "Только бесплатный",
+    "Quota type": "Тип лимита",
+    "Group quota types": "Типы лимитов групп",
+    "JSON map of group → wallet quota type the group spends: \"paid\" uses only paid quota and \"free\" only free quota. Groups not listed spend free quota first, then paid quota.": "JSON-карта группа → тип лимита кошелька: \"paid\" использует только платный лимит, \"free\" — только бесплатный. Для групп без записи сначала расходуется бесплатный лимит, затем платный.",
+    "Default (automatic)": "По умолчанию (авто)",
+    "Grants go to free quota; deductions take free quota first.": "Начисления идут в бесплатный лимит; списания сначала берут бесплатный лимит.",
+    "Only the selected quota type is changed.": "Изменяется только выбранный тип лимита.",
+    "Subscription type": "Тип подписки",
+    "Subscription type updated": "Тип подписки обновлён",
+    "Change to free subscription": "Сделать бесплатной подпиской",
+    "Change to paid subscription": "Сделать платной подпиской"
   }
 }

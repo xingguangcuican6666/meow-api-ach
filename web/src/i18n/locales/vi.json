@@ -7623,6 +7623,26 @@
     "Paid quota": "Hạn mức trả phí",
     "Free quota": "Hạn mức miễn phí",
     "Paid subscription": "Gói đăng ký trả phí",
-    "Free subscription": "Gói đăng ký miễn phí"
+    "Free subscription": "Gói đăng ký miễn phí",
+    "Paid and free quota combined": "Hạn mức trả phí và miễn phí cộng lại",
+    "Added by top-up and paid subscription grants": "Được cộng từ nạp tiền và gói trả phí",
+    "Granted by check-in and admin rewards": "Được cộng từ điểm danh và phần thưởng quản trị",
+    "No paid subscriptions": "Chưa có gói trả phí",
+    "No free subscriptions": "Chưa có gói miễn phí",
+    "Paid quota only": "Chỉ hạn mức trả phí",
+    "Free quota only": "Chỉ hạn mức miễn phí",
+    "Free quota first": "Ưu tiên hạn mức miễn phí",
+    "Paid only": "Chỉ trả phí",
+    "Free only": "Chỉ miễn phí",
+    "Quota type": "Loại hạn mức",
+    "Group quota types": "Loại hạn mức theo nhóm",
+    "JSON map of group → wallet quota type the group spends: \"paid\" uses only paid quota and \"free\" only free quota. Groups not listed spend free quota first, then paid quota.": "Ánh xạ JSON nhóm → loại hạn mức ví mà nhóm sử dụng: \"paid\" chỉ dùng hạn mức trả phí, \"free\" chỉ dùng hạn mức miễn phí. Nhóm không có trong danh sách sẽ dùng hạn mức miễn phí trước, rồi đến trả phí.",
+    "Default (automatic)": "Mặc định (tự động)",
+    "Grants go to free quota; deductions take free quota first.": "Cộng vào hạn mức miễn phí; trừ tiền sẽ lấy hạn mức miễn phí trước.",
+    "Only the selected quota type is changed.": "Chỉ loại hạn mức được chọn bị thay đổi.",
+    "Subscription type": "Loại gói đăng ký",
+    "Subscription type updated": "Đã cập nhật loại gói đăng ký",
+    "Change to free subscription": "Chuyển thành gói miễn phí",
+    "Change to paid subscription": "Chuyển thành gói trả phí"
   }
 }

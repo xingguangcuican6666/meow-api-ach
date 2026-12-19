@@ -70,6 +70,7 @@ export interface PricingSidebarProps {
   vendors: PricingVendor[]
   groups: string[]
   groupRatios?: Record<string, number>
+  groupQuotaTypes?: Record<string, string>
   tags: string[]
   models: PricingModel[]
   hasActiveFilters: boolean
@@ -206,11 +207,18 @@ export const PricingSidebar = memo(function PricingSidebar(
       value: FILTER_ALL,
       label: t('All Groups'),
     },
-    ...props.groups.map((group) => ({
-      value: group,
-      label: group,
-      suffix: formatGroupRatio(props.groupRatios?.[group]),
-    })),
+    ...props.groups.map((group) => {
+      const quotaType = props.groupQuotaTypes?.[group] ?? ''
+      const ratioLabel = formatGroupRatio(props.groupRatios?.[group])
+      let quotaLabel = ''
+      if (quotaType === 'paid') quotaLabel = t('Paid only')
+      else if (quotaType === 'free') quotaLabel = t('Free only')
+      return {
+        value: group,
+        label: group,
+        suffix: [ratioLabel, quotaLabel].filter(Boolean).join(' · ') || undefined,
+      }
+    }),
   ]
 
   const quotaOptions: FilterOption[] = [

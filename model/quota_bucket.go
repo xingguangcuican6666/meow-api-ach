@@ -85,6 +85,17 @@ func userQuotaBucketFields(sign int, buckets []UserQuotaBucket) map[string]any {
 	return updates
 }
 
+// normalizeUserQuotaKind validates a single-bucket restriction; an empty kind
+// means the default free-first split.
+func normalizeUserQuotaKind(kind string) (string, bool) {
+	switch kind {
+	case "", UserQuotaPaid, UserQuotaFree:
+		return kind, true
+	default:
+		return "", false
+	}
+}
+
 // SplitUserQuotaDebit decides which buckets a wallet deduction of quota draws
 // from: free quota is spent first and paid quota covers the remainder, so a
 // request never has to know which bucket funded it. The returned buckets sum
@@ -105,6 +116,30 @@ func SplitUserQuotaDebit(quota int, freeQuota int) []UserQuotaBucket {
 		buckets = append(buckets, UserQuotaBucket{Kind: UserQuotaPaid, Amount: paidSpent})
 	}
 	return buckets
+}
+
+// SplitUserQuotaDebitForKind is SplitUserQuotaDebit restricted to one bucket.
+// With an empty kind it behaves exactly like SplitUserQuotaDebit. With a kind
+// the debit only succeeds when that bucket alone covers the amount; otherwise
+// it returns no buckets so the caller reports insufficient quota.
+func SplitUserQuotaDebitForKind(quota int, freeQuota int, paidQuota int, kind string) []UserQuotaBucket {
+	if quota <= 0 {
+		return nil
+	}
+	switch kind {
+	case UserQuotaFree:
+		if freeQuota < quota {
+			return nil
+		}
+		return []UserQuotaBucket{{Kind: UserQuotaFree, Amount: quota}}
+	case UserQuotaPaid:
+		if paidQuota < quota {
+			return nil
+		}
+		return []UserQuotaBucket{{Kind: UserQuotaPaid, Amount: quota}}
+	default:
+		return SplitUserQuotaDebit(quota, freeQuota)
+	}
 }
 
 // FormatUserQuotaBuckets renders the paid/free split for durable task state,
@@ -224,6 +259,41 @@ return 1`
 	return nil
 }
 
+// UserQuotaBalance holds the wallet total and its paid/free split.
+type UserQuotaBalance struct {
+	Quota int
+	Paid  int
+	Free  int
+}
+
+// Amount returns the balance of one bucket; an empty kind returns the total.
+func (b UserQuotaBalance) Amount(kind string) int {
+	switch kind {
+	case UserQuotaPaid:
+		return b.Paid
+	case UserQuotaFree:
+		return b.Free
+	default:
+		return b.Quota
+	}
+}
+
+// GetUserQuotaBuckets reads the wallet balance and both buckets, preferring the
+// user cache when Redis is enabled (matching GetUserQuota).
+func GetUserQuotaBuckets(id int, fromDB bool) (UserQuotaBalance, error) {
+	if !fromDB && common.RedisEnabled {
+		userCache, err := GetUserCache(id)
+		if err == nil {
+			return UserQuotaBalance{Quota: userCache.Quota, Paid: userCache.PaidQuota, Free: userCache.FreeQuota}, nil
+		}
+	}
+	var user User
+	if err := DB.Model(&User{}).Where("id = ?", id).Select("quota", "paid_quota", "free_quota").First(&user).Error; err != nil {
+		return UserQuotaBalance{}, err
+	}
+	return UserQuotaBalance{Quota: user.Quota, Paid: user.PaidQuota, Free: user.FreeQuota}, nil
+}
+
 // DeductUserQuotaBuckets debits the given buckets from the wallet in one
 // update. A debit may leave a bucket negative (wallet debt), mirroring
 // DecreaseUserQuota.
@@ -251,11 +321,60 @@ func DeductUserQuotaWithSplit(id int, quota int, buckets []UserQuotaBucket) ([]U
 	return debitUserQuotaWithSplit(DB, id, quota, buckets)
 }
 
+// DebitUserQuotaWithKind debits quota from a single wallet bucket without an
+// availability check (a debit may leave the bucket negative, mirroring
+// DebitUserQuota). An empty kind keeps the free-first split.
+func DebitUserQuotaWithKind(id int, quota int, kind string) ([]UserQuotaBucket, error) {
+	kind, ok := normalizeUserQuotaKind(kind)
+	if !ok {
+		return nil, errors.New("invalid user quota kind")
+	}
+	if kind == "" {
+		return DebitUserQuota(id, quota)
+	}
+	// A debit may leave the bucket in debt, mirroring DebitUserQuota for the
+	// combined balance; availability is enforced by the reservation path.
+	buckets := []UserQuotaBucket{{Kind: kind, Amount: quota}}
+	if err := DB.Model(&User{}).Where("id = ?", id).Updates(userQuotaBucketFields(-1, buckets)).Error; err != nil {
+		return nil, err
+	}
+	gopool.Go(func() {
+		if err := cacheApplyUserQuotaBuckets(id, buckets, -1); err != nil {
+			common.SysLog("failed to decrease user quota: " + err.Error())
+		}
+	})
+	return buckets, nil
+}
+
 // DebitUserQuotaTx debits quota free-first inside the caller's transaction and
 // reports the buckets it charged. The caller applies the cache delta after
 // the transaction commits.
 func DebitUserQuotaTx(tx *gorm.DB, id int, quota int) ([]UserQuotaBucket, error) {
 	return debitUserQuotaWithSplit(tx, id, quota, nil)
+}
+
+// DebitUserQuotaTxWithKind debits quota inside the caller's transaction from a
+// single bucket when kind is set (paid or free); an empty kind debits
+// free-first.
+func DebitUserQuotaTxWithKind(tx *gorm.DB, id int, quota int, kind string) ([]UserQuotaBucket, error) {
+	kind, ok := normalizeUserQuotaKind(kind)
+	if !ok {
+		return nil, errors.New("invalid user quota kind")
+	}
+	if quota < 0 {
+		return nil, errors.New("quota 不能为负数！")
+	}
+	if quota == 0 {
+		return nil, nil
+	}
+	if kind == "" {
+		return debitUserQuotaWithSplit(tx, id, quota, nil)
+	}
+	buckets := []UserQuotaBucket{{Kind: kind, Amount: quota}}
+	if err := tx.Model(&User{}).Where("id = ?", id).Updates(userQuotaBucketFields(-1, buckets)).Error; err != nil {
+		return nil, err
+	}
+	return buckets, nil
 }
 
 // CreditUserQuotaBucketsTx credits the buckets inside the caller's transaction

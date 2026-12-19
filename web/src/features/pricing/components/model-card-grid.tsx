@@ -38,6 +38,7 @@ export interface ModelCardGridProps {
   tokenUnit?: TokenUnit
   showRechargePrice?: boolean
   selectedGroup?: string
+  groupQuotaTypes?: Record<string, string>
 }
 
 export const ModelCardGrid = memo(function ModelCardGrid(
@@ -90,6 +91,7 @@ export const ModelCardGrid = memo(function ModelCardGrid(
             usdExchangeRate={props.usdExchangeRate}
             showRechargePrice={props.showRechargePrice}
             selectedGroup={props.selectedGroup}
+            groupQuotaTypes={props.groupQuotaTypes}
             perf={perfMap.get(model.model_name || '')}
             onClick={props.onModelClick}
           />

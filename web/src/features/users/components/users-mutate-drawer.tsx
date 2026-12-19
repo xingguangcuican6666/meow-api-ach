@@ -685,6 +685,8 @@ export function UsersMutateDrawer({
           onOpenChange={setQuotaDialogOpen}
           userId={currentRow.id}
           currentQuota={parseQuotaFromDollars(currentQuotaRaw || 0)}
+          currentPaidQuota={currentRow.paid_quota}
+          currentFreeQuota={currentRow.free_quota}
           onSuccess={refreshUserData}
         />
       )}

@@ -102,6 +102,17 @@ export async function createUserSubscription(
   return res.data
 }
 
+export async function updateUserSubscriptionType(
+  subId: number,
+  type: 'paid' | 'free'
+): Promise<ApiResponse> {
+  const res = await api.put(
+    `/api/subscription/admin/user_subscriptions/${subId}/type`,
+    { type }
+  )
+  return res.data
+}
+
 export async function invalidateUserSubscription(
   subId: number
 ): Promise<ApiResponse<{ message?: string }>> {

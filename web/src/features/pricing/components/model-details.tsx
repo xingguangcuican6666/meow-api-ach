@@ -38,6 +38,8 @@ import { StaticDataTable } from '@/components/data-table'
 import { sideDrawerContentClassName } from '@/components/drawer-layout'
 import { GroupBadge } from '@/components/group-badge'
 import { PublicLayout } from '@/components/layout'
+import { normalizeGroupQuotaType } from '../lib/group-quota-type'
+import { GroupQuotaTypeBadge } from './group-quota-type-badge'
 import { Button } from '@/components/ui/button'
 import {
   Sheet,
@@ -990,6 +992,7 @@ type GroupPricingSectionProps = {
   model: PricingModel
   groupRatio: Record<string, number>
   usableGroup: Record<string, { desc: string; ratio: number }>
+  groupQuotaTypes?: Record<string, string>
   autoGroups: string[]
   priceRate: number
   usdExchangeRate: number
@@ -1198,7 +1201,12 @@ function ProviderGroupPricingSection(
             return (
               <div key={group} className='overflow-hidden rounded-lg border'>
                 <div className='bg-muted/20 flex items-center justify-between gap-3 border-b px-3 py-2'>
-                  <GroupBadge group={group} size='sm' />
+                  <div className='flex items-center gap-2'>
+                    <GroupBadge group={group} size='sm' />
+                    <GroupQuotaTypeBadge
+                      type={normalizeGroupQuotaType(props.groupQuotaTypes?.[group])}
+                    />
+                  </div>
                   <span className='text-muted-foreground font-mono text-xs'>
                     {ratio}x
                   </span>
@@ -1398,6 +1406,17 @@ function ProviderGroupPricingSection(
             cellClassName: 'text-muted-foreground py-2.5 font-mono',
             cell: (group) => `${props.groupRatio[group] || 1}x`,
           },
+          {
+            id: 'quota_type',
+            header: t('Quota type'),
+            className: thClass,
+            cellClassName: 'py-2.5',
+            cell: (group) => (
+              <GroupQuotaTypeBadge
+                type={normalizeGroupQuotaType(props.groupQuotaTypes?.[group])}
+              />
+            ),
+          },
           ...(isTokenBased
             ? [
                 {
@@ -1460,6 +1479,7 @@ export interface ModelDetailsContentProps {
   model: PricingModel
   groupRatio: Record<string, number>
   usableGroup: Record<string, { desc: string; ratio: number }>
+  groupQuotaTypes?: Record<string, string>
   endpointMap: Record<string, { path?: string; method?: string }>
   autoGroups: string[]
   priceRate: number
@@ -1536,6 +1556,7 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
               model={props.model}
               groupRatio={props.groupRatio}
               usableGroup={props.usableGroup}
+              groupQuotaTypes={props.groupQuotaTypes}
               autoGroups={props.autoGroups}
               priceRate={props.priceRate}
               usdExchangeRate={props.usdExchangeRate}
@@ -1605,6 +1626,7 @@ export function ModelDetails() {
     models,
     groupRatio,
     usableGroup,
+    groupQuotaTypes,
     endpointMap,
     autoGroups,
     isLoading,
@@ -1684,6 +1706,7 @@ export function ModelDetails() {
           model={model}
           groupRatio={groupRatio || {}}
           usableGroup={usableGroup || {}}
+          groupQuotaTypes={groupQuotaTypes || {}}
           autoGroups={autoGroups || []}
           priceRate={priceRate ?? 1}
           usdExchangeRate={usdExchangeRate ?? 1}

@@ -10,6 +10,7 @@ import (
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
 	"github.com/shopspring/decimal"
@@ -1172,4 +1173,51 @@ func TestSamePriceCacheReadsRemainInInput(t *testing.T) {
 			assert.Equal(t, separateParams.Len, params.Len, "tier conditions keep the full context length")
 		})
 	}
+}
+
+func TestBillingSessionWalletHonorsGroupQuotaType(t *testing.T) {
+	truncate(t)
+	require.NoError(t, ratio_setting.UpdateGroupQuotaTypesByJSONString(`{"paid-group":"paid","free-group":"free"}`))
+	t.Cleanup(func() { _ = ratio_setting.UpdateGroupQuotaTypesByJSONString(`{}`) })
+
+	const userID = 801
+	seedBucketedUser(t, userID, 300_000, 100_000)
+
+	// Builder mirrors what a relay request does: the session's wallet funding
+	// carries the quota type configured for the request's group.
+	newSession := func(group string) *BillingSession {
+		relay := &relaycommon.RelayInfo{UserId: userID, IsPlayground: true, UsingGroup: group}
+		return &BillingSession{relayInfo: relay, funding: &WalletFunding{userId: userID, kind: ratio_setting.GetGroupQuotaType(group)}}
+	}
+
+	// Image requests reserve atomically and never admit wallet debt, so they
+	// surface an insufficient bucket instead of silently overdrawing it.
+	reserveImage := func(session *BillingSession, quota int) error {
+		session.relayInfo.ImageRequestCount = 1
+		return session.Reserve(quota)
+	}
+
+	// A free-only group cannot spend paid quota, even though the wallet total
+	// is large enough.
+	freeSession := newSession("free-group")
+	require.Error(t, reserveImage(freeSession, 150_000))
+	assert.Equal(t, 0, freeSession.GetPreConsumedQuota())
+
+	// The same request fits inside the free bucket.
+	require.NoError(t, reserveImage(freeSession, 80_000))
+	user := getBucketedUser(t, userID)
+	assert.Equal(t, 300_000, user.PaidQuota)
+	assert.Equal(t, 20_000, user.FreeQuota)
+
+	// A paid-only group ignores the (now small) free balance.
+	paidSession := newSession("paid-group")
+	require.NoError(t, reserveImage(paidSession, 100_000))
+	user = getBucketedUser(t, userID)
+	assert.Equal(t, 200_000, user.PaidQuota)
+	assert.Equal(t, 20_000, user.FreeQuota)
+
+	// Groups without a configured type keep the free-first split.
+	defaultSession := newSession("default")
+	require.NoError(t, reserveImage(defaultSession, 30_000))
+	assert.Equal(t, "paid=10000,free=20000", defaultSession.GetWalletQuotaBuckets())
 }

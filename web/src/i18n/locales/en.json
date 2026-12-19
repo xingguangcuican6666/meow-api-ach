@@ -7623,6 +7623,26 @@
     "Paid quota": "Paid quota",
     "Free quota": "Free quota",
     "Paid subscription": "Paid subscription",
-    "Free subscription": "Free subscription"
+    "Free subscription": "Free subscription",
+    "Paid and free quota combined": "Paid and free quota combined",
+    "Added by top-up and paid subscription grants": "Added by top-up and paid subscription grants",
+    "Granted by check-in and admin rewards": "Granted by check-in and admin rewards",
+    "No paid subscriptions": "No paid subscriptions",
+    "No free subscriptions": "No free subscriptions",
+    "Paid quota only": "Paid quota only",
+    "Free quota only": "Free quota only",
+    "Free quota first": "Free quota first",
+    "Paid only": "Paid only",
+    "Free only": "Free only",
+    "Quota type": "Quota type",
+    "Group quota types": "Group quota types",
+    "JSON map of group → wallet quota type the group spends: \"paid\" uses only paid quota and \"free\" only free quota. Groups not listed spend free quota first, then paid quota.": "JSON map of group → wallet quota type the group spends: \"paid\" uses only paid quota and \"free\" only free quota. Groups not listed spend free quota first, then paid quota.",
+    "Default (automatic)": "Default (automatic)",
+    "Grants go to free quota; deductions take free quota first.": "Grants go to free quota; deductions take free quota first.",
+    "Only the selected quota type is changed.": "Only the selected quota type is changed.",
+    "Subscription type": "Subscription type",
+    "Subscription type updated": "Subscription type updated",
+    "Change to free subscription": "Change to free subscription",
+    "Change to paid subscription": "Change to paid subscription"
   }
 }

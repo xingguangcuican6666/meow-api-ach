@@ -146,8 +146,16 @@ func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usag
 	quota, clamp := calculateAudioQuota(quotaInfo)
 	noteQuotaClamp(relayInfo, clamp)
 
-	if userQuota < quota {
-		return fmt.Errorf("user quota is not enough, user quota: %s, need quota: %s", logger.FormatQuota(userQuota), logger.FormatQuota(quota))
+	availableQuota := userQuota
+	if walletKind := ratio_setting.GetGroupQuotaType(relayInfo.UsingGroup); walletKind != "" {
+		balance, err := model.GetUserQuotaBuckets(relayInfo.UserId, false)
+		if err != nil {
+			return err
+		}
+		availableQuota = balance.Amount(walletKind)
+	}
+	if availableQuota < quota {
+		return fmt.Errorf("user quota is not enough, user quota: %s, need quota: %s", logger.FormatQuota(availableQuota), logger.FormatQuota(quota))
 	}
 
 	if !tokenUnlimited && tokenRemainQuota < quota {
@@ -451,7 +459,11 @@ func postConsumeQuotaWithResult(relayInfo *relaycommon.RelayInfo, quota int, pre
 	} else {
 		// Wallet
 		if quota > 0 {
-			result.WalletBuckets, err = model.DebitUserQuota(relayInfo.UserId, quota)
+			walletKind := ""
+			if relayInfo != nil {
+				walletKind = ratio_setting.GetGroupQuotaType(relayInfo.UsingGroup)
+			}
+			result.WalletBuckets, err = model.DebitUserQuotaWithKind(relayInfo.UserId, quota, walletKind)
 		} else {
 			err = model.IncreaseUserQuota(relayInfo.UserId, -quota, false)
 		}

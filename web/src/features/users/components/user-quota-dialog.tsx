@@ -24,6 +24,13 @@ import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { getCurrencyDisplay, getCurrencyLabel } from '@/lib/currency'
 import { formatQuota, parseQuotaFromDollars } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
@@ -37,12 +44,17 @@ interface UserQuotaDialogProps {
   onOpenChange: (open: boolean) => void
   userId: number
   currentQuota: number
+  currentPaidQuota?: number
+  currentFreeQuota?: number
   onSuccess: () => void
 }
+
+type QuotaBucketChoice = 'default' | 'paid' | 'free'
 
 export function UserQuotaDialog(props: UserQuotaDialogProps) {
   const { t } = useTranslation()
   const [mode, setMode] = useState<QuotaAdjustMode>('add')
+  const [quotaBucket, setQuotaBucket] = useState<QuotaBucketChoice>('default')
   const [amount, setAmount] = useState('')
   const [loading, setLoading] = useState(false)
 
@@ -53,8 +65,15 @@ export function UserQuotaDialog(props: UserQuotaDialogProps) {
   const amountValue = Number.parseFloat(amount) || 0
   const quotaValue = parseQuotaFromDollars(Math.abs(amountValue))
 
+  let bucketCurrentQuota = props.currentQuota
+  if (quotaBucket === 'paid') {
+    bucketCurrentQuota = props.currentPaidQuota ?? props.currentQuota
+  } else if (quotaBucket === 'free') {
+    bucketCurrentQuota = props.currentFreeQuota ?? props.currentQuota
+  }
+
   const getPreviewText = () => {
-    const current = props.currentQuota
+    const current = bucketCurrentQuota
     const val = quotaValue
     switch (mode) {
       case 'add':
@@ -83,11 +102,13 @@ export function UserQuotaDialog(props: UserQuotaDialogProps) {
         action: 'add_quota',
         mode,
         value: mode === 'override' ? value : Math.abs(value),
+        quota_type: quotaBucket === 'default' ? undefined : quotaBucket,
       })
       if (result.success) {
         toast.success(t('Quota adjusted successfully'))
         setAmount('')
         setMode('add')
+        setQuotaBucket('default')
         props.onOpenChange(false)
         props.onSuccess()
       } else {
@@ -103,6 +124,7 @@ export function UserQuotaDialog(props: UserQuotaDialogProps) {
   const handleCancel = () => {
     setAmount('')
     setMode('add')
+    setQuotaBucket('default')
     props.onOpenChange(false)
   }
 
@@ -156,6 +178,32 @@ export function UserQuotaDialog(props: UserQuotaDialogProps) {
               </Button>
             ))}
           </div>
+        </div>
+
+        <div className='space-y-2'>
+          <Label>{t('Quota type')}</Label>
+          <Select
+            value={quotaBucket}
+            onValueChange={(value) =>
+              setQuotaBucket(value as QuotaBucketChoice)
+            }
+          >
+            <SelectTrigger aria-label={t('Quota type')} className='w-full'>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent alignItemWithTrigger={false}>
+              <SelectItem value='default'>{t('Default (automatic)')}</SelectItem>
+              <SelectItem value='paid'>{t('Paid quota')}</SelectItem>
+              <SelectItem value='free'>{t('Free quota')}</SelectItem>
+            </SelectContent>
+          </Select>
+          <p className='text-muted-foreground text-xs'>
+            {quotaBucket === 'default'
+              ? t(
+                  'Grants go to free quota; deductions take free quota first.'
+                )
+              : t('Only the selected quota type is changed.')}
+          </p>
         </div>
 
         <div className='space-y-2'>
