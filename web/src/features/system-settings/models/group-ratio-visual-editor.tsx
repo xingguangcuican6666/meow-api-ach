@@ -70,6 +70,13 @@ import {
   InputGroupInput,
 } from '@/components/ui/input-group'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import {
   Sheet,
@@ -102,6 +109,7 @@ type GroupRatioVisualEditorProps = {
   autoGroups: string
   maxTokenAutoGroupsField: ReactNode
   groupSpecialUsableGroup: string
+  groupQuotaTypes: string
   onChange: (field: string, value: string) => void
 }
 
@@ -110,6 +118,7 @@ type GroupPricingRow = {
   name: string
   ratio: string
   topupRatio: string
+  quotaType: '' | 'paid' | 'free'
   selectable: boolean
   description: string
 }
@@ -147,6 +156,19 @@ function parseUsableMap(value: string): Record<string, string> {
   })
 }
 
+function parseQuotaTypesMap(value: string): Record<string, string> {
+  return safeJsonParse<Record<string, string>>(value, {
+    fallback: {},
+    silent: true,
+  })
+}
+
+function normalizeQuotaType(value: unknown): '' | 'paid' | 'free' {
+  if (value === 'paid') return 'paid'
+  if (value === 'free') return 'free'
+  return ''
+}
+
 function parseNestedRatioMap(
   value: string
 ): Record<string, Record<string, number>> {
@@ -159,15 +181,18 @@ function parseNestedRatioMap(
 function buildGroupPricingRows(
   groupRatio: string,
   userUsableGroups: string,
-  topupGroupRatio: string
+  topupGroupRatio: string,
+  groupQuotaTypes = ''
 ): GroupPricingRow[] {
   const ratioMap = parseRatioMap(groupRatio)
   const usableMap = parseUsableMap(userUsableGroups)
   const topupMap = parseRatioMap(topupGroupRatio)
+  const quotaTypeMap = parseQuotaTypesMap(groupQuotaTypes)
   const names = new Set([
     ...Object.keys(ratioMap),
     ...Object.keys(usableMap),
     ...Object.keys(topupMap),
+    ...Object.keys(quotaTypeMap),
   ])
 
   return [...names].map((name) => ({
@@ -175,6 +200,7 @@ function buildGroupPricingRows(
     name,
     ratio: String(normalizeRatio(ratioMap[name])),
     topupRatio: Object.hasOwn(topupMap, name) ? String(topupMap[name]) : '',
+    quotaType: normalizeQuotaType(quotaTypeMap[name]),
     selectable: Object.hasOwn(usableMap, name),
     description: String(usableMap[name] ?? ''),
   }))
@@ -184,6 +210,7 @@ function serializeGroupPricingRows(rows: GroupPricingRow[]) {
   const groupRatio: Record<string, number> = {}
   const userUsableGroups: Record<string, string> = {}
   const topupGroupRatio: Record<string, number> = {}
+  const groupQuotaTypes: Record<string, string> = {}
 
   for (const row of rows) {
     const name = row.name.trim()
@@ -196,12 +223,16 @@ function serializeGroupPricingRows(rows: GroupPricingRow[]) {
     if (topup !== '' && Number.isFinite(Number(topup))) {
       topupGroupRatio[name] = Number(topup)
     }
+    if (row.quotaType === 'paid' || row.quotaType === 'free') {
+      groupQuotaTypes[name] = row.quotaType
+    }
   }
 
   return {
     GroupRatio: JSON.stringify(groupRatio, null, 2),
     UserUsableGroups: JSON.stringify(userUsableGroups, null, 2),
     TopupGroupRatio: JSON.stringify(topupGroupRatio, null, 2),
+    GroupQuotaTypes: JSON.stringify(groupQuotaTypes, null, 2),
   }
 }
 
@@ -211,18 +242,21 @@ function groupPricingSignature(rows: GroupPricingRow[]): string {
     groupRatio: parseRatioMap(serialized.GroupRatio),
     userUsableGroups: parseUsableMap(serialized.UserUsableGroups),
     topupGroupRatio: parseRatioMap(serialized.TopupGroupRatio),
+    groupQuotaTypes: parseQuotaTypesMap(serialized.GroupQuotaTypes),
   })
 }
 
 function sourceGroupPricingSignature(
   groupRatio: string,
   userUsableGroups: string,
-  topupGroupRatio: string
+  topupGroupRatio: string,
+  groupQuotaTypes = ''
 ): string {
   return JSON.stringify({
     groupRatio: parseRatioMap(groupRatio),
     userUsableGroups: parseUsableMap(userUsableGroups),
     topupGroupRatio: parseRatioMap(topupGroupRatio),
+    groupQuotaTypes: parseQuotaTypesMap(groupQuotaTypes),
   })
 }
 
@@ -277,6 +311,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
   autoGroups,
   maxTokenAutoGroupsField,
   groupSpecialUsableGroup,
+  groupQuotaTypes,
   onChange,
 }: GroupRatioVisualEditorProps) {
   const { t, i18n } = useTranslation()
@@ -287,16 +322,18 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
     const ratioMap = parseRatioMap(groupRatio)
     const usableMap = parseUsableMap(userUsableGroups)
     const topupMap = parseRatioMap(topupGroupRatio)
+    const quotaTypeMap = parseQuotaTypesMap(groupQuotaTypes)
     const names = new Set([
       ...Object.keys(ratioMap),
       ...Object.keys(usableMap),
       ...Object.keys(topupMap),
+      ...Object.keys(quotaTypeMap),
     ])
     return [...names].map((name) => ({
       name,
       ratio: normalizeRatio(ratioMap[name]),
     }))
-  }, [groupRatio, userUsableGroups, topupGroupRatio])
+  }, [groupRatio, userUsableGroups, topupGroupRatio, groupQuotaTypes])
 
   const registryNames = useMemo(
     () => registry.map((entry) => entry.name),
@@ -370,6 +407,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
           groupRatio={groupRatio}
           userUsableGroups={userUsableGroups}
           topupGroupRatio={topupGroupRatio}
+          groupQuotaTypes={groupQuotaTypes}
           onChange={onChange}
           onShowDetail={setDetailGroup}
         />
@@ -466,6 +504,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
         groupGroupRatio={groupGroupRatio}
         autoGroups={autoGroupsList}
         groupSpecialUsableGroup={groupSpecialUsableGroup}
+        groupQuotaTypes={groupQuotaTypes}
       />
     </Tabs>
   )
@@ -475,6 +514,7 @@ type GroupPricingTableProps = {
   groupRatio: string
   userUsableGroups: string
   topupGroupRatio: string
+  groupQuotaTypes: string
   onChange: (field: string, value: string) => void
   onShowDetail: (name: string) => void
 }
@@ -483,20 +523,27 @@ function GroupPricingTable({
   groupRatio,
   userUsableGroups,
   topupGroupRatio,
+  groupQuotaTypes,
   onChange,
   onShowDetail,
 }: GroupPricingTableProps) {
   const { t } = useTranslation()
   const [search, setSearch] = useState('')
   const [rows, setRows] = useState<GroupPricingRow[]>(() =>
-    buildGroupPricingRows(groupRatio, userUsableGroups, topupGroupRatio)
+    buildGroupPricingRows(
+      groupRatio,
+      userUsableGroups,
+      topupGroupRatio,
+      groupQuotaTypes
+    )
   )
 
   useEffect(() => {
     const incomingSignature = sourceGroupPricingSignature(
       groupRatio,
       userUsableGroups,
-      topupGroupRatio
+      topupGroupRatio,
+      groupQuotaTypes
     )
     setRows((currentRows) => {
       if (groupPricingSignature(currentRows) === incomingSignature) {
@@ -505,10 +552,11 @@ function GroupPricingTable({
       return buildGroupPricingRows(
         groupRatio,
         userUsableGroups,
-        topupGroupRatio
+        topupGroupRatio,
+        groupQuotaTypes
       )
     })
-  }, [groupRatio, userUsableGroups, topupGroupRatio])
+  }, [groupRatio, userUsableGroups, topupGroupRatio, groupQuotaTypes])
 
   const emitRows = useCallback(
     (nextRows: GroupPricingRow[]) => {
@@ -517,6 +565,7 @@ function GroupPricingTable({
       onChange('GroupRatio', serialized.GroupRatio)
       onChange('UserUsableGroups', serialized.UserUsableGroups)
       onChange('TopupGroupRatio', serialized.TopupGroupRatio)
+      onChange('GroupQuotaTypes', serialized.GroupQuotaTypes)
     },
     [onChange]
   )
@@ -550,6 +599,7 @@ function GroupPricingTable({
         name,
         ratio: '1',
         topupRatio: '',
+        quotaType: '',
         selectable: true,
         description: '',
       },
@@ -701,6 +751,42 @@ function GroupPricingTable({
                       updateRow(row._id, 'topupRatio', event.target.value)
                     }
                   />
+                ),
+              },
+              {
+                id: 'quota-type',
+                header: t('Quota type'),
+                className: 'w-32',
+                cell: (row) => (
+                  <Select
+                    value={row.quotaType || 'default'}
+                    onValueChange={(value) =>
+                      updateRow(
+                        row._id,
+                        'quotaType',
+                        value === 'paid' || value === 'free' ? value : ''
+                      )
+                    }
+                  >
+                    <SelectTrigger
+                      aria-label={t('Quota type')}
+                      className='w-full'
+                      size='sm'
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent alignItemWithTrigger={false}>
+                      <SelectItem value='default'>
+                        {t('Free quota first')}
+                      </SelectItem>
+                      <SelectItem value='paid'>
+                        {t('Paid quota only')}
+                      </SelectItem>
+                      <SelectItem value='free'>
+                        {t('Free quota only')}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
                 ),
               },
               {
@@ -1263,6 +1349,7 @@ type GroupDetailSheetProps = {
   groupGroupRatio: string
   autoGroups: string[]
   groupSpecialUsableGroup: string
+  groupQuotaTypes: string
 }
 
 type VisibilityRule = {
@@ -1293,6 +1380,7 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
 
     const entry = props.registry.find((item) => item.name === name)
     const topupMap = parseRatioMap(props.topupGroupRatio)
+    const quotaTypeMap = parseQuotaTypesMap(props.groupQuotaTypes)
     const usableMap = parseUsableMap(props.userUsableGroups)
     const overrideMap = parseNestedRatioMap(props.groupGroupRatio)
     const specialMap = safeJsonParse<Record<string, Record<string, string>>>(
@@ -1333,6 +1421,7 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
     return {
       ratio: entry?.ratio,
       topupRatio: Object.hasOwn(topupMap, name) ? String(topupMap[name]) : null,
+      quotaType: normalizeQuotaType(quotaTypeMap[name]),
       selectable: Object.hasOwn(usableMap, name),
       description: String(usableMap[name] ?? ''),
       incomingOverrides,
@@ -1348,6 +1437,7 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
     props.groupGroupRatio,
     props.autoGroups,
     props.groupSpecialUsableGroup,
+    props.groupQuotaTypes,
   ])
 
   return (
@@ -1379,6 +1469,14 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
                   <dt className='text-muted-foreground'>{t('Top-up ratio')}</dt>
                   <dd className='font-medium'>
                     {detail.topupRatio ?? t('Not set')}
+                  </dd>
+                </div>
+                <div className='flex justify-between'>
+                  <dt className='text-muted-foreground'>{t('Quota type')}</dt>
+                  <dd className='font-medium'>
+                    {detail.quotaType === 'paid' && t('Paid quota only')}
+                    {detail.quotaType === 'free' && t('Free quota only')}
+                    {detail.quotaType === '' && t('Free quota first')}
                   </dd>
                 </div>
                 <div className='flex justify-between'>

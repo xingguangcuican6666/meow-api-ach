@@ -42,6 +42,7 @@ function PricingFixture() {
         autoGroups='[]'
         maxTokenAutoGroupsField={null}
         groupSpecialUsableGroup='{}'
+        groupQuotaTypes='{}'
         onChange={(field, value) =>
           setSettings((current) => ({ ...current, [field]: value }))
         }
@@ -59,7 +60,11 @@ test.each([
   async (key, index) => {
     const user = userEvent.setup()
     render(<PricingFixture />)
-    const row = screen.getByDisplayValue('default').closest('tr')
+    const row = screen
+      .getAllByDisplayValue('default')
+      .map((element) => element.closest('tr'))
+      .find((element): element is HTMLTableRowElement => element !== null)
+    assert(row)
     assert(row)
     const input = within(row).getAllByRole('spinbutton')[
       index
