@@ -555,7 +555,35 @@ func UpdateOption(key string, value string) error {
 		return err
 	}
 	// Update OptionMap
-	return updateOptionMap(key, value)
+	if err := updateOptionMap(key, value); err != nil {
+		return err
+	}
+	// Saving any legal document republishes it: stamp the publication time the
+	// consent versions are shown against.
+	return stampLegalPublishTime(key)
+}
+
+// legalPublishTimeOptionKey stores when the legal documents were last saved.
+const legalPublishTimeOptionKey = "legal.publish_time"
+
+// stampLegalPublishTime records the publication time after a legal option was
+// saved. It runs after the option's own update, so the value written here is
+// the one the config object holds and the one users see.
+func stampLegalPublishTime(key string) error {
+	if !system_setting.IsLegalOptionKey(key) || key == legalPublishTimeOptionKey {
+		return nil
+	}
+	value := strconv.FormatInt(common.GetTimestamp(), 10)
+	option := Option{Key: legalPublishTimeOptionKey}
+	if err := DB.FirstOrCreate(&option, Option{Key: legalPublishTimeOptionKey}).Error; err != nil {
+		return err
+	}
+	option.Value = value
+	if err := DB.Save(&option).Error; err != nil {
+		return err
+	}
+	// The stored value is applied last so memory mirrors the committed row.
+	return updateOptionMap(legalPublishTimeOptionKey, value)
 }
 
 // UpdateOptionsBulk persists multiple key/value pairs in a single database
@@ -626,6 +654,11 @@ func UpdateOptionsBulk(values map[string]string) error {
 	}
 	if policySnapshot != nil {
 		storeRequestPolicySnapshot(policySnapshot)
+	}
+	for k := range values {
+		if system_setting.IsLegalOptionKey(k) && k != legalPublishTimeOptionKey {
+			return stampLegalPublishTime(k)
+		}
 	}
 	return nil
 }

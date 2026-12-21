@@ -76,6 +76,7 @@ import {
 import { getCurrencyDisplay, getCurrencyLabel } from '@/lib/currency'
 import {
   formatQuota,
+  formatTimestampToDate,
   parseQuotaFromDollars,
   quotaUnitsToDollars,
 } from '@/lib/format'
@@ -177,6 +178,7 @@ export function UsersMutateDrawer({
   const currentQuotaRaw = form.watch('quota_dollars') || 0
   const quotaPaidQuota = quotaUser?.paid_quota ?? currentRow?.paid_quota ?? 0
   const quotaFreeQuota = quotaUser?.free_quota ?? currentRow?.free_quota ?? 0
+  const legalConsent = readLegalConsent(quotaUser?.setting ?? currentRow?.setting)
   const selectedRole = form.watch('role')
   const primaryGroup = form.watch('group')
   const canEditAdminPermissions = currentUser?.role === ROLE.SUPER_ADMIN
@@ -705,6 +707,60 @@ export function UsersMutateDrawer({
                   </SideDrawerSection>
                 )}
 
+              {/* Legal Consent (Read-only) */}
+              {isUpdate && (
+                <SideDrawerSection>
+                  <h3 className='text-sm font-medium'>
+                    {t('Legal consent')}
+                  </h3>
+                  <p className='text-muted-foreground text-xs'>
+                    {t(
+                      'The document versions this user accepted. A new publication asks again.'
+                    )}
+                  </p>
+                  <div className='flex flex-col gap-3'>
+                    <div>
+                      <Label className='text-muted-foreground text-xs'>
+                        {t('User Agreement')}
+                      </Label>
+                      <Input
+                        value={
+                          legalConsent.agreementVersion
+                            ? legalConsent.agreementVersion.slice(0, 12)
+                            : t('Not accepted yet')
+                        }
+                        disabled
+                        className='mt-1'
+                      />
+                    </div>
+                    <div>
+                      <Label className='text-muted-foreground text-xs'>
+                        {t('Privacy Policy')}
+                      </Label>
+                      <Input
+                        value={
+                          legalConsent.privacyVersion
+                            ? legalConsent.privacyVersion.slice(0, 12)
+                            : t('Not accepted yet')
+                        }
+                        disabled
+                        className='mt-1'
+                      />
+                    </div>
+                    <div>
+                      <Label className='text-muted-foreground text-xs'>
+                        {t('Accepted at')}
+                      </Label>
+                      <Input
+                        value={formatTimestampToDate(legalConsent.acceptedAt)}
+                        disabled
+                        className='mt-1'
+                      />
+                    </div>
+                  </div>
+                </SideDrawerSection>
+              )}
+
               {/* Binding Information (Read-only) */}
               {isUpdate && (
                 <SideDrawerSection>
@@ -763,4 +819,23 @@ export function UsersMutateDrawer({
       )}
     </>
   )
+}
+
+/**
+ * Reads the consent record out of the user's settings JSON. Missing or
+ * malformed settings simply mean the user has not accepted a version yet.
+ */
+function readLegalConsent(setting?: string) {
+  const fallback = { agreementVersion: '', privacyVersion: '', acceptedAt: 0 }
+  if (!setting) return fallback
+  try {
+    const parsed = JSON.parse(setting) as Record<string, unknown>
+    return {
+      agreementVersion: String(parsed.legal_agreement_version ?? ''),
+      privacyVersion: String(parsed.legal_privacy_version ?? ''),
+      acceptedAt: Number(parsed.legal_accepted_at ?? 0),
+    }
+  } catch {
+    return fallback
+  }
 }

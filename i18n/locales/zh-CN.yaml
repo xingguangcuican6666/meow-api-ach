@@ -35,6 +35,7 @@ auth.user_id_not_provided: "无权进行此操作，未提供 New-Api-User"
 auth.user_id_format_error: "无权进行此操作，New-Api-User 格式错误"
 auth.user_id_mismatch: "无权进行此操作，New-Api-User 与登录用户不匹配"
 auth.user_banned: "您的账号已被封禁！"
+auth.legal_agreement_required: "请先同意最新的用户协议与隐私政策后再使用 API 密钥"
 auth.insufficient_privilege: "无权进行此操作，权限不足"
 
 # Token messages

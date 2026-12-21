@@ -21,6 +21,7 @@ import { SkipToMain } from '@/components/skip-to-main'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { useConsoleMode } from '@/context/console-mode-provider'
 import { LayoutProvider } from '@/context/layout-provider'
+import { LegalConsentDialog } from '@/features/legal/components/legal-consent-dialog'
 import { SearchProvider } from '@/context/search-provider'
 import { getCookie } from '@/lib/cookies'
 import { cn } from '@/lib/utils'
@@ -28,17 +29,24 @@ import { cn } from '@/lib/utils'
 import { AppHeader } from './app-header'
 import { AppSidebar } from './app-sidebar'
 import { PendingBanBanner } from './pending-ban-banner'
+import { RelayConsoleLayout } from './relay-console-layout'
 
 type AuthenticatedLayoutProps = {
   children?: React.ReactNode
 }
 
-export function AuthenticatedLayout(props: AuthenticatedLayoutProps) {
+export function AuthenticatedLayout(_props: AuthenticatedLayoutProps) {
   const { isRelay } = useConsoleMode()
-  // The relay console keeps its navigation compact: the rail stays available
-  // but pages are the focus, so it starts collapsed. Only the first render
-  // default changes; the user can still expand it.
-  const defaultOpen = !isRelay && getCookie('sidebar_state') !== 'false'
+
+  // Each console owns the whole frame (top bar + sidebar vs. ribbon + island).
+  // Only the active one mounts: two frames would each mount the outlet and
+  // duplicate every page request.
+  return isRelay ? <RelayConsoleLayout /> : <ClassicConsoleLayout />
+}
+
+function ClassicConsoleLayout() {
+  // Classic keeps its saved sidebar state; the relay frame never reads it.
+  const defaultOpen = getCookie('sidebar_state') !== 'false'
 
   return (
     <LayoutProvider>
@@ -47,6 +55,7 @@ export function AuthenticatedLayout(props: AuthenticatedLayoutProps) {
           <SkipToMain />
           <AppHeader />
           <PendingBanBanner />
+          <LegalConsentDialog />
           <div className='flex min-h-0 w-full flex-1'>
             <AppSidebar />
             <SidebarInset
@@ -57,7 +66,7 @@ export function AuthenticatedLayout(props: AuthenticatedLayoutProps) {
                 'peer-data-[variant=inset]:h-[calc(100svh-var(--app-header-height,0px)-(var(--spacing)*4))]'
               )}
             >
-              {props.children ?? <AnimatedOutlet />}
+              <AnimatedOutlet />
             </SidebarInset>
           </div>
         </SidebarProvider>

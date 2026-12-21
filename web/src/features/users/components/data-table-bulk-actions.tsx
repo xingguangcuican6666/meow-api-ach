@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { Table } from '@tanstack/react-table'
-import { CreditCard, Ticket } from 'lucide-react'
+import { CreditCard, Ticket, Wallet } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -32,6 +32,7 @@ import { GrantPlanDialog } from '@/features/subscriptions/components/dialogs/gra
 import { GrantResetCardToUsersDialog } from '@/features/subscriptions/components/dialogs/grant-reset-card-to-users-dialog'
 
 import type { User } from '../types'
+import { BatchQuotaDialog } from './batch-quota-dialog'
 
 interface DataTableBulkActionsProps {
   table: Table<User>
@@ -41,6 +42,7 @@ export function DataTableBulkActions({ table }: DataTableBulkActionsProps) {
   const { t } = useTranslation()
   const [grantOpen, setGrantOpen] = useState(false)
   const [grantCardsOpen, setGrantCardsOpen] = useState(false)
+  const [quotaOpen, setQuotaOpen] = useState(false)
   const selectedUsers = table
     .getFilteredSelectedRowModel()
     .rows.map((row) => row.original)
@@ -80,6 +82,22 @@ export function DataTableBulkActions({ table }: DataTableBulkActionsProps) {
           </TooltipTrigger>
           <TooltipContent>{t('Grant reset cards')}</TooltipContent>
         </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant='outline'
+                size='icon'
+                className='size-8'
+                aria-label={t('Adjust quota for selected users')}
+                onClick={() => setQuotaOpen(true)}
+              />
+            }
+          >
+            <Wallet aria-hidden='true' />
+          </TooltipTrigger>
+          <TooltipContent>{t('Adjust quota for selected users')}</TooltipContent>
+        </Tooltip>
       </BulkActionsToolbar>
 
       <GrantPlanDialog
@@ -95,6 +113,16 @@ export function DataTableBulkActions({ table }: DataTableBulkActionsProps) {
       <GrantResetCardToUsersDialog
         open={grantCardsOpen}
         onOpenChange={setGrantCardsOpen}
+        users={selectedUsers.map((user) => ({
+          id: user.id,
+          username: user.username,
+        }))}
+        onSuccess={() => table.resetRowSelection()}
+      />
+
+      <BatchQuotaDialog
+        open={quotaOpen}
+        onOpenChange={setQuotaOpen}
         users={selectedUsers.map((user) => ({
           id: user.id,
           username: user.username,

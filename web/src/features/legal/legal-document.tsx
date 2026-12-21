@@ -25,8 +25,10 @@ import { RichContent } from '@/components/rich-content'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useStatus } from '@/hooks/use-status'
 import { toIntlLocale } from '@/i18n/languages'
 import { isHttpUrl, isLikelyHtml } from '@/lib/content-format'
+import { formatTimestampToDate } from '@/lib/format'
 
 import type { LegalDocumentResponse } from './types'
 
@@ -44,6 +46,18 @@ export function LegalDocument({
   emptyMessage,
 }: LegalDocumentProps) {
   const { t, i18n } = useTranslation()
+  const { status } = useStatus()
+  const versions = status?.legal_versions
+  const published =
+    queryKey === 'user-agreement' ? versions?.agreement : versions?.privacy
+  const versionBar = published?.version ? (
+    <p className='text-muted-foreground text-xs'>
+      {t('Effective version')}: {published.version.slice(0, 12)}
+      {versions?.publish_time
+        ? ` · ${t('Published at')} ${formatTimestampToDate(versions.publish_time)}`
+        : ''}
+    </p>
+  ) : null
   // The server renders the built-in template in the requested language, so the
   // cache entry is scoped to the interface language as well as the document.
   const language = toIntlLocale(i18n.resolvedLanguage || i18n.language)
@@ -101,6 +115,7 @@ export function LegalDocument({
           <Card>
             <CardHeader>
               <CardTitle>{title}</CardTitle>
+              {versionBar}
             </CardHeader>
             <CardContent className='space-y-4'>
               <p className='text-muted-foreground text-sm'>
@@ -134,6 +149,7 @@ export function LegalDocument({
         <div className='mx-auto max-w-4xl space-y-6 py-12'>
           <div className='space-y-2'>
             <h1 className='text-3xl font-semibold tracking-tight'>{title}</h1>
+            {versionBar}
           </div>
 
           <RichContent

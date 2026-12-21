@@ -65,6 +65,7 @@ export const userSchema = z.object({
   pending_ban_reason: z.string().optional(),
   pending_ban_deadline: z.number().optional(),
   can_create_oauth_app: z.boolean().optional(),
+  setting: z.string().optional(),
   admin_permissions: z
     .record(z.string(), z.record(z.string(), z.boolean()))
     .optional(),
@@ -155,6 +156,37 @@ export interface ManageUserQuotaPayload {
   value: number
   /** Restrict the adjustment to one wallet bucket; omitted keeps the default behavior. */
   quota_type?: 'paid' | 'free'
+}
+
+export interface BatchQuotaAdjustPayload {
+  user_ids: number[]
+  mode: QuotaAdjustMode
+  value: number
+  /** Restrict the adjustment to one wallet bucket; omitted keeps the default behavior. */
+  quota_type?: 'paid' | 'free'
+}
+
+export type UserQuotaBatchFailureReason =
+  | 'invalid_parameters'
+  | 'permission_denied'
+  | 'target_not_found'
+  | 'quota_limit_exceeded'
+  | 'database_error'
+
+export interface UserQuotaBatchItemOutcome {
+  user_id: number
+  username?: string
+  ok: boolean
+  message?: UserQuotaBatchFailureReason
+  before?: number
+  after?: number
+}
+
+export interface UserQuotaBatchResult {
+  requested: number
+  succeeded: number
+  failed: number
+  items: UserQuotaBatchItemOutcome[]
 }
 
 // ============================================================================

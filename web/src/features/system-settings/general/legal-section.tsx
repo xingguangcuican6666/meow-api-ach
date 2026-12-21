@@ -32,6 +32,8 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { useStatus } from '@/hooks/use-status'
+import { formatTimestampToDate } from '@/lib/format'
 
 import { FormDirtyIndicator } from '../components/form-dirty-indicator'
 import { FormNavigationGuard } from '../components/form-navigation-guard'
@@ -73,6 +75,16 @@ function normalizeText(value: unknown): string {
 export function LegalSection({ defaultValues }: LegalSectionProps) {
   const { t } = useTranslation()
   const updateOption = useUpdateOption()
+  const { status } = useStatus()
+  const versions = status?.legal_versions
+  const publishedVersions = [
+    versions?.agreement.enabled && versions.agreement.version
+      ? `${t('User Agreement')} ${versions.agreement.version.slice(0, 12)}`
+      : '',
+    versions?.privacy.enabled && versions.privacy.version
+      ? `${t('Privacy Policy')} ${versions.privacy.version.slice(0, 12)}`
+      : '',
+  ].filter(Boolean)
 
   const normalizedDefaults: LegalFormValues = {
     legal: {
@@ -143,6 +155,30 @@ export function LegalSection({ defaultValues }: LegalSectionProps) {
                 <p className='text-muted-foreground text-sm'>
                   {t(
                     'Enable a template to publish a standard agreement or policy. Enter the entity name to fill in the template; your own content is shown as well.'
+                  )}
+                </p>
+              </SettingsFormGridItem>
+
+              <SettingsFormGridItem span='full'>
+                <div className='bg-muted/40 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border p-3 text-xs'>
+                  <span className='font-medium'>
+                    {t('Current published version')}
+                  </span>
+                  <span className='text-muted-foreground'>
+                    {publishedVersions.length > 0
+                      ? publishedVersions.join(' · ')
+                      : t('No document published yet')}
+                  </span>
+                  {versions?.publish_time ? (
+                    <span className='text-muted-foreground'>
+                      {t('Published at')}:{' '}
+                      {formatTimestampToDate(versions.publish_time)}
+                    </span>
+                  ) : null}
+                </div>
+                <p className='text-muted-foreground mt-1 text-xs'>
+                  {t(
+                    'Saving any legal document publishes the current content. Users accept the new version the next time they sign in.'
                   )}
                 </p>
               </SettingsFormGridItem>

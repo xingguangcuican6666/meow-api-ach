@@ -540,8 +540,14 @@ func UpdateOption(c *gin.Context) {
 	recordManageAudit(c, "option.update", map[string]any{
 		"key": option.Key,
 	})
-	c.JSON(http.StatusOK, gin.H{
+	response := gin.H{
 		"success": true,
 		"message": "",
-	})
+	}
+	// Saving a legal document republishes it: return the new versions so the
+	// settings page shows them without refetching the whole status.
+	if system_setting.IsLegalOptionKey(option.Key) {
+		response["legal_versions"] = system_setting.GetLegalSettings().Snapshot()
+	}
+	c.JSON(http.StatusOK, response)
 }

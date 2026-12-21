@@ -68,6 +68,9 @@ const (
 	ErrorCodeReadRequestBodyFailed ErrorCode = "read_request_body_failed"
 	ErrorCodeConvertRequestFailed  ErrorCode = "convert_request_failed"
 	ErrorCodeAccessDenied          ErrorCode = "access_denied"
+	// ErrorCodeLegalAgreementRequired tells the caller to accept the latest
+	// legal documents before using API keys again.
+	ErrorCodeLegalAgreementRequired ErrorCode = "LEGAL_AGREEMENT_REQUIRED"
 
 	// request error
 	ErrorCodeBadRequestBody ErrorCode = "bad_request_body"

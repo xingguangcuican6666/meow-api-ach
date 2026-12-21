@@ -26,6 +26,7 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { CheckinCalendarCard } from './components/checkin-calendar-card'
 import { LanguagePreferencesCard } from './components/language-preferences-card'
+import { LegalComplianceCard } from './components/legal-compliance-card'
 import { ProfileHeader } from './components/profile-header'
 import { ProfileSettingsCard } from './components/profile-settings-card'
 import { SidebarModulesCard } from './components/sidebar-modules-card'
@@ -63,6 +64,7 @@ export function Profile() {
                   profile={profile}
                   onProfileUpdate={refreshProfile}
                 />
+                <LegalComplianceCard profile={profile} />
               </div>
 
               <div className='space-y-4 sm:space-y-6 xl:sticky xl:top-6'>

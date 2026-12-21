@@ -771,3 +771,127 @@ func TestManageUserQuotaRejectsUnknownBucket(t *testing.T) {
 	require.NoError(t, model.LOG_DB.Model(&model.Log{}).Count(&count).Error)
 	assert.Zero(t, count)
 }
+
+func performBatchManageUserQuotaRequest(t *testing.T, body string, role int) *httptest.ResponseRecorder {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodPost, "/api/user/manage/batch", strings.NewReader(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set("id", 9999)
+	c.Set("role", role)
+	c.Set("username", "root-operator")
+	c.Set(common.RequestIdKey, "quota-batch-test-request")
+	BatchManageUserQuota(c)
+	return recorder
+}
+
+func decodeBatchQuotaResult(t *testing.T, recorder *httptest.ResponseRecorder) model.UserQuotaBatchResult {
+	t.Helper()
+	var payload struct {
+		Success bool                       `json:"success"`
+		Data    model.UserQuotaBatchResult `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &payload))
+	require.True(t, payload.Success)
+	return payload.Data
+}
+
+func TestBatchManageUserQuotaAppliesToEverySelectedUser(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	createQuotaTestOperator(t, db, common.RoleRootUser)
+	first := model.User{Username: "batch-first", Role: common.RoleCommonUser, Quota: 1000, PaidQuota: 1000, AffCode: "batch-first-aff"}
+	second := model.User{Username: "batch-second", Role: common.RoleCommonUser, Quota: 500, FreeQuota: 500, AffCode: "batch-second-aff"}
+	require.NoError(t, db.Create(&first).Error)
+	require.NoError(t, db.Create(&second).Error)
+
+	body := fmt.Sprintf(`{"user_ids":[%d,%d,%d],"mode":"add","value":200,"quota_type":"paid"}`, first.Id, second.Id, first.Id)
+	recorder := performBatchManageUserQuotaRequest(t, body, common.RoleRootUser)
+	require.Equal(t, http.StatusOK, recorder.Code)
+	result := decodeBatchQuotaResult(t, recorder)
+	assert.Equal(t, 2, result.Requested, "a repeated id is applied once")
+	assert.Equal(t, 2, result.Succeeded)
+	assert.Equal(t, 0, result.Failed)
+
+	require.NoError(t, db.First(&first, first.Id).Error)
+	require.NoError(t, db.First(&second, second.Id).Error)
+	assert.Equal(t, 1200, first.PaidQuota)
+	assert.Equal(t, 1200, first.Quota)
+	assert.Equal(t, 200, second.PaidQuota)
+	assert.Equal(t, 500, second.FreeQuota)
+	assert.Equal(t, 700, second.Quota)
+
+	logs, total, err := model.GetAllLogs(model.LogTypeTopup, 0, 0, "", "", "", 0, 20, 0, "", "", "")
+	require.NoError(t, err)
+	require.EqualValues(t, 2, total, "each adjusted user gets its own balance log")
+	assert.Len(t, logs, 2)
+
+	var audits []model.AuditLog
+	require.NoError(t, model.LOG_DB.Find(&audits).Error)
+	require.Len(t, audits, 1)
+	require.NotNil(t, audits[0].Other.Op)
+	assert.Equal(t, "user.batch_quota_adjust", audits[0].Other.Op.Action)
+	assert.True(t, audits[0].Success)
+}
+
+func TestBatchManageUserQuotaReportsPartialFailure(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	createQuotaTestOperator(t, db, common.RoleRootUser)
+	target := model.User{Username: "batch-partial", Role: common.RoleCommonUser, Quota: 100, FreeQuota: 100, AffCode: "batch-partial-aff"}
+	require.NoError(t, db.Create(&target).Error)
+	admin := model.User{Username: "batch-admin-target", Role: common.RoleAdminUser, Quota: 100, FreeQuota: 100, AffCode: "batch-admin-aff"}
+	require.NoError(t, db.Create(&admin).Error)
+
+	// An admin cannot adjust a peer admin, and a missing id is reported per
+	// item without blocking the rest of the batch.
+	adminOperator := model.User{Id: 9998, Username: "admin-operator", Role: common.RoleAdminUser, AffCode: "admin-operator-aff"}
+	require.NoError(t, db.Create(&adminOperator).Error)
+	body := fmt.Sprintf(`{"user_ids":[%d,%d,999999],"mode":"add","value":50}`, admin.Id, target.Id)
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodPost, "/api/user/manage/batch", strings.NewReader(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set("id", adminOperator.Id)
+	c.Set("role", common.RoleAdminUser)
+	c.Set("username", "admin-operator")
+	BatchManageUserQuota(c)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	result := decodeBatchQuotaResult(t, recorder)
+	assert.Equal(t, 3, result.Requested)
+	assert.Equal(t, 1, result.Succeeded)
+	assert.Equal(t, 2, result.Failed)
+	reasons := map[int]string{}
+	for _, item := range result.Items {
+		reasons[item.UserId] = item.Message
+	}
+	assert.Equal(t, model.UserQuotaBatchFailurePermission, reasons[admin.Id])
+	assert.Equal(t, model.UserQuotaBatchFailureNotFound, reasons[999999])
+
+	require.NoError(t, db.First(&target, target.Id).Error)
+	assert.Equal(t, 150, target.Quota)
+	require.NoError(t, db.First(&admin, admin.Id).Error)
+	assert.Equal(t, 100, admin.Quota)
+}
+
+func TestBatchManageUserQuotaRejectsInvalidRequests(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	createQuotaTestOperator(t, db, common.RoleRootUser)
+	user := model.User{Username: "batch-invalid", Role: common.RoleCommonUser, Quota: 100, FreeQuota: 100, AffCode: "batch-invalid-aff"}
+	require.NoError(t, db.Create(&user).Error)
+
+	for _, body := range []string{
+		`{"user_ids":[],"mode":"add","value":10}`,
+		fmt.Sprintf(`{"user_ids":[%d],"mode":"multiply","value":10}`, user.Id),
+		fmt.Sprintf(`{"user_ids":[%d],"mode":"add","value":0}`, user.Id),
+		fmt.Sprintf(`{"user_ids":[%d],"mode":"override","quota_type":"vip","value":10}`, user.Id),
+	} {
+		recorder := performBatchManageUserQuotaRequest(t, body, common.RoleRootUser)
+		require.Equal(t, http.StatusOK, recorder.Code)
+		assert.Contains(t, recorder.Body.String(), `"success":false`, body)
+	}
+	require.NoError(t, db.First(&user, user.Id).Error)
+	assert.Equal(t, 100, user.Quota)
+}

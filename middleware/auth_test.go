@@ -16,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/oauthserver"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/golang-jwt/jwt/v5"
@@ -551,4 +552,86 @@ func TestUserAuthReportsDisabledAccountWithBanCode(t *testing.T) {
 	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &body))
 	assert.False(t, body.Success)
 	assert.Equal(t, common.AuthErrorCodeUserDisabled, body.Code)
+}
+
+func setupTokenAuthLegalTest(t *testing.T) {
+	t.Helper()
+	previousDB := model.DB
+	previousLogDB := model.LOG_DB
+	previousType := common.MainDatabaseType()
+	previousRedis := common.RedisEnabled
+	// The pool must share one in-memory database across connections, otherwise
+	// a second connection opens an empty schema.
+	db, err := gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.Token{}, &model.AuditLog{}))
+	model.DB = db
+	model.LOG_DB = db
+	common.SetMainDatabaseType(common.DatabaseTypeSQLite)
+	model.InitColumnNames()
+	common.RedisEnabled = false
+	t.Cleanup(func() {
+		model.DB = previousDB
+		model.LOG_DB = previousLogDB
+		common.SetMainDatabaseType(previousType)
+		common.RedisEnabled = previousRedis
+	})
+}
+
+func TestTokenAuthRequiresLegalConsentForCommonUsers(t *testing.T) {
+	setupTokenAuthLegalTest(t)
+	settings := system_setting.GetLegalSettings()
+	original := *settings
+	t.Cleanup(func() { *settings = original })
+	settings.AgreementTemplateEnabled = true
+	settings.EntityName = "MeowArch Inc."
+
+	createUser := func(username, key string, role int) *model.User {
+		user := &model.User{
+			Username: username, Role: role, Status: common.UserStatusEnabled,
+			Group: "default", AuthVersion: 1, AffCode: "legal-aff-" + username,
+		}
+		require.NoError(t, model.DB.Create(user).Error)
+		require.NoError(t, model.DB.Create(&model.Token{
+			UserId: user.Id, Key: key, Name: username, Status: common.TokenStatusEnabled,
+			ExpiredTime: -1, UnlimitedQuota: true,
+		}).Error)
+		return user
+	}
+	commonUser := createUser("legal-common", "legalcommonkey", common.RoleCommonUser)
+	createUser("legal-admin", "legaladminkey", common.RoleAdminUser)
+
+	router := gin.New()
+	router.POST("/v1/chat/completions", TokenAuth(), func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"id": c.GetInt("id")})
+	})
+	request := func(key string) *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+		req.Header.Set("Authorization", "Bearer "+key)
+		router.ServeHTTP(response, req)
+		return response
+	}
+
+	blocked := request("legalcommonkey")
+	assert.Equal(t, http.StatusForbidden, blocked.Code)
+	assert.Contains(t, blocked.Body.String(), "LEGAL_AGREEMENT_REQUIRED")
+
+	// Administrators are never asked for consent.
+	allowedAdmin := request("legaladminkey")
+	assert.Equal(t, http.StatusOK, allowedAdmin.Code)
+
+	// Recording consent unblocks the user's existing key.
+	setting := commonUser.GetSetting()
+	updated, _ := settings.AcceptVersionRecords(setting, common.GetTimestamp())
+	require.NoError(t, model.UpdateUserSetting(commonUser.Id, updated))
+	allowed := request("legalcommonkey")
+	assert.Equal(t, http.StatusOK, allowed.Code)
+
+	// Publishing a new version blocks the key again until it is re-accepted.
+	settings.EntityName = "MeowArch LLC"
+	assert.Equal(t, http.StatusForbidden, request("legalcommonkey").Code)
 }

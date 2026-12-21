@@ -21,6 +21,7 @@ import (
 	"github.com/QuantumNous/new-api/service/authz"
 	"github.com/QuantumNous/new-api/service/oauthserver"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -488,6 +489,16 @@ func TokenAuth() func(c *gin.Context) {
 			abortWithOpenAiMessage(c, http.StatusForbidden, common.TranslateMessage(c, i18n.MsgAuthUserBanned))
 			return
 		}
+		// A published legal document the user has not accepted blocks API
+		// access until consent is recorded. The key itself is untouched, so
+		// access resumes as soon as the dialog is accepted.
+		if userCache.Role < common.RoleAdminUser &&
+			system_setting.GetLegalSettings().ConsentRequired(userCache.GetSetting()) {
+			abortWithOpenAiMessage(c, http.StatusForbidden,
+				common.TranslateMessage(c, i18n.MsgAuthLegalAgreementRequired),
+				types.ErrorCodeLegalAgreementRequired)
+			return
+		}
 
 		userCache.WriteContext(c)
 
@@ -563,6 +574,13 @@ func oauthRelayAuth(c *gin.Context, accessToken string) bool {
 	}
 	if userCache.Status != common.UserStatusEnabled {
 		abortWithOpenAiMessage(c, http.StatusForbidden, common.TranslateMessage(c, i18n.MsgAuthUserBanned))
+		return false
+	}
+	if userCache.Role < common.RoleAdminUser &&
+		system_setting.GetLegalSettings().ConsentRequired(userCache.GetSetting()) {
+		abortWithOpenAiMessage(c, http.StatusForbidden,
+			common.TranslateMessage(c, i18n.MsgAuthLegalAgreementRequired),
+			types.ErrorCodeLegalAgreementRequired)
 		return false
 	}
 

@@ -82,6 +82,14 @@ func TestLegalDocumentsFollowTemplateAndLanguage(t *testing.T) {
 	require.NoError(t, common.Unmarshal(statusResponse.Body.Bytes(), &status))
 	assert.Equal(t, true, status.Data["user_agreement_enabled"])
 	assert.Equal(t, false, status.Data["privacy_policy_enabled"])
+	legalVersions, ok := status.Data["legal_versions"].(map[string]any)
+	require.True(t, ok, "status publishes the legal version snapshot")
+	agreementView := legalVersions["agreement"].(map[string]any)
+	assert.Equal(t, true, agreementView["enabled"])
+	assert.Equal(t, settings.AgreementVersion(), agreementView["version"])
+	privacyView := legalVersions["privacy"].(map[string]any)
+	assert.Equal(t, false, privacyView["enabled"])
+	assert.Equal(t, "", privacyView["version"])
 
 	request := func(path, acceptLanguage string) (*httptest.ResponseRecorder, string) {
 		response := httptest.NewRecorder()
@@ -120,4 +128,17 @@ func TestLegalDocumentsFollowTemplateAndLanguage(t *testing.T) {
 	_, updated := request("/api/user-agreement", "en")
 	assert.Contains(t, updated, "Another Entity LLC")
 	assert.NotEqual(t, english, updated)
+
+	// The published version tracks the changed content.
+	require.NoError(t, common.Unmarshal(statusResponse.Body.Bytes(), &status))
+	updatedStatusResponse := httptest.NewRecorder()
+	updatedStatusContext, _ := gin.CreateTestContext(updatedStatusResponse)
+	updatedStatusContext.Request = httptest.NewRequest(http.MethodGet, "/api/status", nil)
+	GetStatus(updatedStatusContext)
+	var updatedStatus struct {
+		Data map[string]any `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(updatedStatusResponse.Body.Bytes(), &updatedStatus))
+	updatedAgreement := updatedStatus.Data["legal_versions"].(map[string]any)["agreement"].(map[string]any)
+	assert.NotEqual(t, agreementView["version"], updatedAgreement["version"])
 }

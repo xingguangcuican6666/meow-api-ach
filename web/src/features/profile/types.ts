@@ -156,6 +156,12 @@ export interface UserSettings {
   upstream_model_update_notify_enabled?: boolean
   /** Preferred interface/API response language */
   language?: string
+  /** Legal document version the user accepted */
+  legal_agreement_version?: string
+  /** Privacy policy version the user accepted */
+  legal_privacy_version?: string
+  /** Unix seconds when consent was recorded */
+  legal_accepted_at?: number
 }
 
 /**

@@ -109,3 +109,102 @@ func manageUserQuota(c *gin.Context, req ManageRequest) {
 		auditContentEN(action, params), auditOperatorInfo(c), &operation, c)
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": ""})
 }
+
+type BatchManageUserQuotaRequest struct {
+	UserIds   []int  `json:"user_ids"`
+	Mode      string `json:"mode"`
+	Value     int    `json:"value"`
+	QuotaType string `json:"quota_type"`
+}
+
+// BatchManageUserQuota adjusts the same mode, bucket and amount for every
+// selected user. Each user is applied independently, matching the batch
+// subscription grant: successes stick even when some targets fail.
+func BatchManageUserQuota(c *gin.Context) {
+	var req BatchManageUserQuotaRequest
+	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
+		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+		return
+	}
+	action := "user.batch_quota_adjust"
+	quotaType, quotaTypeOK := normalizeQuotaAdjustType(req.QuotaType)
+	params := model.AuditFields{
+		"mode":            req.Mode,
+		"requested_quota": req.Value,
+		"requested":       len(req.UserIds),
+	}
+	if quotaType != "" {
+		params["quota_type"] = quotaType
+	}
+	paramUserIDs := req.UserIds
+	if len(paramUserIDs) > 100 {
+		paramUserIDs = paramUserIDs[:100]
+		params["requested_user_ids_truncated"] = true
+	}
+	params["requested_user_ids"] = append([]int{}, paramUserIDs...)
+
+	switch req.Mode {
+	case "add", "subtract", "override":
+	default:
+		params["failure_reason"] = "invalid_parameters"
+		recordManageAudit(c, action, params)
+		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+		return
+	}
+	if !quotaTypeOK || (req.Mode != "override" && req.Value <= 0) || req.Value > common.MaxWalletQuota || req.Value < -common.MaxWalletQuota {
+		params["failure_reason"] = "invalid_parameters"
+		recordManageAudit(c, action, params)
+		if (req.Mode == "add" || req.Mode == "subtract") && req.Value <= 0 {
+			common.ApiErrorI18n(c, i18n.MsgUserQuotaChangeZero)
+		} else {
+			common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+		}
+		return
+	}
+
+	result, err := model.BatchAdjustUserQuota(req.UserIds, c.GetInt("role"), req.Mode, req.Value, quotaType)
+	if err != nil {
+		switch {
+		case errors.Is(err, model.ErrUserQuotaBatchEmpty), errors.Is(err, model.ErrUserQuotaBatchTooLarge):
+			params["failure_reason"] = "invalid_parameters"
+			recordManageAudit(c, action, params)
+			common.ApiError(c, err)
+		default:
+			params["failure_reason"] = "database_error"
+			recordManageAudit(c, action, params)
+			common.ApiError(c, err)
+		}
+		return
+	}
+
+	// One balance log per user keeps each account's ledger consistent with
+	// the single-user adjustment path.
+	for _, item := range result.Items {
+		if !item.Ok {
+			continue
+		}
+		itemParams := model.AuditFields{
+			"target_user_id":  item.UserId,
+			"target_username": item.Username,
+			"mode":            req.Mode,
+			"requested_quota": req.Value,
+			"from":            item.Before,
+			"to":              item.After,
+			"batch":           true,
+		}
+		if req.Mode != "override" {
+			itemParams["quota"] = req.Value
+		}
+		if quotaType != "" {
+			itemParams["quota_type"] = quotaType
+		}
+		logContent := auditContentEN("user.quota_"+req.Mode, itemParams)
+		operation := model.AuditOperation{Action: "user.quota_" + req.Mode, Params: itemParams}
+		model.RecordLogWithAdminInfo(item.UserId, model.LogTypeTopup, logContent, auditOperatorInfo(c), &operation, c)
+	}
+
+	params["succeeded"] = result.Succeeded
+	params["failed"] = result.Failed
+	recordManageAudit(c, action, params)
+	common.ApiSuccess(c, result)
+}

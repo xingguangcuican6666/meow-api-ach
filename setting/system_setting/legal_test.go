@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/setting/config"
 )
 
@@ -99,4 +100,62 @@ func TestLegalSettingsPersistenceRoundTrip(t *testing.T) {
 	assert.True(t, settings.AgreementTemplateEnabled)
 	assert.Equal(t, "MeowArch Inc.", settings.EntityName)
 	assert.Contains(t, settings.EffectiveUserAgreement("en"), "Custom clause")
+}
+
+func TestLegalSettingsVersionFollowsEffectiveContent(t *testing.T) {
+	settings := &LegalSettings{}
+	assert.Empty(t, settings.AgreementVersion(), "a disabled document carries no version")
+	assert.Empty(t, settings.PrivacyVersion())
+
+	settings.AgreementTemplateEnabled = true
+	settings.EntityName = "MeowArch Inc."
+	base := settings.AgreementVersion()
+	require.NotEmpty(t, base)
+
+	// Placeholder changes flow into the template and therefore the version.
+	settings.EntityName = "MeowArch LLC"
+	assert.NotEqual(t, base, settings.AgreementVersion())
+
+	// Template contents and custom text both change the version.
+	beforeTemplate := settings.AgreementVersion()
+	settings.AgreementTemplateEnabled = false
+	settings.UserAgreement = "raw agreement"
+	assert.NotEqual(t, beforeTemplate, settings.AgreementVersion())
+	settings.UserAgreement = "raw agreement v2"
+	assert.NotEqual(t, "raw agreement", settings.UserAgreement)
+	assert.NotEmpty(t, settings.AgreementVersion())
+}
+
+func TestLegalSettingsConsentRecords(t *testing.T) {
+	settings := &LegalSettings{AgreementTemplateEnabled: true, EntityName: "MeowArch Inc."}
+	published := dto.UserSetting{}
+	require.True(t, settings.ConsentRequired(published), "no record yet means consent is owed")
+
+	accepted, changed := settings.AcceptVersionRecords(published, 1700000000)
+	require.True(t, changed)
+	assert.Equal(t, settings.AgreementVersion(), accepted.LegalAgreementVersion)
+	assert.Empty(t, accepted.LegalPrivacyVersion, "a disabled document is not recorded")
+	assert.Equal(t, int64(1700000000), accepted.LegalAcceptedAt)
+	assert.False(t, settings.ConsentRequired(accepted))
+
+	// Accepting again without a new document is a no-op.
+	_, changed = settings.AcceptVersionRecords(accepted, 1700001000)
+	assert.False(t, changed)
+	assert.Equal(t, int64(1700000000), accepted.LegalAcceptedAt)
+
+	// A published change invalidates earlier consent.
+	settings.EntityName = "MeowArch LLC"
+	assert.True(t, settings.ConsentRequired(accepted))
+	updated, changed := settings.AcceptVersionRecords(accepted, 1700002000)
+	require.True(t, changed)
+	assert.Equal(t, settings.AgreementVersion(), updated.LegalAgreementVersion)
+	assert.Equal(t, int64(1700002000), updated.LegalAcceptedAt)
+
+	// Disabling the document removes the consent requirement.
+	settings.AgreementTemplateEnabled = false
+	assert.False(t, settings.ConsentRequired(dto.UserSetting{}))
+
+	snapshot := settings.Snapshot()
+	assert.False(t, snapshot.Agreement.Enabled)
+	assert.Empty(t, snapshot.Agreement.Version)
 }

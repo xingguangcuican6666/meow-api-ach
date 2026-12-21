@@ -16,6 +16,9 @@ type UserSetting struct {
 	SidebarModules                   string  `json:"sidebar_modules,omitempty"`                      // SidebarModules 左侧边栏模块配置
 	BillingPreference                string  `json:"billing_preference,omitempty"`                   // BillingPreference 扣费策略（订阅/钱包）
 	Language                         string  `json:"language,omitempty"`                             // Language 用户语言偏好 (zh, en)
+	LegalAgreementVersion            string  `json:"legal_agreement_version,omitempty"`              // LegalAgreementVersion 已同意的用户协议内容版本
+	LegalPrivacyVersion              string  `json:"legal_privacy_version,omitempty"`                // LegalPrivacyVersion 已同意的隐私政策内容版本
+	LegalAcceptedAt                  int64   `json:"legal_accepted_at,omitempty"`                    // LegalAcceptedAt 最近一次同意法律文档的 Unix 时间戳
 }
 
 var (

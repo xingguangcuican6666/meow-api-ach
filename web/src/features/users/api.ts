@@ -29,6 +29,8 @@ import type {
   UserFormData,
   ManageUserAction,
   ManageUserQuotaPayload,
+  BatchQuotaAdjustPayload,
+  UserQuotaBatchResult,
   ApiResponse,
 } from './types'
 
@@ -138,6 +140,17 @@ export async function adjustUserQuota(
   payload: ManageUserQuotaPayload
 ): Promise<ApiResponse<Partial<User>>> {
   const res = await api.post('/api/user/manage', payload)
+  return res.data
+}
+
+/**
+ * Adjust the same quota amount for every selected user. Each target is applied
+ * independently, so the result reports per-user outcomes.
+ */
+export async function adjustUsersQuotaBatch(
+  payload: BatchQuotaAdjustPayload
+): Promise<ApiResponse<UserQuotaBatchResult>> {
+  const res = await api.post('/api/user/manage/batch', payload)
   return res.data
 }
 

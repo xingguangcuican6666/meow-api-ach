@@ -21,3 +21,16 @@ export type LegalDocumentResponse = {
   message?: string
   data?: string
 }
+
+export interface AcceptLegalResponse {
+  agreement_version: string
+  privacy_version: string
+  accepted_at: number
+  consent_required: boolean
+}
+
+export interface LegalApiResponse<T> {
+  success: boolean
+  message?: string
+  data?: T
+}

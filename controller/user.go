@@ -520,38 +520,46 @@ func buildSelfUserData(user *model.User) map[string]any {
 	userSetting := user.GetSetting()
 	permissions := calculateUserPermissions(user.Role)
 	permissions["admin_permissions"] = authz.Capabilities(user.Id, user.Role)
+	legalConsent := gin.H{
+		"agreement_version": userSetting.LegalAgreementVersion,
+		"privacy_version":   userSetting.LegalPrivacyVersion,
+		"accepted_at":       userSetting.LegalAcceptedAt,
+	}
 	return map[string]any{
-		"id":                   user.Id,
-		"username":             user.Username,
-		"display_name":         user.DisplayName,
-		"has_password":         user.HasPassword,
-		"role":                 user.Role,
-		"status":               user.Status,
-		"email":                user.Email,
-		"github_id":            user.GitHubId,
-		"discord_id":           user.DiscordId,
-		"oidc_id":              user.OidcId,
-		"wechat_id":            user.WeChatId,
-		"telegram_id":          user.TelegramId,
-		"group":                user.Group,
-		"quota":                user.Quota,
-		"paid_quota":           user.PaidQuota,
-		"free_quota":           user.FreeQuota,
-		"used_quota":           user.UsedQuota,
-		"request_count":        user.RequestCount,
-		"aff_code":             user.AffCode,
-		"aff_count":            user.AffCount,
-		"aff_quota":            user.AffQuota,
-		"aff_history_quota":    user.AffHistoryQuota,
-		"inviter_id":           user.InviterId,
-		"linux_do_id":          user.LinuxDOId,
-		"setting":              user.Setting,
-		"stripe_customer":      user.StripeCustomer,
-		"can_create_oauth_app": user.CanCreateOAuthApp || system_setting.GetOAuthServerSettings().AllowUserRegistration,
-		"pending_ban_reason":   user.PendingBanReason,
-		"pending_ban_deadline": user.PendingBanDeadline,
-		"sidebar_modules":      userSetting.SidebarModules, // 正确提取sidebar_modules字段
-		"permissions":          permissions,
+		"id":                       user.Id,
+		"username":                 user.Username,
+		"display_name":             user.DisplayName,
+		"has_password":             user.HasPassword,
+		"role":                     user.Role,
+		"status":                   user.Status,
+		"email":                    user.Email,
+		"github_id":                user.GitHubId,
+		"discord_id":               user.DiscordId,
+		"oidc_id":                  user.OidcId,
+		"wechat_id":                user.WeChatId,
+		"telegram_id":              user.TelegramId,
+		"group":                    user.Group,
+		"quota":                    user.Quota,
+		"paid_quota":               user.PaidQuota,
+		"free_quota":               user.FreeQuota,
+		"used_quota":               user.UsedQuota,
+		"request_count":            user.RequestCount,
+		"aff_code":                 user.AffCode,
+		"aff_count":                user.AffCount,
+		"aff_quota":                user.AffQuota,
+		"aff_history_quota":        user.AffHistoryQuota,
+		"inviter_id":               user.InviterId,
+		"linux_do_id":              user.LinuxDOId,
+		"setting":                  user.Setting,
+		"stripe_customer":          user.StripeCustomer,
+		"can_create_oauth_app":     user.CanCreateOAuthApp || system_setting.GetOAuthServerSettings().AllowUserRegistration,
+		"pending_ban_reason":       user.PendingBanReason,
+		"pending_ban_deadline":     user.PendingBanDeadline,
+		"sidebar_modules":          userSetting.SidebarModules, // 正确提取sidebar_modules字段
+		"permissions":              permissions,
+		"legal_consent":            legalConsent,
+		"legal_agreement_required": legalConsentRequired(user.Role, userSetting),
+		"legal_versions":           system_setting.GetLegalSettings().Snapshot(),
 	}
 }
 
@@ -1487,14 +1495,20 @@ func UpdateUserSetting(c *gin.Context) {
 		upstreamModelUpdateNotifyEnabled = *req.UpstreamModelUpdateNotifyEnabled
 	}
 
-	// 构建设置
-	settings := dto.UserSetting{
-		NotifyType:                       req.QuotaWarningType,
-		QuotaWarningThreshold:            req.QuotaWarningThreshold,
-		UpstreamModelUpdateNotifyEnabled: upstreamModelUpdateNotifyEnabled,
-		AcceptUnsetRatioModel:            req.AcceptUnsetModelRatioModel,
-		RecordIpLog:                      req.RecordIpLog,
-	}
+	// 构建设置：只覆盖通知相关字段，保留语言、侧边栏与法律同意记录。
+	settings := existingSettings
+	settings.NotifyType = req.QuotaWarningType
+	settings.QuotaWarningThreshold = req.QuotaWarningThreshold
+	settings.UpstreamModelUpdateNotifyEnabled = upstreamModelUpdateNotifyEnabled
+	settings.AcceptUnsetRatioModel = req.AcceptUnsetModelRatioModel
+	settings.RecordIpLog = req.RecordIpLog
+	settings.WebhookUrl = ""
+	settings.WebhookSecret = ""
+	settings.NotificationEmail = ""
+	settings.BarkUrl = ""
+	settings.GotifyUrl = ""
+	settings.GotifyToken = ""
+	settings.GotifyPriority = 0
 
 	// 如果是webhook类型,添加webhook相关设置
 	if req.QuotaWarningType == dto.NotifyTypeWebhook {

@@ -40,6 +40,13 @@ func jsonScanBytes(value any) []byte {
 	}
 }
 
+// InitColumnNames recomputes the dialect-specific column names for the current
+// main database type. Tests that replace DB must call it after choosing the
+// database type, otherwise queries built on these names are malformed.
+func InitColumnNames() {
+	initCol()
+}
+
 func initCol() {
 	// init common column names
 	if common.UsingMainDatabase(common.DatabaseTypePostgreSQL) {
