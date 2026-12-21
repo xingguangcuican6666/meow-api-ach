@@ -7643,9 +7643,21 @@
     "Subscription type": "订阅类型",
     "Subscription type updated": "订阅类型已更新",
     "Change to free subscription": "改为免费订阅",
-    "Change to paid subscription": "改为付费订阅"
-  },
-  "结算币种 (ISO 4217)": "结算币种 (ISO 4217)",
-  "Pancake 实际扣款的币种，需为你的 Pancake 商户账户支持的币种。以 USD 计价的充值金额会按美元汇率折算后扣款。": "Pancake 实际扣款的币种，需为你的 Pancake 商户账户支持的币种。以 USD 计价的充值金额会按美元汇率折算后扣款。",
-  "实付金额 = 充值金额（USD）× 单价 × 分组倍率 × 折扣，再折算为结算币种。": "实付金额 = 充值金额（USD）× 单价 × 分组倍率 × 折扣，再折算为结算币种。"
+    "Change to paid subscription": "改为付费订阅",
+    "结算币种 (ISO 4217)": "结算币种 (ISO 4217)",
+    "Pancake 实际扣款的币种，需为你的 Pancake 商户账户支持的币种。以 USD 计价的充值金额会按美元汇率折算后扣款。": "Pancake 实际扣款的币种，需为你的 Pancake 商户账户支持的币种。以 USD 计价的充值金额会按美元汇率折算后扣款。",
+    "实付金额 = 充值金额（USD）× 单价 × 分组倍率 × 折扣，再折算为结算币种。": "实付金额 = 充值金额（USD）× 单价 × 分组倍率 × 折扣，再折算为结算币种。",
+    "Enter a valid email address": "请输入有效的邮箱地址",
+    "Legal Documents": "法律文档",
+    "Enable a template to publish a standard agreement or policy. Enter the entity name to fill in the template; your own content is shown as well.": "启用模板即可发布标准的用户协议或隐私政策。填写主体名称后会自动填入模板；你填写的内容也会一并展示。",
+    "Use user agreement template": "启用用户协议模板",
+    "Publish the template along with the content below, even when the content is empty.": "即使下方内容为空，也会发布模板。",
+    "Use privacy policy template": "启用隐私政策模板",
+    "Legal entity": "主体名称",
+    "The company or person operating the service, shown in the templates.": "运营本服务的公司或个人，会显示在模板中。",
+    "Contact email": "联系邮箱",
+    "Where users can reach you about the agreement and privacy policy.": "用户就用户协议和隐私政策联系你的邮箱。",
+    "Supports Markdown, HTML, or a full URL to redirect users. When the template is enabled, this content is shown before the template.": "支持 Markdown、HTML 或完整 URL 以跳转用户。启用模板后，此内容会显示在模板之前。",
+    "Adjust {{type}}": "调整{{type}}"
+  }
 }

@@ -23,8 +23,8 @@ type publicContentResponse struct {
 // stable across replicas and JSON encodings, and a new one is issued when
 // the content changes. Cache-Control: no-cache forces revalidation before
 // reuse, so an admin edit takes effect on the next request; Vary:
-// Accept-Encoding keeps the gzip and identity encodings apart in shared
-// caches.
+// Accept-Encoding and Accept-Language keep the gzip and identity encodings
+// and localized documents apart in shared caches.
 func serveRevalidatedJSON(c *gin.Context, content string) {
 	body, err := common.Marshal(publicContentResponse{
 		Success: true,
@@ -43,7 +43,7 @@ func serveRevalidatedJSON(c *gin.Context, content string) {
 
 	c.Header("ETag", etag)
 	c.Header("Cache-Control", "no-cache")
-	c.Header("Vary", "Accept-Encoding")
+	c.Header("Vary", "Accept-Encoding, Accept-Language")
 
 	if common.ETagMatches(c.GetHeader("If-None-Match"), etag) {
 		c.Status(http.StatusNotModified)

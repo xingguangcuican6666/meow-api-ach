@@ -7643,9 +7643,21 @@
     "Subscription type": "Type d'abonnement",
     "Subscription type updated": "Type d'abonnement mis à jour",
     "Change to free subscription": "Passer en abonnement gratuit",
-    "Change to paid subscription": "Passer en abonnement payant"
-  },
-  "Devise de règlement (ISO 4217)": "Devise de règlement (ISO 4217)",
-  "Devise dans laquelle Pancake facture. Doit être une devise prise en charge par votre compte marchand Pancake. Les montants du portefeuille exprimés en USD sont convertis avec le taux de change USD.": "Devise dans laquelle Pancake facture. Doit être une devise prise en charge par votre compte marchand Pancake. Les montants du portefeuille exprimés en USD sont convertis avec le taux de change USD.",
-  "Montant facturé = montant de la recharge (en USD) × prix unitaire × coefficient du groupe × remise, puis converti dans la devise de règlement.": "Montant facturé = montant de la recharge (en USD) × prix unitaire × coefficient du groupe × remise, puis converti dans la devise de règlement."
+    "Change to paid subscription": "Passer en abonnement payant",
+    "Devise de règlement (ISO 4217)": "Devise de règlement (ISO 4217)",
+    "Devise dans laquelle Pancake facture. Doit être une devise prise en charge par votre compte marchand Pancake. Les montants du portefeuille exprimés en USD sont convertis avec le taux de change USD.": "Devise dans laquelle Pancake facture. Doit être une devise prise en charge par votre compte marchand Pancake. Les montants du portefeuille exprimés en USD sont convertis avec le taux de change USD.",
+    "Montant facturé = montant de la recharge (en USD) × prix unitaire × coefficient du groupe × remise, puis converti dans la devise de règlement.": "Montant facturé = montant de la recharge (en USD) × prix unitaire × coefficient du groupe × remise, puis converti dans la devise de règlement.",
+    "Enter a valid email address": "Saisissez une adresse e-mail valide",
+    "Legal Documents": "Documents juridiques",
+    "Enable a template to publish a standard agreement or policy. Enter the entity name to fill in the template; your own content is shown as well.": "Activez un modèle pour publier un contrat ou une politique standard. Saisissez le nom de l'entité pour le remplir ; votre propre contenu est également affiché.",
+    "Use user agreement template": "Utiliser le modèle de contrat d'utilisation",
+    "Publish the template along with the content below, even when the content is empty.": "Publier le modèle avec le contenu ci-dessous, même si celui-ci est vide.",
+    "Use privacy policy template": "Utiliser le modèle de politique de confidentialité",
+    "Legal entity": "Entité juridique",
+    "The company or person operating the service, shown in the templates.": "L'entreprise ou la personne qui exploite le service, affichée dans les modèles.",
+    "Contact email": "E-mail de contact",
+    "Where users can reach you about the agreement and privacy policy.": "Adresse où les utilisateurs peuvent vous joindre au sujet du contrat et de la politique de confidentialité.",
+    "Supports Markdown, HTML, or a full URL to redirect users. When the template is enabled, this content is shown before the template.": "Prend en charge le Markdown, le HTML ou une URL complète pour rediriger les utilisateurs. Lorsque le modèle est activé, ce contenu s'affiche avant le modèle.",
+    "Adjust {{type}}": "Ajuster : {{type}}"
+  }
 }

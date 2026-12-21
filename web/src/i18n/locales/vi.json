@@ -7643,9 +7643,21 @@
     "Subscription type": "Loại gói đăng ký",
     "Subscription type updated": "Đã cập nhật loại gói đăng ký",
     "Change to free subscription": "Chuyển thành gói miễn phí",
-    "Change to paid subscription": "Chuyển thành gói trả phí"
-  },
-  "Đơn vị tiền tệ thanh toán (ISO 4217)": "Đơn vị tiền tệ thanh toán (ISO 4217)",
-  "Đơn vị tiền tệ Pancake thu tiền. Phải là đơn vị tiền tệ được tài khoản bán hàng Pancake của bạn hỗ trợ. Số tiền trong ví tính bằng USD sẽ được quy đổi theo tỷ giá USD.": "Đơn vị tiền tệ Pancake thu tiền. Phải là đơn vị tiền tệ được tài khoản bán hàng Pancake của bạn hỗ trợ. Số tiền trong ví tính bằng USD sẽ được quy đổi theo tỷ giá USD.",
-  "Số tiền thu = số tiền nạp (USD) × đơn giá × hệ số nhóm × giảm giá, sau đó quy đổi sang đơn vị tiền tệ thanh toán.": "Số tiền thu = số tiền nạp (USD) × đơn giá × hệ số nhóm × giảm giá, sau đó quy đổi sang đơn vị tiền tệ thanh toán."
+    "Change to paid subscription": "Chuyển thành gói trả phí",
+    "Đơn vị tiền tệ thanh toán (ISO 4217)": "Đơn vị tiền tệ thanh toán (ISO 4217)",
+    "Đơn vị tiền tệ Pancake thu tiền. Phải là đơn vị tiền tệ được tài khoản bán hàng Pancake của bạn hỗ trợ. Số tiền trong ví tính bằng USD sẽ được quy đổi theo tỷ giá USD.": "Đơn vị tiền tệ Pancake thu tiền. Phải là đơn vị tiền tệ được tài khoản bán hàng Pancake của bạn hỗ trợ. Số tiền trong ví tính bằng USD sẽ được quy đổi theo tỷ giá USD.",
+    "Số tiền thu = số tiền nạp (USD) × đơn giá × hệ số nhóm × giảm giá, sau đó quy đổi sang đơn vị tiền tệ thanh toán.": "Số tiền thu = số tiền nạp (USD) × đơn giá × hệ số nhóm × giảm giá, sau đó quy đổi sang đơn vị tiền tệ thanh toán.",
+    "Enter a valid email address": "Nhập địa chỉ email hợp lệ",
+    "Legal Documents": "Tài liệu pháp lý",
+    "Enable a template to publish a standard agreement or policy. Enter the entity name to fill in the template; your own content is shown as well.": "Bật mẫu để công bố thỏa thuận hoặc chính sách tiêu chuẩn. Nhập tên chủ thể để điền vào mẫu; nội dung riêng của bạn cũng được hiển thị.",
+    "Use user agreement template": "Dùng mẫu thỏa thuận người dùng",
+    "Publish the template along with the content below, even when the content is empty.": "Công bố mẫu kèm nội dung bên dưới, kể cả khi nội dung trống.",
+    "Use privacy policy template": "Dùng mẫu chính sách quyền riêng tư",
+    "Legal entity": "Chủ thể pháp lý",
+    "The company or person operating the service, shown in the templates.": "Công ty hoặc cá nhân vận hành dịch vụ, hiển thị trong các mẫu.",
+    "Contact email": "Email liên hệ",
+    "Where users can reach you about the agreement and privacy policy.": "Địa chỉ mà người dùng có thể liên hệ về thỏa thuận và chính sách quyền riêng tư.",
+    "Supports Markdown, HTML, or a full URL to redirect users. When the template is enabled, this content is shown before the template.": "Hỗ trợ Markdown, HTML hoặc URL đầy đủ để chuyển hướng người dùng. Khi bật mẫu, nội dung này được hiển thị trước mẫu.",
+    "Adjust {{type}}": "Điều chỉnh {{type}}"
+  }
 }

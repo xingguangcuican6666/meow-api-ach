@@ -45,6 +45,12 @@ const STATUS_RELATED_KEYS = new Set([
   'passkey.rp_id',
   'passkey.legacy_rp_ids',
   'passkey.origins',
+  'legal.user_agreement',
+  'legal.privacy_policy',
+  'legal.agreement_template_enabled',
+  'legal.privacy_policy_template_enabled',
+  'legal.entity_name',
+  'legal.contact_email',
 ])
 
 export function useUpdateOption() {

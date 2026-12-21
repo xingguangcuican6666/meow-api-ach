@@ -7643,9 +7643,21 @@
     "Subscription type": "Subscription type",
     "Subscription type updated": "Subscription type updated",
     "Change to free subscription": "Change to free subscription",
-    "Change to paid subscription": "Change to paid subscription"
-  },
-  "Settlement currency (ISO 4217)": "Settlement currency (ISO 4217)",
-  "Currency Pancake charges in. Must be a currency supported by your Pancake merchant account. Wallet amounts priced in USD are converted with the USD exchange rate.": "Currency Pancake charges in. Must be a currency supported by your Pancake merchant account. Wallet amounts priced in USD are converted with the USD exchange rate.",
-  "Charged amount = topup amount (in USD) × unit price × group ratio × discount, then converted into the settlement currency.": "Charged amount = topup amount (in USD) × unit price × group ratio × discount, then converted into the settlement currency."
+    "Change to paid subscription": "Change to paid subscription",
+    "Settlement currency (ISO 4217)": "Settlement currency (ISO 4217)",
+    "Currency Pancake charges in. Must be a currency supported by your Pancake merchant account. Wallet amounts priced in USD are converted with the USD exchange rate.": "Currency Pancake charges in. Must be a currency supported by your Pancake merchant account. Wallet amounts priced in USD are converted with the USD exchange rate.",
+    "Charged amount = topup amount (in USD) × unit price × group ratio × discount, then converted into the settlement currency.": "Charged amount = topup amount (in USD) × unit price × group ratio × discount, then converted into the settlement currency.",
+    "Enter a valid email address": "Enter a valid email address",
+    "Legal Documents": "Legal Documents",
+    "Enable a template to publish a standard agreement or policy. Enter the entity name to fill in the template; your own content is shown as well.": "Enable a template to publish a standard agreement or policy. Enter the entity name to fill in the template; your own content is shown as well.",
+    "Use user agreement template": "Use user agreement template",
+    "Publish the template along with the content below, even when the content is empty.": "Publish the template along with the content below, even when the content is empty.",
+    "Use privacy policy template": "Use privacy policy template",
+    "Legal entity": "Legal entity",
+    "The company or person operating the service, shown in the templates.": "The company or person operating the service, shown in the templates.",
+    "Contact email": "Contact email",
+    "Where users can reach you about the agreement and privacy policy.": "Where users can reach you about the agreement and privacy policy.",
+    "Supports Markdown, HTML, or a full URL to redirect users. When the template is enabled, this content is shown before the template.": "Supports Markdown, HTML, or a full URL to redirect users. When the template is enabled, this content is shown before the template.",
+    "Adjust {{type}}": "Adjust {{type}}"
+  }
 }

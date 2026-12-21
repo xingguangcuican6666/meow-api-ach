@@ -25,6 +25,7 @@ import { RichContent } from '@/components/rich-content'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { toIntlLocale } from '@/i18n/languages'
 import { isHttpUrl, isLikelyHtml } from '@/lib/content-format'
 
 import type { LegalDocumentResponse } from './types'
@@ -42,9 +43,12 @@ export function LegalDocument({
   fetchDocument,
   emptyMessage,
 }: LegalDocumentProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  // The server renders the built-in template in the requested language, so the
+  // cache entry is scoped to the interface language as well as the document.
+  const language = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const { data, isLoading } = useQuery({
-    queryKey: [queryKey],
+    queryKey: [queryKey, language],
     queryFn: fetchDocument,
     staleTime: 10 * 60 * 1000,
   })

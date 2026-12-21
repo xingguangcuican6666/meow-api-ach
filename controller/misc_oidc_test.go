@@ -58,3 +58,66 @@ func TestGetStatusReturnsEffectiveOIDCDisplayName(t *testing.T) {
 		})
 	}
 }
+
+func TestLegalDocumentsFollowTemplateAndLanguage(t *testing.T) {
+	settings := system_setting.GetLegalSettings()
+	original := *settings
+	t.Cleanup(func() { *settings = original })
+
+	settings.UserAgreement = ""
+	settings.PrivacyPolicy = ""
+	settings.AgreementTemplateEnabled = true
+	settings.PrivacyPolicyTemplateEnabled = false
+	settings.EntityName = "MeowArch Inc."
+	settings.ContactEmail = "legal@meowarch.example"
+
+	// Status advertises the template even when the stored document is empty.
+	statusResponse := httptest.NewRecorder()
+	statusContext, _ := gin.CreateTestContext(statusResponse)
+	statusContext.Request = httptest.NewRequest(http.MethodGet, "/api/status", nil)
+	GetStatus(statusContext)
+	var status struct {
+		Data map[string]any `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(statusResponse.Body.Bytes(), &status))
+	assert.Equal(t, true, status.Data["user_agreement_enabled"])
+	assert.Equal(t, false, status.Data["privacy_policy_enabled"])
+
+	request := func(path, acceptLanguage string) (*httptest.ResponseRecorder, string) {
+		response := httptest.NewRecorder()
+		context, _ := gin.CreateTestContext(response)
+		context.Request = httptest.NewRequest(http.MethodGet, path, nil)
+		context.Request.Header.Set("Accept-Language", acceptLanguage)
+		if path == "/api/user-agreement" {
+			GetUserAgreement(context)
+		} else {
+			GetPrivacyPolicy(context)
+		}
+		var payload publicContentResponse
+		if response.Code == http.StatusOK {
+			require.NoError(t, common.Unmarshal(response.Body.Bytes(), &payload))
+		}
+		return response, payload.Data
+	}
+
+	response, english := request("/api/user-agreement", "en-US,en;q=0.9")
+	assert.Equal(t, http.StatusOK, response.Code)
+	assert.Contains(t, response.Header().Get("Vary"), "Accept-Language")
+	assert.Contains(t, english, "MeowArch Inc.")
+	assert.Contains(t, english, "legal@meowarch.example")
+
+	_, chinese := request("/api/user-agreement", "zh-CN")
+	assert.Contains(t, chinese, "MeowArch Inc.")
+	assert.NotEqual(t, english, chinese)
+
+	// A disabled document stays empty regardless of language.
+	privacyResponse, privacy := request("/api/privacy-policy", "zh-CN")
+	assert.Equal(t, http.StatusOK, privacyResponse.Code)
+	assert.Empty(t, privacy)
+
+	// Changing the entity changes the ETag so caches pick up the new text.
+	settings.EntityName = "Another Entity LLC"
+	_, updated := request("/api/user-agreement", "en")
+	assert.Contains(t, updated, "Another Entity LLC")
+	assert.NotEqual(t, english, updated)
+}

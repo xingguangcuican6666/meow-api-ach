@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import axios, { type AxiosRequestConfig } from 'axios'
-import { t } from 'i18next'
+import i18n, { t } from 'i18next'
 
 import {
   hasAccountDisabledCode,
@@ -29,6 +29,7 @@ import {
   getFreshAuthHeaders,
   refreshAuthentication,
 } from '@/lib/auth-session'
+import { toIntlLocale } from '@/i18n/languages'
 import { handleServerError, markServerErrorHandled } from '@/lib/handle-server-error'
 import {
   getServerErrorMessage,
@@ -167,7 +168,21 @@ api.interceptors.response.use(
   }
 )
 
+// Localized public payloads (legal documents, notices) are rendered on the
+// server, which detects the language from Accept-Language. Declaring the
+// interface language keeps them in step with the UI; the server maps unknown or
+// unsupported locales onto its own defaults.
+function currentAcceptLanguage(): string | undefined {
+  const language =
+    i18n.resolvedLanguage || i18n.language || i18n.languages?.[0]
+  return toIntlLocale(language)
+}
+
 api.interceptors.request.use(async (config) => {
+  const acceptLanguage = currentAcceptLanguage()
+  if (acceptLanguage && !config.headers.has('Accept-Language')) {
+    config.headers.set('Accept-Language', acceptLanguage)
+  }
   if (config.singleUseAuthorization || config.headers.has('X-Security-Proof')) {
     // Refresh before spending a proof/flow, never by replaying its request.
     config.skipAuthRefresh = true

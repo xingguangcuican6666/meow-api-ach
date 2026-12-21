@@ -152,6 +152,10 @@ export type SiteSettings = {
   'general_setting.docs_link': string
   'legal.user_agreement': string
   'legal.privacy_policy': string
+  'legal.agreement_template_enabled': boolean
+  'legal.privacy_policy_template_enabled': boolean
+  'legal.entity_name': string
+  'legal.contact_email': string
   HeaderNavModules: string
   SidebarModulesAdmin: string
 }

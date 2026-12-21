@@ -7643,9 +7643,21 @@
     "Subscription type": "サブスクリプション種別",
     "Subscription type updated": "サブスクリプション種別を更新しました",
     "Change to free subscription": "無料サブスクリプションに変更",
-    "Change to paid subscription": "有料サブスクリプションに変更"
-  },
-  "決済通貨 (ISO 4217)": "決済通貨 (ISO 4217)",
-  "Pancake が請求する通貨です。Pancake マーチャントアカウントでサポートされている通貨を指定してください。USD 建てのウォレット金額は USD 為替レートで換算されます。": "Pancake が請求する通貨です。Pancake マーチャントアカウントでサポートされている通貨を指定してください。USD 建てのウォレット金額は USD 為替レートで換算されます。",
-  "請求額 = チャージ金額（USD）× 単価 × グループ倍率 × 割引、その後決済通貨に換算されます。": "請求額 = チャージ金額（USD）× 単価 × グループ倍率 × 割引、その後決済通貨に換算されます。"
+    "Change to paid subscription": "有料サブスクリプションに変更",
+    "決済通貨 (ISO 4217)": "決済通貨 (ISO 4217)",
+    "Pancake が請求する通貨です。Pancake マーチャントアカウントでサポートされている通貨を指定してください。USD 建てのウォレット金額は USD 為替レートで換算されます。": "Pancake が請求する通貨です。Pancake マーチャントアカウントでサポートされている通貨を指定してください。USD 建てのウォレット金額は USD 為替レートで換算されます。",
+    "請求額 = チャージ金額（USD）× 単価 × グループ倍率 × 割引、その後決済通貨に換算されます。": "請求額 = チャージ金額（USD）× 単価 × グループ倍率 × 割引、その後決済通貨に換算されます。",
+    "Enter a valid email address": "有効なメールアドレスを入力してください",
+    "Legal Documents": "法的文書",
+    "Enable a template to publish a standard agreement or policy. Enter the entity name to fill in the template; your own content is shown as well.": "テンプレートを有効にすると標準の利用規約やプライバシーポリシーを公開できます。主体名を入力するとテンプレートに反映され、独自の内容も併せて表示されます。",
+    "Use user agreement template": "利用規約テンプレートを使用",
+    "Publish the template along with the content below, even when the content is empty.": "下の内容が空でもテンプレートを公開します。",
+    "Use privacy policy template": "プライバシーポリシーテンプレートを使用",
+    "Legal entity": "法的主体",
+    "The company or person operating the service, shown in the templates.": "サービスを運営する会社または個人。テンプレートに表示されます。",
+    "Contact email": "連絡先メール",
+    "Where users can reach you about the agreement and privacy policy.": "利用規約とプライバシーポリシーについてユーザーが連絡できるメールアドレス。",
+    "Supports Markdown, HTML, or a full URL to redirect users. When the template is enabled, this content is shown before the template.": "Markdown、HTML、またはユーザーをリダイレクトする完全な URL に対応します。テンプレートを有効にすると、この内容はテンプレートの前に表示されます。",
+    "Adjust {{type}}": "{{type}}を調整"
+  }
 }

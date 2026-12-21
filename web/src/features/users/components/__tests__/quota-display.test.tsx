@@ -550,3 +550,104 @@ it('omits the bucket for the automatic default', async () => {
   expect(payload.quota_type).toBeUndefined()
   post.mockRestore()
 })
+
+it('preselects the requested quota bucket when the dialog opens', async () => {
+  const post = vi.spyOn(api, 'post').mockResolvedValue({
+    data: { success: true, message: '' },
+  } as never)
+  const { UserQuotaDialog } = await import('../user-quota-dialog')
+  render(
+    <I18nextProvider i18n={i18n}>
+      <UserQuotaDialog
+        open
+        onOpenChange={vi.fn()}
+        userId={44}
+        currentQuota={1000}
+        currentPaidQuota={700}
+        currentFreeQuota={300}
+        initialBucket='free'
+        onSuccess={vi.fn()}
+      />
+    </I18nextProvider>
+  )
+  const user = userEvent.setup()
+  // The preview starts from the free bucket (300 quota units) rather than the
+  // total (1000) or paid bucket (700).
+  await screen.findByText(/0\.0006/)
+  expect(screen.queryByText(/0\.0014/)).not.toBeInTheDocument()
+  await user.type(screen.getByRole('spinbutton'), '1')
+  await user.click(screen.getByRole('button', { name: 'Confirm' }))
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+  expect(post).toHaveBeenCalledWith(
+    '/api/user/manage',
+    expect.objectContaining({ id: 44, quota_type: 'free' })
+  )
+  post.mockRestore()
+})
+
+it('shows fresh paid and free quotas and refreshes them after an adjustment', async () => {
+  useAuthStore.getState().auth.setUser({ id: 1, username: 'admin', role: 100 })
+  const freshUser: User = {
+    id: 7,
+    username: 'wallet-user',
+    display_name: 'Wallet user',
+    role: 1,
+    status: 1,
+    quota: 1000,
+    paid_quota: 700,
+    free_quota: 300,
+    used_quota: 0,
+    request_count: 0,
+    group: 'default',
+  }
+  let current = freshUser
+  vi.spyOn(api, 'get').mockImplementation(async (url: string) => {
+    if (url === '/api/group/') {
+      return { data: { success: true, data: ['default'] } }
+    }
+    if (url === '/api/authz/catalog') {
+      return {
+        data: { success: true, data: { resources: [], roles: [] } },
+      }
+    }
+    return { data: { success: true, data: current } }
+  })
+  const post = vi.spyOn(api, 'post').mockImplementation(async () => {
+    current = { ...freshUser, quota: 2000, paid_quota: 1700, free_quota: 300 }
+    return { data: { success: true, message: '' } }
+  })
+  const { UsersMutateDrawer } = await import('../users-mutate-drawer')
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <I18nextProvider i18n={i18n}>
+      <QueryClientProvider client={client}>
+        <TooltipProvider>
+          <UsersProvider>
+            <UsersMutateDrawer
+              open
+              onOpenChange={() => undefined}
+              currentRow={{ ...freshUser, quota: 0, paid_quota: 0, free_quota: 0 }}
+            />
+          </UsersProvider>
+        </TooltipProvider>
+      </QueryClientProvider>
+    </I18nextProvider>
+  )
+  const paidInput = await screen.findByRole('textbox', { name: 'Paid quota' })
+  const freeInput = screen.getByRole('textbox', { name: 'Free quota' })
+  await waitFor(() => expect(paidInput).toHaveValue('0.001400'))
+  expect(freeInput).toHaveValue('0.000600')
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Adjust Paid quota' })
+  )
+  const user = userEvent.setup()
+  await user.clear(screen.getByRole('spinbutton'))
+  await user.type(screen.getByRole('spinbutton'), '0.002')
+  await user.click(screen.getByRole('button', { name: 'Confirm' }))
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+  await waitFor(() => expect(paidInput).toHaveValue('0.003400'))
+  expect(freeInput).toHaveValue('0.000600')
+  post.mockRestore()
+})

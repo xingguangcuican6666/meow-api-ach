@@ -133,8 +133,8 @@ func GetStatus(c *gin.Context) {
 		"passkey_user_verification":   passkeySetting.UserVerification,
 		"passkey_attachment":          passkeySetting.AttachmentPreference,
 		"setup":                       constant.Setup,
-		"user_agreement_enabled":      legalSetting.UserAgreement != "",
-		"privacy_policy_enabled":      legalSetting.PrivacyPolicy != "",
+		"user_agreement_enabled":      legalSetting.UserAgreementEnabled(),
+		"privacy_policy_enabled":      legalSetting.PrivacyPolicyEnabled(),
 		"checkin_enabled":             operation_setting.GetCheckinSetting().Enabled,
 	}
 
@@ -200,11 +200,13 @@ func GetAbout(c *gin.Context) {
 }
 
 func GetUserAgreement(c *gin.Context) {
-	serveRevalidatedJSON(c, system_setting.GetLegalSettings().UserAgreement)
+	legalSetting := system_setting.GetLegalSettings()
+	serveRevalidatedJSON(c, legalSetting.EffectiveUserAgreement(i18n.GetLangFromContext(c)))
 }
 
 func GetPrivacyPolicy(c *gin.Context) {
-	serveRevalidatedJSON(c, system_setting.GetLegalSettings().PrivacyPolicy)
+	legalSetting := system_setting.GetLegalSettings()
+	serveRevalidatedJSON(c, legalSetting.EffectivePrivacyPolicy(i18n.GetLangFromContext(c)))
 }
 
 func GetMidjourney(c *gin.Context) {

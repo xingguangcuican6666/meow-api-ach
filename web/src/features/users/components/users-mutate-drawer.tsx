@@ -74,7 +74,11 @@ import {
   normalizeAdminPermissions,
 } from '@/lib/admin-permissions'
 import { getCurrencyDisplay, getCurrencyLabel } from '@/lib/currency'
-import { formatQuota, parseQuotaFromDollars } from '@/lib/format'
+import {
+  formatQuota,
+  parseQuotaFromDollars,
+  quotaUnitsToDollars,
+} from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 import { accountPasswordSchema } from '@/lib/password-policy'
 import { ROLE } from '@/lib/roles'
@@ -117,6 +121,12 @@ export function UsersMutateDrawer({
   const currentUser = useAuthStore((s) => s.auth.user)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [quotaDialogOpen, setQuotaDialogOpen] = useState(false)
+  const [quotaDialogBucket, setQuotaDialogBucket] = useState<
+    'default' | 'paid' | 'free'
+  >('default')
+  // Fresh user snapshot loaded for the drawer. The table row is a stale copy
+  // once the quota is adjusted, so the paid/free split reads from here.
+  const [quotaUser, setQuotaUser] = useState<User | null>(null)
 
   // Fetch groups
   const { data: groupsData } = useQuery({
@@ -142,10 +152,12 @@ export function UsersMutateDrawer({
   // Load existing data when updating
   useEffect(() => {
     if (open && isUpdate && currentRow) {
+      setQuotaUser(null)
       // For update, fetch fresh data
       getUser(currentRow.id)
         .then((result) => {
           if (result.success && result.data) {
+            setQuotaUser(result.data)
             form.reset(transformUserToFormDefaults(result.data))
           } else {
             handleServerError(result, t('Failed to load'))
@@ -163,6 +175,8 @@ export function UsersMutateDrawer({
   const tokensOnly = currencyMeta.kind === 'tokens'
 
   const currentQuotaRaw = form.watch('quota_dollars') || 0
+  const quotaPaidQuota = quotaUser?.paid_quota ?? currentRow?.paid_quota ?? 0
+  const quotaFreeQuota = quotaUser?.free_quota ?? currentRow?.free_quota ?? 0
   const selectedRole = form.watch('role')
   const primaryGroup = form.watch('group')
   const canEditAdminPermissions = currentUser?.role === ROLE.SUPER_ADMIN
@@ -213,6 +227,7 @@ export function UsersMutateDrawer({
     try {
       const result = requireServerSuccess(await getUser(currentRow.id))
       if (result.success && result.data) {
+        setQuotaUser(result.data)
         form.reset(transformUserToFormDefaults(result.data))
       }
       triggerRefresh()
@@ -508,7 +523,10 @@ export function UsersMutateDrawer({
                           <Button
                             type='button'
                             variant='outline'
-                            onClick={() => setQuotaDialogOpen(true)}
+                            onClick={() => {
+                              setQuotaDialogBucket('default')
+                              setQuotaDialogOpen(true)
+                            }}
                           >
                             <Pencil className='mr-1 h-4 w-4' />
                             {t('Adjust Quota')}
@@ -521,6 +539,58 @@ export function UsersMutateDrawer({
                       </FormItem>
                     )}
                   />
+
+                  <div className='grid gap-3 sm:grid-cols-2'>
+                    {(
+                      [
+                        {
+                          bucket: 'paid',
+                          label: t('Paid quota'),
+                          value: quotaPaidQuota,
+                        },
+                        {
+                          bucket: 'free',
+                          label: t('Free quota'),
+                          value: quotaFreeQuota,
+                        },
+                      ] as const
+                    ).map((item) => (
+                      <div key={item.bucket} className='space-y-2'>
+                        <Label className='text-sm font-medium'>
+                          {item.label}
+                        </Label>
+                        <div className='flex gap-2'>
+                          <Input
+                            readOnly
+                            value={
+                              tokensOnly
+                                ? String(item.value)
+                                : quotaUnitsToDollars(item.value).toFixed(6)
+                            }
+                            className='flex-1'
+                            aria-label={item.label}
+                          />
+                          <Button
+                            type='button'
+                            variant='outline'
+                            size='icon'
+                            aria-label={t('Adjust {{type}}', {
+                              type: item.label,
+                            })}
+                            onClick={() => {
+                              setQuotaDialogBucket(item.bucket)
+                              setQuotaDialogOpen(true)
+                            }}
+                          >
+                            <Pencil className='h-4 w-4' />
+                          </Button>
+                        </div>
+                        <p className='text-muted-foreground text-xs'>
+                          {formatQuota(item.value)}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
 
                   <FormField
                     control={form.control}
@@ -684,9 +754,10 @@ export function UsersMutateDrawer({
           open={quotaDialogOpen}
           onOpenChange={setQuotaDialogOpen}
           userId={currentRow.id}
-          currentQuota={parseQuotaFromDollars(currentQuotaRaw || 0)}
-          currentPaidQuota={currentRow.paid_quota}
-          currentFreeQuota={currentRow.free_quota}
+          currentQuota={quotaUser?.quota ?? parseQuotaFromDollars(currentQuotaRaw || 0)}
+          currentPaidQuota={quotaPaidQuota}
+          currentFreeQuota={quotaFreeQuota}
+          initialBucket={quotaDialogBucket}
           onSuccess={refreshUserData}
         />
       )}

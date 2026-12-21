@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -46,6 +46,8 @@ interface UserQuotaDialogProps {
   currentQuota: number
   currentPaidQuota?: number
   currentFreeQuota?: number
+  /** Quota bucket selected when the dialog opens. */
+  initialBucket?: 'default' | 'paid' | 'free'
   onSuccess: () => void
 }
 
@@ -54,7 +56,14 @@ type QuotaBucketChoice = 'default' | 'paid' | 'free'
 export function UserQuotaDialog(props: UserQuotaDialogProps) {
   const { t } = useTranslation()
   const [mode, setMode] = useState<QuotaAdjustMode>('add')
-  const [quotaBucket, setQuotaBucket] = useState<QuotaBucketChoice>('default')
+  const [quotaBucket, setQuotaBucket] = useState<QuotaBucketChoice>(
+    props.initialBucket ?? 'default'
+  )
+  useEffect(() => {
+    if (props.open) {
+      setQuotaBucket(props.initialBucket ?? 'default')
+    }
+  }, [props.open, props.initialBucket])
   const [amount, setAmount] = useState('')
   const [loading, setLoading] = useState(false)
 
