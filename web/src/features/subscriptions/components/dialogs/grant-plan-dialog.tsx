@@ -32,6 +32,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { formatCurrencyUSD } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 import {
   createServerError,
@@ -68,7 +69,7 @@ export function GrantPlanDialog(props: Props) {
         .filter((record) => record.plan.enabled)
         .map((record) => ({
           value: String(record.plan.id),
-          label: `${record.plan.title} ($${Number(record.plan.price_amount || 0).toFixed(2)})`,
+          label: `${record.plan.title} (${formatCurrencyUSD(Number(record.plan.price_amount || 0))})`,
         }))
     },
     enabled: props.open,

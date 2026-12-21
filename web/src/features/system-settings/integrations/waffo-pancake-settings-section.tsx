@@ -41,6 +41,10 @@ export type WaffoPancakeSettingsValues = {
   WaffoPancakeMerchantID: string
   WaffoPancakePrivateKey: string
   WaffoPancakeReturnURL: string
+  /** 网关结算币种（ISO 4217），决定结账页扣款币种 */
+  WaffoPancakeCurrency: string
+  /** 标价系数（以 USD 计价），最终扣款 = USD 标价 × 系数 → 结算币种 */
+  WaffoPancakeUnitPrice: number
 }
 
 export interface WaffoPancakeBinding {
@@ -291,6 +295,7 @@ export function WaffoPancakeSettingsSection({
         merchantID,
         privateKey,
         returnURL: trimmedReturn,
+        currency: (values.WaffoPancakeCurrency || 'USD').trim().toUpperCase(),
       })
       if (
         body?.message === 'success' &&
@@ -445,6 +450,47 @@ export function WaffoPancakeSettingsSection({
           <p className='text-muted-foreground text-xs'>
             {t(
               'The environment (test vs production) is decided by the key you paste here — use the Test key while integrating, then swap to the Production key when going live.'
+            )}
+          </p>
+        </div>
+
+        <div className='grid gap-1.5'>
+          <Label>{t('Settlement currency (ISO 4217)')}</Label>
+          <Input
+            placeholder='USD'
+            autoComplete='off'
+            value={values.WaffoPancakeCurrency}
+            onChange={(event) =>
+              onValueChange(
+                'WaffoPancakeCurrency',
+                event.target.value.toUpperCase().replaceAll(/[^A-Z]/g, '')
+              )
+            }
+          />
+          <p className='text-muted-foreground text-xs'>
+            {t(
+              'Currency Pancake charges in. Must be a currency supported by your Pancake merchant account. Wallet amounts priced in USD are converted with the USD exchange rate.'
+            )}
+          </p>
+        </div>
+
+        <div className='grid gap-1.5'>
+          <Label>{t('Unit price (USD)')}</Label>
+          <Input
+            type='number'
+            step='0.01'
+            min={0}
+            value={values.WaffoPancakeUnitPrice}
+            onChange={(event) =>
+              onValueChange(
+                'WaffoPancakeUnitPrice',
+                Number.parseFloat(event.target.value) || 0
+              )
+            }
+          />
+          <p className='text-muted-foreground text-xs'>
+            {t(
+              'Charged amount = topup amount (in USD) × unit price × group ratio × discount, then converted into the settlement currency.'
             )}
           </p>
         </div>

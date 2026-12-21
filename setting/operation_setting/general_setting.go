@@ -1,6 +1,10 @@
 package operation_setting
 
-import "github.com/QuantumNous/new-api/setting/config"
+import (
+	"strings"
+
+	"github.com/QuantumNous/new-api/setting/config"
+)
 
 // 额度展示类型
 const (
@@ -88,4 +92,39 @@ func GetUsdToCurrencyRate(usdToCny float64) float64 {
 	default:
 		return 1
 	}
+}
+
+// GetDisplayCurrencyUnitPriceUSD 返回 USD/CNY/CUSTOM 展示下「计价单位」折合多少 USD。
+// 充值 amount 以展示类型为单位（USD/CNY 为货币金额，TOKENS 为 token 数），
+// 支付网关按标价（Price、WaffoUnitPrice 等，单位为 USD）与展示单位换算。
+// 例如 CNY 展示、价目以 USD 标价时，1 元相当于 1/usdToCny 美元。
+func GetDisplayCurrencyUnitPriceUSD(usdToCny float64) float64 {
+	rate := GetUsdToCurrencyRate(usdToCny)
+	if rate <= 0 {
+		return 1
+	}
+	return 1 / rate
+}
+
+// GetCurrencyChargeRateUSD 返回网关按<currency>（ISO 4217）结算时，
+// 1 个该币种折合多少 USD，用于把 USD 标价换算成网关实际扣款金额。
+// - USD：1
+// - CNY：按 USDExchangeRate（1 USD = X CNY），不随展示类型变化
+// - 其它币种：与当前展示币种一致时使用展示汇率，否则按 1:1 处理
+func GetCurrencyChargeRateUSD(currency string, usdToCny float64) float64 {
+	code := strings.ToUpper(strings.TrimSpace(currency))
+	if code == "" || code == "USD" {
+		return 1
+	}
+	var displayRate float64
+	switch {
+	case code == "CNY" && usdToCny > 0:
+		displayRate = usdToCny
+	case generalSetting.QuotaDisplayType == QuotaDisplayTypeCustom:
+		displayRate = generalSetting.CustomCurrencyExchangeRate
+	}
+	if displayRate > 0 {
+		return 1 / displayRate
+	}
+	return 1
 }

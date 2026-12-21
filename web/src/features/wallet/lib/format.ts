@@ -62,6 +62,36 @@ export function formatCurrency(amount: number | string): string {
 }
 
 /**
+ * Format an amount that is settled in an arbitrary ISO 4217 currency
+ * (e.g. Waffo Pancake configured with CNY) with its own symbol.
+ * Without a currency code (e.g. epay amounts already in display currency)
+ * it falls back to plain number formatting, as before.
+ */
+export function formatGatewayCurrency(
+  amount: number | string,
+  currency?: string | null
+): string {
+  const numeric =
+    typeof amount === 'number' ? amount : Number.parseFloat(String(amount))
+  if (!Number.isFinite(numeric)) return '-'
+
+  const code = (currency || '').trim().toUpperCase()
+  if (!code) return formatCurrency(numeric)
+  const digits = Math.abs(numeric) >= 1 ? 2 : 4
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: 'currency',
+      currency: code,
+      currencyDisplay: 'narrowSymbol',
+      minimumFractionDigits: 0,
+      maximumFractionDigits: digits,
+    }).format(numeric)
+  } catch {
+    return `${formatCurrency(numeric)} ${code}`
+  }
+}
+
+/**
  * Get discount label for display (e.g., "20% OFF")
  */
 export function getDiscountLabel(discount: number): string {

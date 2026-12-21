@@ -121,6 +121,10 @@ func GetTopUpInfo(c *gin.Context) {
 		"amount_options":          operation_setting.GetPaymentSetting().AmountOptions,
 		"discount":                operation_setting.GetPaymentSetting().AmountDiscount,
 		"topup_link":              common.TopUpLink,
+		// 各网关实际扣款币种：前端据此显示正确的币种符号（例如 Pancake 以 CNY 结算）。
+		"stripe_currency":        "USD",
+		"waffo_currency":         getWaffoCurrency(),
+		"waffo_pancake_currency": getWaffoPancakeCurrency(),
 	}
 	common.ApiSuccess(c, data)
 }
@@ -151,10 +155,15 @@ func GetEpayClient() *epay.Client {
 func getPayMoney(amount int64, group string) float64 {
 	dAmount := decimal.NewFromInt(amount)
 	// 充值金额以“展示类型”为准：
-	// - USD/CNY: 前端传 amount 为金额单位；TOKENS: 前端传 tokens，需要换成 USD 金额
+	// - USD/CNY/CUSTOM: 前端传 amount 为展示币种金额，Price 以 USD 标价，先折回 USD
+	// - TOKENS: 前端传 tokens，需要换成 USD 金额
 	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens {
 		dQuotaPerUnit := decimal.NewFromFloat(common.QuotaPerUnit)
 		dAmount = dAmount.Div(dQuotaPerUnit)
+	} else {
+		dAmount = dAmount.Mul(decimal.NewFromFloat(
+			operation_setting.GetDisplayCurrencyUnitPriceUSD(operation_setting.USDExchangeRate),
+		))
 	}
 
 	topupGroupRatio := common.GetTopupGroupRatio(group)

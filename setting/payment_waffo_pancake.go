@@ -9,7 +9,9 @@ var (
 	WaffoPancakePrivateKey string
 	WaffoPancakeReturnURL  string
 	WaffoPancakeUnitPrice  float64 = 1.0
-	WaffoPancakeMinTopUp   int     = 1
-	WaffoPancakeStoreID    string
-	WaffoPancakeProductID  string
+	// WaffoPancakeCurrency 为网关结算币种（ISO 4217），留空按 USD 处理。
+	WaffoPancakeCurrency  string
+	WaffoPancakeMinTopUp  int = 1
+	WaffoPancakeStoreID   string
+	WaffoPancakeProductID string
 )

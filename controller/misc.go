@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -100,6 +101,15 @@ func GetStatus(c *gin.Context) {
 		"usd_exchange_rate": operation_setting.USDExchangeRate,
 		"price":             operation_setting.Price,
 		"stripe_unit_price": setting.StripeUnitPrice,
+		"waffo_unit_price":  setting.WaffoUnitPrice,
+		"waffo_currency":    setting.WaffoCurrency,
+		"waffo_pancake_currency": func() string {
+			if setting.WaffoPancakeCurrency == "" {
+				return "USD"
+			}
+			return strings.ToUpper(setting.WaffoPancakeCurrency)
+		}(),
+		"waffo_pancake_unit_price": setting.WaffoPancakeUnitPrice,
 
 		// 面板启用开关
 		"api_info_enabled":      cs.ApiInfoEnabled,

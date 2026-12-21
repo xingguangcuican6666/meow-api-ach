@@ -423,8 +423,14 @@ func getStripeCreditedQuota(amount int64, group string) decimal.Decimal {
 
 func getStripePayMoney(amount float64, group string) float64 {
 	originalAmount := amount
+	basis := decimal.NewFromFloat(amount)
 	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens {
-		amount = amount / common.QuotaPerUnit
+		basis = basis.Div(decimal.NewFromFloat(common.QuotaPerUnit))
+	} else {
+		// StripeUnitPrice 以 USD 标价：CNY/CUSTOM 展示金额先折回 USD。
+		basis = basis.Mul(decimal.NewFromFloat(
+			operation_setting.GetDisplayCurrencyUnitPriceUSD(operation_setting.USDExchangeRate),
+		))
 	}
 	// Using float64 for monetary calculations is acceptable here due to the small amounts involved
 	topupGroupRatio := common.GetTopupGroupRatio(group)
@@ -438,8 +444,11 @@ func getStripePayMoney(amount float64, group string) float64 {
 			discount = ds
 		}
 	}
-	payMoney := amount * setting.StripeUnitPrice * topupGroupRatio * discount
-	return payMoney
+	payMoney := basis.
+		Mul(decimal.NewFromFloat(setting.StripeUnitPrice)).
+		Mul(decimal.NewFromFloat(topupGroupRatio)).
+		Mul(decimal.NewFromFloat(discount))
+	return payMoney.InexactFloat64()
 }
 
 func getStripeMinTopup() int64 {

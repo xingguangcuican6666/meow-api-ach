@@ -44,19 +44,28 @@ func RequestWaffoPancakeAmount(c *gin.Context) {
 		return
 	}
 
-	payMoney := getWaffoPancakePayMoney(req.Amount, group)
+	payMoney := getWaffoPancakeChargeMoney(req.Amount, group)
 	if payMoney <= 0.01 {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "充值金额过低"})
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "success", "data": fmt.Sprintf("%.2f", payMoney)})
+	c.JSON(http.StatusOK, gin.H{
+		"message":  "success",
+		"data":     formatWaffoPancakeChargeAmount(payMoney, getWaffoPancakeCurrency()),
+		"currency": getWaffoPancakeCurrency(),
+	})
 }
 
 func getWaffoPancakePayMoney(amount int64, group string) float64 {
 	dAmount := decimal.NewFromInt(amount)
 	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens {
 		dAmount = dAmount.Div(decimal.NewFromFloat(common.QuotaPerUnit))
+	} else {
+		// 标价（WaffoPancakeUnitPrice）以 USD 为单位，展示币种（CNY/CUSTOM）金额先折回 USD。
+		dAmount = dAmount.Mul(decimal.NewFromFloat(
+			operation_setting.GetDisplayCurrencyUnitPriceUSD(operation_setting.USDExchangeRate),
+		))
 	}
 
 	topupGroupRatio := common.GetTopupGroupRatio(group)
@@ -75,6 +84,41 @@ func getWaffoPancakePayMoney(amount int64, group string) float64 {
 		Mul(decimal.NewFromFloat(discount))
 
 	return payMoney.InexactFloat64()
+}
+
+// getWaffoPancakeCurrency 返回网关结算币种（ISO 4217 大写），未配置时为 USD。
+func getWaffoPancakeCurrency() string {
+	currency := strings.ToUpper(strings.TrimSpace(setting.WaffoPancakeCurrency))
+	if currency == "" {
+		return "USD"
+	}
+	return currency
+}
+
+// getWaffoPancakeCurrencyPayMoney 把以 USD 计价的应付金额换算为网关结算币种金额。
+func getWaffoPancakeCurrencyPayMoney(payMoneyUSD float64) float64 {
+	rate := operation_setting.GetCurrencyChargeRateUSD(
+		getWaffoPancakeCurrency(), operation_setting.USDExchangeRate,
+	)
+	if rate <= 0 {
+		return payMoneyUSD
+	}
+	return payMoneyUSD / rate
+}
+
+// getWaffoPancakeChargeMoney 返回网关结算币种下的实际扣款金额
+// （USD 标价 × 汇率换算后，再折算为网关结算币种）。
+func getWaffoPancakeChargeMoney(amount int64, group string) float64 {
+	return getWaffoPancakeCurrencyPayMoney(getWaffoPancakePayMoney(amount, group))
+}
+
+// formatWaffoPancakeChargeAmount 按结算币种格式化扣款金额（零小数币种不带小数点）。
+func formatWaffoPancakeChargeAmount(amount float64, currency string) string {
+	code := strings.ToUpper(strings.TrimSpace(currency))
+	if zeroDecimalCurrencies[code] {
+		return fmt.Sprintf("%.0f", amount)
+	}
+	return decimal.NewFromFloat(amount).StringFixed(2)
 }
 
 func normalizeWaffoPancakeTopUpAmount(amount int64) int64 {
@@ -118,6 +162,8 @@ type createWaffoPancakePairRequest struct {
 	MerchantID string `json:"merchant_id"`
 	PrivateKey string `json:"private_key"`
 	ReturnURL  string `json:"return_url"`
+	// Currency 为新建产品计价币种（ISO 4217），留空时使用已保存的结算币种。
+	Currency string `json:"currency"`
 }
 
 // SaveWaffoPancake atomically persists all five operator-controlled fields.
@@ -181,8 +227,12 @@ func CreateWaffoPancakePair(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "Waffo Pancake 凭证未配置"})
 		return
 	}
+	currency := strings.ToUpper(strings.TrimSpace(req.Currency))
+	if currency == "" {
+		currency = getWaffoPancakeCurrency()
+	}
 	result, err := service.CreateWaffoPancakePrimaryPair(
-		c.Request.Context(), merchantID, privateKey, req.ReturnURL,
+		c.Request.Context(), merchantID, privateKey, currency, req.ReturnURL,
 	)
 	if err != nil {
 		orphan := result != nil && result.OrphanStore
@@ -211,6 +261,7 @@ func CreateWaffoPancakePair(c *gin.Context) {
 			"store_name":   result.StoreName,
 			"product_id":   result.ProductID,
 			"product_name": result.ProductName,
+			"currency":     currency,
 		},
 	})
 }
@@ -240,8 +291,9 @@ func ListWaffoPancakeCatalog(c *gin.Context) {
 }
 
 type createWaffoPancakeSubscriptionProductRequest struct {
-	Name   string `json:"name"`
-	Amount string `json:"amount"`
+	Name     string `json:"name"`
+	Amount   string `json:"amount"`
+	Currency string `json:"currency"`
 }
 
 // CreateWaffoPancakeSubscriptionProduct mints an OnetimeProduct (not
@@ -271,6 +323,10 @@ func CreateWaffoPancakeSubscriptionProduct(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "Waffo Pancake 未完成配置，请先在支付设置中完成网关绑定"})
 		return
 	}
+	currency := strings.ToUpper(strings.TrimSpace(req.Currency))
+	if currency == "" {
+		currency = getWaffoPancakeCurrency()
+	}
 	productID, err := service.CreateWaffoPancakeProductForPlan(
 		c.Request.Context(),
 		merchantID,
@@ -278,6 +334,7 @@ func CreateWaffoPancakeSubscriptionProduct(c *gin.Context) {
 		storeID,
 		req.Name,
 		req.Amount,
+		currency,
 		setting.WaffoPancakeReturnURL,
 	)
 	if err != nil {
@@ -294,6 +351,7 @@ func CreateWaffoPancakeSubscriptionProduct(c *gin.Context) {
 			"product_id":   productID,
 			"product_name": req.Name,
 			"store_id":     storeID,
+			"currency":     currency,
 		},
 	})
 }
@@ -371,7 +429,7 @@ func RequestWaffoPancakePay(c *gin.Context) {
 		return
 	}
 
-	payMoney := getWaffoPancakePayMoney(req.Amount, group)
+	payMoney := getWaffoPancakeChargeMoney(req.Amount, group)
 	if payMoney < 0.01 {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "充值金额过低"})
 		return
@@ -395,11 +453,13 @@ func RequestWaffoPancakePay(c *gin.Context) {
 	}
 
 	expiresInSeconds := 45 * 60
+	currency := getWaffoPancakeCurrency()
 	session, err := service.CreateWaffoPancakeCheckoutSession(c.Request.Context(), &service.WaffoPancakeCreateSessionParams{
 		ProductID:     setting.WaffoPancakeProductID,
+		Currency:      currency,
 		BuyerIdentity: getWaffoPancakeBuyerIdentity(user),
 		PriceSnapshot: &service.WaffoPancakePriceSnapshot{
-			Amount:      formatWaffoPancakeAmount(payMoney),
+			Amount:      formatWaffoPancakeChargeAmount(payMoney, currency),
 			TaxCategory: "saas",
 		},
 		BuyerEmail:              getWaffoPancakeBuyerEmail(user),
@@ -413,7 +473,7 @@ func RequestWaffoPancakePay(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "拉起支付失败"})
 		return
 	}
-	logger.LogInfo(c.Request.Context(), fmt.Sprintf("Waffo Pancake 充值订单创建成功 user_id=%d trade_no=%s session_id=%s amount=%d money=%.2f", id, tradeNo, session.SessionID, req.Amount, payMoney))
+	logger.LogInfo(c.Request.Context(), fmt.Sprintf("Waffo Pancake 充值订单创建成功 user_id=%d trade_no=%s session_id=%s amount=%d money=%.2f currency=%s", id, tradeNo, session.SessionID, req.Amount, payMoney, currency))
 
 	c.JSON(http.StatusOK, gin.H{
 		"message": "success",

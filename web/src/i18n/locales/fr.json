@@ -2891,7 +2891,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Projets liés",
     "footer.defaultCopyright": "Tous droits réservés.",
-    "footer.new\u0061pi.projectAttributionSuffix": "Tous droits réservés. Conçu et développé par les contributeurs du projet.",
+    "footer.newapi.projectAttributionSuffix": "Tous droits réservés. Conçu et développé par les contributeurs du projet.",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "Pour les canaux personnalisés avancés, ceci ne s’applique qu’aux routes /v1/responses sans conversion de protocole.",
     "For apps that cannot keep a secret (SPAs, mobile). PKCE is required and no client secret is issued.": "Pour les applications qui ne peuvent pas conserver de secret (SPA, mobile). PKCE est requis et aucun secret client n'est délivré.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Pour les canaux ajoutés après le 10 mai 2025, pas besoin de supprimer \".\" des noms de modèles lors du déploiement",
@@ -7644,5 +7644,8 @@
     "Subscription type updated": "Type d'abonnement mis à jour",
     "Change to free subscription": "Passer en abonnement gratuit",
     "Change to paid subscription": "Passer en abonnement payant"
-  }
+  },
+  "Devise de règlement (ISO 4217)": "Devise de règlement (ISO 4217)",
+  "Devise dans laquelle Pancake facture. Doit être une devise prise en charge par votre compte marchand Pancake. Les montants du portefeuille exprimés en USD sont convertis avec le taux de change USD.": "Devise dans laquelle Pancake facture. Doit être une devise prise en charge par votre compte marchand Pancake. Les montants du portefeuille exprimés en USD sont convertis avec le taux de change USD.",
+  "Montant facturé = montant de la recharge (en USD) × prix unitaire × coefficient du groupe × remise, puis converti dans la devise de règlement.": "Montant facturé = montant de la recharge (en USD) × prix unitaire × coefficient du groupe × remise, puis converti dans la devise de règlement."
 }

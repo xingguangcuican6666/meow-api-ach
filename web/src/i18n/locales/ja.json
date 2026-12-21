@@ -2891,7 +2891,7 @@
     "footer.columns.related.links.oneApi": "1つのAPI",
     "footer.columns.related.title": "関連プロジェクト",
     "footer.defaultCopyright": "すべての権利を留保します。",
-    "footer.new\u0061pi.projectAttributionSuffix": "すべての権利を留保します。プロジェクトコントリビューターにより設計・開発されています。",
+    "footer.newapi.projectAttributionSuffix": "すべての権利を留保します。プロジェクトコントリビューターにより設計・開発されています。",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "高度なカスタムチャネルでは、プロトコル変換を行わない /v1/responses ルートにのみ適用されます。",
     "For apps that cannot keep a secret (SPAs, mobile). PKCE is required and no client secret is issued.": "シークレットを保持できないアプリ（SPA、モバイル）向けです。PKCE が必須で、クライアントシークレットは発行されません。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "2025 年 5 月 10 日以降に追加されたチャネルの場合、デプロイ時にモデル名から「.」を削除する必要はありません",
@@ -7644,5 +7644,8 @@
     "Subscription type updated": "サブスクリプション種別を更新しました",
     "Change to free subscription": "無料サブスクリプションに変更",
     "Change to paid subscription": "有料サブスクリプションに変更"
-  }
+  },
+  "決済通貨 (ISO 4217)": "決済通貨 (ISO 4217)",
+  "Pancake が請求する通貨です。Pancake マーチャントアカウントでサポートされている通貨を指定してください。USD 建てのウォレット金額は USD 為替レートで換算されます。": "Pancake が請求する通貨です。Pancake マーチャントアカウントでサポートされている通貨を指定してください。USD 建てのウォレット金額は USD 為替レートで換算されます。",
+  "請求額 = チャージ金額（USD）× 単価 × グループ倍率 × 割引、その後決済通貨に換算されます。": "請求額 = チャージ金額（USD）× 単価 × グループ倍率 × 割引、その後決済通貨に換算されます。"
 }

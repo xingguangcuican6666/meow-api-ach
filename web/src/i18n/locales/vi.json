@@ -2891,7 +2891,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Các Dự Án Liên Quan",
     "footer.defaultCopyright": "Bản quyền được bảo lưu.",
-    "footer.new\u0061pi.projectAttributionSuffix": "Bản quyền được bảo lưu. Được thiết kế và phát triển bởi các cộng tác viên dự án.",
+    "footer.newapi.projectAttributionSuffix": "Bản quyền được bảo lưu. Được thiết kế và phát triển bởi các cộng tác viên dự án.",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "Với kênh tùy chỉnh nâng cao, thiết lập này chỉ áp dụng cho các route /v1/responses không chuyển đổi giao thức.",
     "For apps that cannot keep a secret (SPAs, mobile). PKCE is required and no client secret is issued.": "Dành cho các ứng dụng không thể giữ khóa bí mật (SPA, di động). PKCE là bắt buộc và không cấp mã bí mật client.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Đối với các kênh được thêm sau ngày 10 tháng 5 năm 2025, không cần loại bỏ \".\" khỏi tên mô hình trong quá trình triển khai",
@@ -7644,5 +7644,8 @@
     "Subscription type updated": "Đã cập nhật loại gói đăng ký",
     "Change to free subscription": "Chuyển thành gói miễn phí",
     "Change to paid subscription": "Chuyển thành gói trả phí"
-  }
+  },
+  "Đơn vị tiền tệ thanh toán (ISO 4217)": "Đơn vị tiền tệ thanh toán (ISO 4217)",
+  "Đơn vị tiền tệ Pancake thu tiền. Phải là đơn vị tiền tệ được tài khoản bán hàng Pancake của bạn hỗ trợ. Số tiền trong ví tính bằng USD sẽ được quy đổi theo tỷ giá USD.": "Đơn vị tiền tệ Pancake thu tiền. Phải là đơn vị tiền tệ được tài khoản bán hàng Pancake của bạn hỗ trợ. Số tiền trong ví tính bằng USD sẽ được quy đổi theo tỷ giá USD.",
+  "Số tiền thu = số tiền nạp (USD) × đơn giá × hệ số nhóm × giảm giá, sau đó quy đổi sang đơn vị tiền tệ thanh toán.": "Số tiền thu = số tiền nạp (USD) × đơn giá × hệ số nhóm × giảm giá, sau đó quy đổi sang đơn vị tiền tệ thanh toán."
 }

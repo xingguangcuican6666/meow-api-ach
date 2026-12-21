@@ -2891,7 +2891,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "相關項目",
     "footer.defaultCopyright": "版權所有。",
-    "footer.new\u0061pi.projectAttributionSuffix": "版權所有，由項目貢獻者設計與開發。",
+    "footer.newapi.projectAttributionSuffix": "版權所有，由項目貢獻者設計與開發。",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "進階自訂渠道僅對 /v1/responses 且不做協定轉換的路由生效。",
     "For apps that cannot keep a secret (SPAs, mobile). PKCE is required and no client secret is issued.": "適用於無法保存密鑰的應用程式（SPA、行動端）。必須使用 PKCE，且不會核發用戶端密鑰。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "對於 2025 年 5 月 10 日之後新增的渠道，在部署時無需從模型名稱中移除 \".\"",
@@ -7644,5 +7644,8 @@
     "Subscription type updated": "訂閱類型已更新",
     "Change to free subscription": "改為免費訂閱",
     "Change to paid subscription": "改為付費訂閱"
-  }
+  },
+  "結算幣種 (ISO 4217)": "結算幣種 (ISO 4217)",
+  "Pancake 實際扣款的幣種，需為你的 Pancake 商戶帳戶支援的幣種。以 USD 計價的儲值金額會按美元匯率折算後扣款。": "Pancake 實際扣款的幣種，需為你的 Pancake 商戶帳戶支援的幣種。以 USD 計價的儲值金額會按美元匯率折算後扣款。",
+  "實付金額 = 儲值金額（USD）× 單價 × 分組倍率 × 折扣，再折算為結算幣種。": "實付金額 = 儲值金額（USD）× 單價 × 分組倍率 × 折扣，再折算為結算幣種。"
 }

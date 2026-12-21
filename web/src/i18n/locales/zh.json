@@ -2891,7 +2891,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "相关项目",
     "footer.defaultCopyright": "版权所有。",
-    "footer.new\u0061pi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
+    "footer.newapi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "高级自定义渠道仅对 /v1/responses 且不做协议转换的路由生效。",
     "For apps that cannot keep a secret (SPAs, mobile). PKCE is required and no client secret is issued.": "适用于无法保存密钥的应用（SPA、移动端）。必须使用 PKCE，且不会签发客户端密钥。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "对于 2025 年 5 月 10 日之后添加的渠道，在部署时无需从模型名称中移除 \".\"",
@@ -7644,5 +7644,8 @@
     "Subscription type updated": "订阅类型已更新",
     "Change to free subscription": "改为免费订阅",
     "Change to paid subscription": "改为付费订阅"
-  }
+  },
+  "结算币种 (ISO 4217)": "结算币种 (ISO 4217)",
+  "Pancake 实际扣款的币种，需为你的 Pancake 商户账户支持的币种。以 USD 计价的充值金额会按美元汇率折算后扣款。": "Pancake 实际扣款的币种，需为你的 Pancake 商户账户支持的币种。以 USD 计价的充值金额会按美元汇率折算后扣款。",
+  "实付金额 = 充值金额（USD）× 单价 × 分组倍率 × 折扣，再折算为结算币种。": "实付金额 = 充值金额（USD）× 单价 × 分组倍率 × 折扣，再折算为结算币种。"
 }

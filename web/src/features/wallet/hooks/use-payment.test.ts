@@ -24,7 +24,7 @@ import { requestPaymentAmount } from './use-payment'
 describe('payment amount routing', () => {
   test('uses the dedicated Waffo amount calculator', async () => {
     const calls: string[] = []
-    const amount = await requestPaymentAmount(120, PAYMENT_TYPES.WAFFO, {
+    const result = await requestPaymentAmount(120, PAYMENT_TYPES.WAFFO, {
       regular: async () => {
         calls.push('regular')
         return { success: true, data: '1' }
@@ -35,7 +35,7 @@ describe('payment amount routing', () => {
       },
       waffo: async (request) => {
         calls.push(`waffo:${request.amount}`)
-        return { success: true, data: '18.75' }
+        return { success: true, data: '18.75', currency: 'usd' }
       },
       waffoPancake: async () => {
         calls.push('pancake')
@@ -43,7 +43,7 @@ describe('payment amount routing', () => {
       },
     })
 
-    expect(amount).toBe(18.75)
+    expect(result).toEqual({ amount: 18.75, currency: 'USD', settled: true })
     expect(calls).toEqual(['waffo:120'])
   })
 })

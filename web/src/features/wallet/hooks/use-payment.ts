@@ -45,6 +45,42 @@ import type { AmountRequest, AmountResponse } from '../types'
 
 type AmountCalculator = (request: AmountRequest) => Promise<AmountResponse>
 
+/** Result of asking the backend how much a payment method will charge. */
+export interface PaymentAmountResult {
+  amount: number
+  /** Settlement currency of the gateway (ISO 4217); undefined for local display amounts. */
+  currency?: string
+  /**
+   * Whether `amount` is the final amount charged by an external gateway.
+   * Regular (epay) calculators return amounts in the site's display currency.
+   */
+  settled: boolean
+}
+
+/** ISO 4217 codes commonly settled by the supported gateways. */
+const KNOWN_GATEWAY_CURRENCIES = new Set([
+  'USD',
+  'EUR',
+  'CNY',
+  'JPY',
+  'GBP',
+  'HKD',
+  'SGD',
+  'AUD',
+  'CAD',
+  'KRW',
+  'IDR',
+  'VND',
+  'THB',
+  'MYR',
+  'PHP',
+  'INR',
+  'BRL',
+  'MXN',
+  'TWD',
+  'AED',
+])
+
 export interface PaymentAmountCalculators {
   regular: AmountCalculator
   stripe: AmountCalculator
@@ -63,26 +99,42 @@ export async function requestPaymentAmount(
   topupAmount: number,
   paymentType: string,
   calculators: PaymentAmountCalculators = defaultPaymentAmountCalculators
-): Promise<number> {
+): Promise<PaymentAmountResult> {
   let calculator = calculators.regular
+  let settled = false
   if (isStripePayment(paymentType)) {
     calculator = calculators.stripe
+    settled = true
   } else if (isWaffoPayment(paymentType)) {
     calculator = calculators.waffo
+    settled = true
   } else if (isWaffoPancakePayment(paymentType)) {
     calculator = calculators.waffoPancake
+    settled = true
   }
 
   const response = await calculator({ amount: topupAmount })
   if (!isApiSuccess(response) || !response.data) {
-    return 0
+    return { amount: 0, settled }
   }
 
-  return Number.parseFloat(response.data)
+  const rawCurrency = response.currency
+  const currency =
+    typeof rawCurrency === 'string' &&
+    KNOWN_GATEWAY_CURRENCIES.has(rawCurrency.trim().toUpperCase())
+      ? rawCurrency.trim().toUpperCase()
+      : undefined
+
+  return {
+    amount: Number.parseFloat(response.data),
+    currency: settled ? currency : undefined,
+    settled,
+  }
 }
 
 export function usePayment() {
   const [amount, setAmount] = useState<number>(0)
+  const [currency, setCurrency] = useState<string | undefined>(undefined)
   const [calculating, setCalculating] = useState(false)
   const [processing, setProcessing] = useState(false)
 
@@ -91,14 +143,13 @@ export function usePayment() {
     async (topupAmount: number, paymentType: string) => {
       try {
         setCalculating(true)
-        const calculatedAmount = await requestPaymentAmount(
-          topupAmount,
-          paymentType
-        )
-        setAmount(calculatedAmount)
-        return calculatedAmount
+        const result = await requestPaymentAmount(topupAmount, paymentType)
+        setAmount(result.amount)
+        setCurrency(result.currency)
+        return result.amount
       } catch {
         setAmount(0)
+        setCurrency(undefined)
         return 0
       } finally {
         setCalculating(false)
@@ -161,6 +212,7 @@ export function usePayment() {
 
   return {
     amount,
+    currency,
     calculating,
     processing,
     calculatePaymentAmount,

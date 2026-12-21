@@ -34,7 +34,7 @@ export interface ApiResponse<T = unknown> {
  */
 export type TopupInfoResponse = ApiResponse<TopupInfo>
 export type RedemptionResponse = ApiResponse<number>
-export type AmountResponse = ApiResponse<string>
+export type AmountResponse = ApiResponse<string> & { currency?: string }
 export type PaymentResponse = ApiResponse<Record<string, unknown>> & {
   url?: string
 }
@@ -150,6 +150,12 @@ export interface TopupInfo {
   enable_waffo_pancake_topup?: boolean
   /** Minimum topup amount for Waffo Pancake */
   waffo_pancake_min_topup?: number
+  /** Settlement currency of the Stripe gateway (ISO 4217) */
+  stripe_currency?: string
+  /** Settlement currency of the Waffo gateway (ISO 4217) */
+  waffo_currency?: string
+  /** Settlement currency of the Waffo Pancake gateway (ISO 4217) */
+  waffo_pancake_currency?: string
   /** Whether redemption code usage is enabled */
   enable_redemption?: boolean
   /** Whether compliance confirmation has been completed */
