@@ -1584,7 +1584,7 @@ func TestSubscriptionModelWhitelistRoutesToWallet(t *testing.T) {
 		&model.SubscriptionPreConsumeRecord{},
 	))
 
-	seedCase := func(t *testing.T, name string, allowed []string, strictOverflow bool) (int, int) {
+	seedCase := func(t *testing.T, name string, allowed []string, strictOverflow bool, freeSubscription bool) (int, int) {
 		t.Helper()
 		user := model.User{Username: name, AffCode: name + "-aff", Quota: 1_000_000, Status: common.UserStatusEnabled}
 		require.NoError(t, db.Create(&user).Error)
@@ -1601,12 +1601,16 @@ func TestSubscriptionModelWhitelistRoutesToWallet(t *testing.T) {
 			UserId: user.Id, PlanId: plan.Id, AmountTotal: plan.TotalAmount,
 			StartTime: now - 60, EndTime: now + 86400, Status: "active",
 			AllowWalletOverflow: !strictOverflow,
+			Type:                model.SubscriptionTypePaid,
+		}
+		if freeSubscription {
+			sub.Type = model.SubscriptionTypeFree
 		}
 		require.NoError(t, db.Create(&sub).Error)
 		return user.Id, token.Id
 	}
 
-	newInfo := func(userId, tokenId int, key, modelName, preference string) *relaycommon.RelayInfo {
+	newInfo := func(userId, tokenId int, key, modelName, preference string, modelIsFree bool) *relaycommon.RelayInfo {
 		return &relaycommon.RelayInfo{
 			UserId: userId, TokenId: tokenId, TokenKey: key,
 			ChannelMeta:     &relaycommon.ChannelMeta{ChannelId: 1},
@@ -1617,6 +1621,7 @@ func TestSubscriptionModelWhitelistRoutesToWallet(t *testing.T) {
 			UserSetting:     dto.UserSetting{BillingPreference: preference},
 			ForcePreConsume: true,
 			StartTime:       time.Now(),
+			PriceData:       hosttypes.PriceData{FreeModel: modelIsFree},
 		}
 	}
 
@@ -1624,11 +1629,28 @@ func TestSubscriptionModelWhitelistRoutesToWallet(t *testing.T) {
 		name          string
 		allowed       []string
 		strict        bool
+		freeSub       bool
+		modelIsFree   bool
 		preference    string
 		model         string
 		wantSource    string
 		wantErrorCode types.ErrorCode // empty means the request must succeed
 	}{
+		{
+			name:    "free subscription cannot fund a paid model; subscription_first falls back to wallet",
+			freeSub: true, preference: "subscription_first", model: "gpt-5.5",
+			wantSource: BillingSourceWallet,
+		},
+		{
+			name:    "free subscription cannot fund a paid model in subscription_only mode",
+			freeSub: true, strict: true, preference: "subscription_only", model: "gpt-5.5",
+			wantErrorCode: types.ErrorCodeSubscriptionModelNotAllowed,
+		},
+		{
+			name:    "free subscription still covers a free model",
+			freeSub: true, modelIsFree: true, preference: "subscription_only", model: "gpt-5.5",
+			wantSource: BillingSourceSubscription,
+		},
 		{
 			name:    "subscription_first falls back to the wallet for a model outside the whitelist",
 			allowed: []string{"gpt-5.5"}, preference: "subscription_first", model: "gemini-2.0",
@@ -1664,7 +1686,7 @@ func TestSubscriptionModelWhitelistRoutesToWallet(t *testing.T) {
 	for index, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			name := fmt.Sprintf("whitelist_case_%d", index)
-			userId, tokenId := seedCase(t, name, tc.allowed, tc.strict)
+			userId, tokenId := seedCase(t, name, tc.allowed, tc.strict, tc.freeSub)
 			if tc.wantErrorCode == types.ErrorCodeInsufficientUserQuota {
 				// Burn the whole subscription quota so the only reason to refuse
 				// is that the money is gone, not that the model is excluded.
@@ -1672,7 +1694,7 @@ func TestSubscriptionModelWhitelistRoutesToWallet(t *testing.T) {
 					Where("user_id = ?", userId).Update("amount_used", 100_000).Error)
 			}
 
-			info := newInfo(userId, tokenId, name+"-key", tc.model, tc.preference)
+			info := newInfo(userId, tokenId, name+"-key", tc.model, tc.preference, tc.modelIsFree)
 			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 			ctx.Request = httptest.NewRequest("POST", "/v1/chat/completions", nil)
 

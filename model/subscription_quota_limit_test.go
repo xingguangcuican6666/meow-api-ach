@@ -63,6 +63,7 @@ func seedQuotaLimitSubscription(t *testing.T, userId int, planId int, amountTota
 		StartTime:   now - 60,
 		EndTime:     now + 30*24*3600,
 		Status:      "active",
+		Type:        SubscriptionTypePaid,
 	}
 	require.NoError(t, DB.Create(sub).Error)
 	return sub.Id
@@ -949,6 +950,7 @@ func runSubscriptionLimitBillingFlow(t *testing.T, dialect common.DatabaseType) 
 	now := GetDBTimestamp()
 	sub := &UserSubscription{
 		UserId: 501, PlanId: plan.Id, StartTime: now - 60, EndTime: now + 86400, Status: "active",
+		Type: SubscriptionTypePaid,
 	}
 	require.NoError(t, db.Create(sub).Error)
 
@@ -1190,6 +1192,33 @@ func TestPreConsumeUserSubscriptionRespectsPlanModelWhitelist(t *testing.T) {
 	// A request with no model name cannot be matched against a whitelist.
 	_, err = PreConsumeUserSubscription("whitelist-empty-model", userId, "  ", 0, 5)
 	require.ErrorIs(t, err, ErrSubscriptionModelNotAllowed)
+}
+
+// Paid-model requests skip free subscriptions without changing any quota state.
+func TestPreConsumeUserSubscriptionRequiresPaidTypeUnlessModelIsFree(t *testing.T) {
+	truncateTables(t)
+
+	const userId = 314
+	plan := seedQuotaLimitPlan(t, &SubscriptionPlan{
+		Id: 9315, Title: "Free grant", DurationUnit: SubscriptionDurationMonth, DurationValue: 1,
+		TotalAmount: 100, QuotaResetPeriod: SubscriptionResetNever,
+	})
+	subId := seedQuotaLimitSubscription(t, userId, plan.Id, plan.TotalAmount)
+	require.NoError(t, DB.Model(&UserSubscription{}).Where("id = ?", subId).
+		Update("plan_type", SubscriptionTypeFree).Error)
+
+	_, err := PreConsumeUserSubscription("free-paid-model", userId, "gpt-5.5", 0, 10, false)
+	require.ErrorIs(t, err, ErrSubscriptionModelNotAllowed)
+	assert.EqualValues(t, 0, loadQuotaLimitSubscription(t, subId).AmountUsed)
+	var recordCount int64
+	require.NoError(t, DB.Model(&SubscriptionPreConsumeRecord{}).
+		Where("request_id = ?", "free-paid-model").Count(&recordCount).Error)
+	assert.Zero(t, recordCount)
+
+	res, err := PreConsumeUserSubscription("free-free-model", userId, "gpt-5.5", 0, 10, true)
+	require.NoError(t, err)
+	assert.Equal(t, subId, res.UserSubscriptionId)
+	assert.EqualValues(t, 10, loadQuotaLimitSubscription(t, subId).AmountUsed)
 }
 
 // With several active subscriptions, a model outside one plan's whitelist falls

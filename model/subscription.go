@@ -1634,8 +1634,14 @@ func maybeResetUserSubscriptionWithPlanTx(tx *gorm.DB, sub *UserSubscription, pl
 	return tx.Save(sub).Error
 }
 
-// PreConsumeUserSubscription pre-consumes from any active subscription total quota.
-func PreConsumeUserSubscription(requestId string, userId int, modelName string, quotaType int, amount int64) (*SubscriptionPreConsumeResult, error) {
+// PreConsumeUserSubscription pre-consumes from an eligible active subscription.
+// Non-paid subscriptions are excluded unless the billing path identifies the
+// model as free and explicitly allows them.
+func PreConsumeUserSubscription(requestId string, userId int, modelName string, quotaType int, amount int64, allowFreeSubscriptionOption ...bool) (*SubscriptionPreConsumeResult, error) {
+	allowFreeSubscription := false
+	if len(allowFreeSubscriptionOption) > 0 {
+		allowFreeSubscription = allowFreeSubscriptionOption[0]
+	}
 	if userId <= 0 {
 		return nil, errors.New("invalid userId")
 	}
@@ -1662,6 +1668,9 @@ func PreConsumeUserSubscription(requestId string, userId int, modelName string, 
 			var sub UserSubscription
 			if err := tx.Where("id = ?", existing.UserSubscriptionId).First(&sub).Error; err != nil {
 				return err
+			}
+			if sub.Type != SubscriptionTypePaid && !allowFreeSubscription {
+				return subscriptionModelNotAllowedError(nil, strings.TrimSpace(modelName))
 			}
 			returnValue.UserSubscriptionId = sub.Id
 			returnValue.PreConsumed = existing.PreConsumed
@@ -1698,6 +1707,12 @@ func PreConsumeUserSubscription(requestId string, userId int, modelName string, 
 			if err != nil {
 				return err
 			}
+			if sub.Type != SubscriptionTypePaid && !allowFreeSubscription {
+				if notAllowedErr == nil {
+					notAllowedErr = subscriptionModelNotAllowedError(plan, strings.TrimSpace(modelName))
+				}
+				continue
+			}
 			if !plan.AllowsModel(modelName) {
 				if notAllowedErr == nil {
 					notAllowedErr = subscriptionModelNotAllowedError(plan, strings.TrimSpace(modelName))
@@ -1733,11 +1748,18 @@ func PreConsumeUserSubscription(requestId string, userId int, modelName string, 
 					if dup.Status == "refunded" {
 						return errors.New("subscription pre-consume already refunded")
 					}
-					returnValue.UserSubscriptionId = sub.Id
+					var duplicateSub UserSubscription
+					if err := tx.Where("id = ?", dup.UserSubscriptionId).First(&duplicateSub).Error; err != nil {
+						return err
+					}
+					if duplicateSub.Type != SubscriptionTypePaid && !allowFreeSubscription {
+						return subscriptionModelNotAllowedError(nil, strings.TrimSpace(modelName))
+					}
+					returnValue.UserSubscriptionId = duplicateSub.Id
 					returnValue.PreConsumed = dup.PreConsumed
-					returnValue.AmountTotal = sub.AmountTotal
-					returnValue.AmountUsedBefore = sub.AmountUsed
-					returnValue.AmountUsedAfter = sub.AmountUsed
+					returnValue.AmountTotal = duplicateSub.AmountTotal
+					returnValue.AmountUsedBefore = duplicateSub.AmountUsed
+					returnValue.AmountUsedAfter = duplicateSub.AmountUsed
 					returnValue.LimitRefs = dup.LimitRefs
 					return nil
 				}
