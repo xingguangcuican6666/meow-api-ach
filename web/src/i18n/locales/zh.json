@@ -7689,6 +7689,7 @@
     "Quota limit exceeded": "超出额度上限",
     "Temporary database error": "数据库暂时出错",
     "Quota multiplier": "额度倍率",
-    "Credited quota = paid display amount × multiplier × group ratio × discount. With the default 1, paying 1 CNY credits 1 quota; Pancake always charges USD at the current USD exchange rate.": "到账额度 = 实付展示币种金额 × 倍率 × 分组倍率 × 折扣。默认 1 时，支付 1 CNY 到账 1 额度；Pancake 始终按当前美元汇率以 USD 扣款。"
+    "Credited quota = paid display amount × multiplier × group ratio × discount. With the default 1, paying 1 CNY credits 1 quota; Pancake always charges USD at the current USD exchange rate.": "到账额度 = 实付展示币种金额 × 倍率 × 分组倍率 × 折扣。默认 1 时，支付 1 CNY 到账 1 额度；Pancake 始终按当前美元汇率以 USD 扣款。",
+    "Unit price (USD)": "单价 (USD)"
   }
 }

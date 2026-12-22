@@ -7689,6 +7689,7 @@
     "Quota limit exceeded": "Vượt quá giới hạn hạn mức",
     "Temporary database error": "Lỗi cơ sở dữ liệu tạm thời",
     "Quota multiplier": "Hệ số hạn mức",
-    "Credited quota = paid display amount × multiplier × group ratio × discount. With the default 1, paying 1 CNY credits 1 quota; Pancake always charges USD at the current USD exchange rate.": "Hạn mức được cộng = số tiền thanh toán theo đơn vị hiển thị × hệ số × tỷ lệ nhóm × giảm giá. Với mặc định 1, thanh toán 1 CNY được cộng 1 hạn mức; Pancake luôn thu bằng USD theo tỷ giá hiện tại."
+    "Credited quota = paid display amount × multiplier × group ratio × discount. With the default 1, paying 1 CNY credits 1 quota; Pancake always charges USD at the current USD exchange rate.": "Hạn mức được cộng = số tiền thanh toán theo đơn vị hiển thị × hệ số × tỷ lệ nhóm × giảm giá. Với mặc định 1, thanh toán 1 CNY được cộng 1 hạn mức; Pancake luôn thu bằng USD theo tỷ giá hiện tại.",
+    "Unit price (USD)": "Đơn giá (USD)"
   }
 }
