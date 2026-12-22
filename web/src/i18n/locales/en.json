@@ -6816,7 +6816,6 @@
     "unit": "unit",
     "Unit": "Unit",
     "Unit price (local currency / USD)": "Unit price (local currency / USD)",
-    "Unit price (USD)": "Unit price (USD)",
     "Unit price must be greater than 0": "Unit price must be greater than 0",
     "Unit price: {{field}}": "Unit price: {{field}}",
     "Units per USD": "Units per USD",
@@ -7644,9 +7643,6 @@
     "Subscription type updated": "Subscription type updated",
     "Change to free subscription": "Change to free subscription",
     "Change to paid subscription": "Change to paid subscription",
-    "Settlement currency (ISO 4217)": "Settlement currency (ISO 4217)",
-    "Currency Pancake charges in. Must be a currency supported by your Pancake merchant account. Wallet amounts priced in USD are converted with the USD exchange rate.": "Currency Pancake charges in. Must be a currency supported by your Pancake merchant account. Wallet amounts priced in USD are converted with the USD exchange rate.",
-    "Charged amount = topup amount (in USD) × unit price × group ratio × discount, then converted into the settlement currency.": "Charged amount = topup amount (in USD) × unit price × group ratio × discount, then converted into the settlement currency.",
     "Enter a valid email address": "Enter a valid email address",
     "Legal Documents": "Legal Documents",
     "Enable a template to publish a standard agreement or policy. Enter the entity name to fill in the template; your own content is shown as well.": "Enable a template to publish a standard agreement or policy. Enter the entity name to fill in the template; your own content is shown as well.",
@@ -7688,6 +7684,8 @@
     "Not allowed for this user": "Not allowed for this user",
     "User no longer exists": "User no longer exists",
     "Quota limit exceeded": "Quota limit exceeded",
-    "Temporary database error": "Temporary database error"
+    "Temporary database error": "Temporary database error",
+    "Quota multiplier": "Quota multiplier",
+    "Credited quota = paid display amount × multiplier × group ratio × discount. With the default 1, paying 1 CNY credits 1 quota; Pancake always charges USD at the current USD exchange rate.": "Credited quota = paid display amount × multiplier × group ratio × discount. With the default 1, paying 1 CNY credits 1 quota; Pancake always charges USD at the current USD exchange rate."
   }
 }

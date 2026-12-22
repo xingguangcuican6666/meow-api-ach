@@ -6816,7 +6816,6 @@
     "unit": "次",
     "Unit": "單位",
     "Unit price (local currency / USD)": "單價（本地貨幣 / USD）",
-    "Unit price (USD)": "單價 (USD)",
     "Unit price must be greater than 0": "單價必須大於 0",
     "Unit price: {{field}}": "{{field}} 單價",
     "Units per USD": "每 USD 單位數",
@@ -7688,6 +7687,8 @@
     "Not allowed for this user": "無權調整該使用者",
     "User no longer exists": "使用者不存在",
     "Quota limit exceeded": "超出額度上限",
-    "Temporary database error": "資料庫暫時出錯"
+    "Temporary database error": "資料庫暫時出錯",
+    "Quota multiplier": "額度倍率",
+    "Credited quota = paid display amount × multiplier × group ratio × discount. With the default 1, paying 1 CNY credits 1 quota; Pancake always charges USD at the current USD exchange rate.": "到帳額度 = 實付展示幣種金額 × 倍率 × 分組倍率 × 折扣。預設 1 時，支付 1 CNY 到帳 1 額度；Pancake 始終按目前美元匯率以 USD 扣款。"
   }
 }

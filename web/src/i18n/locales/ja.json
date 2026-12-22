@@ -6816,7 +6816,6 @@
     "unit": "回",
     "Unit": "単位",
     "Unit price (local currency / USD)": "単価 (現地通貨 / USD)",
-    "Unit price (USD)": "単価 (USD)",
     "Unit price must be greater than 0": "単価は 0 より大きい必要があります",
     "Unit price: {{field}}": "{{field}}の単価",
     "Units per USD": "USDあたりのユニット数",
@@ -7688,6 +7687,8 @@
     "Not allowed for this user": "このユーザーには許可されていません",
     "User no longer exists": "ユーザーは存在しません",
     "Quota limit exceeded": "クォータ上限を超えています",
-    "Temporary database error": "一時的なデータベースエラー"
+    "Temporary database error": "一時的なデータベースエラー",
+    "Quota multiplier": "クォータ倍率",
+    "Credited quota = paid display amount × multiplier × group ratio × discount. With the default 1, paying 1 CNY credits 1 quota; Pancake always charges USD at the current USD exchange rate.": "付与クォータ = 支払った表示通貨額 × 倍率 × グループ倍率 × 割引。既定値 1 では 1 CNY の支払いで 1 クォータが付与されます。Pancake は常に現在の米ドル為替レートで USD 請求します。"
   }
 }

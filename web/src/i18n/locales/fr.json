@@ -6816,7 +6816,6 @@
     "unit": "unité",
     "Unit": "Unité",
     "Unit price (local currency / USD)": "Prix unitaire (devise locale / USD)",
-    "Unit price (USD)": "Prix unitaire (USD)",
     "Unit price must be greater than 0": "Le prix unitaire doit être supérieur à 0",
     "Unit price: {{field}}": "Prix unitaire : {{field}}",
     "Units per USD": "Unités par USD",
@@ -7688,6 +7687,8 @@
     "Not allowed for this user": "Non autorisé pour cet utilisateur",
     "User no longer exists": "L'utilisateur n'existe plus",
     "Quota limit exceeded": "Limite de quota dépassée",
-    "Temporary database error": "Erreur temporaire de la base de données"
+    "Temporary database error": "Erreur temporaire de la base de données",
+    "Quota multiplier": "Multiplicateur de quota",
+    "Credited quota = paid display amount × multiplier × group ratio × discount. With the default 1, paying 1 CNY credits 1 quota; Pancake always charges USD at the current USD exchange rate.": "Quota crédité = montant payé dans la devise affichée × multiplicateur × ratio de groupe × remise. Avec 1 par défaut, payer 1 CNY crédite 1 quota ; Pancake débite toujours en USD au taux de change actuel."
   }
 }

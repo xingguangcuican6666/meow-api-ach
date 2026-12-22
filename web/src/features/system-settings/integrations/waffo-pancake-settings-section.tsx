@@ -41,9 +41,7 @@ export type WaffoPancakeSettingsValues = {
   WaffoPancakeMerchantID: string
   WaffoPancakePrivateKey: string
   WaffoPancakeReturnURL: string
-  /** 网关结算币种（ISO 4217），决定结账页扣款币种 */
-  WaffoPancakeCurrency: string
-  /** 标价系数（以 USD 计价），最终扣款 = USD 标价 × 系数 → 结算币种 */
+  /** 额度倍率：1 个展示币种金额到账多少额度，默认 1 即 1 CNY = 1 额度 */
   WaffoPancakeUnitPrice: number
 }
 
@@ -295,7 +293,6 @@ export function WaffoPancakeSettingsSection({
         merchantID,
         privateKey,
         returnURL: trimmedReturn,
-        currency: (values.WaffoPancakeCurrency || 'USD').trim().toUpperCase(),
       })
       if (
         body?.message === 'success' &&
@@ -455,27 +452,7 @@ export function WaffoPancakeSettingsSection({
         </div>
 
         <div className='grid gap-1.5'>
-          <Label>{t('Settlement currency (ISO 4217)')}</Label>
-          <Input
-            placeholder='USD'
-            autoComplete='off'
-            value={values.WaffoPancakeCurrency}
-            onChange={(event) =>
-              onValueChange(
-                'WaffoPancakeCurrency',
-                event.target.value.toUpperCase().replaceAll(/[^A-Z]/g, '')
-              )
-            }
-          />
-          <p className='text-muted-foreground text-xs'>
-            {t(
-              'Currency Pancake charges in. Must be a currency supported by your Pancake merchant account. Wallet amounts priced in USD are converted with the USD exchange rate.'
-            )}
-          </p>
-        </div>
-
-        <div className='grid gap-1.5'>
-          <Label>{t('Unit price (USD)')}</Label>
+          <Label>{t('Quota multiplier')}</Label>
           <Input
             type='number'
             step='0.01'
@@ -490,7 +467,7 @@ export function WaffoPancakeSettingsSection({
           />
           <p className='text-muted-foreground text-xs'>
             {t(
-              'Charged amount = topup amount (in USD) × unit price × group ratio × discount, then converted into the settlement currency.'
+              'Credited quota = paid display amount × multiplier × group ratio × discount. With the default 1, paying 1 CNY credits 1 quota; Pancake always charges USD at the current USD exchange rate.'
             )}
           </p>
         </div>

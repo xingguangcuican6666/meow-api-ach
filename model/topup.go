@@ -23,6 +23,9 @@ type TopUp struct {
 	CreateTime      int64   `json:"create_time"`
 	CompleteTime    int64   `json:"complete_time"`
 	Status          string  `json:"status"`
+	// CreditedQuota 记录下单时确定的到账额度（已含分组倍率、折扣、单价倍率等），
+	// 为空时按历史规则根据 Amount / Money 计算。
+	CreditedQuota *float64 `json:"credited_quota" gorm:"column:credited_quota"`
 }
 
 const (
@@ -55,6 +58,27 @@ func (topUp *TopUp) Insert() error {
 	var err error
 	err = DB.Create(topUp).Error
 	return err
+}
+
+// topUpCreditedQuota 返回订单应到账的额度（整数）。
+// 新订单在下单时用 CreditedQuota 固化到账额度；历史订单没有该字段时
+// 按原规则根据 Amount / Money 计算。
+func topUpCreditedQuota(topUp *TopUp) (int, error) {
+	if topUp.CreditedQuota != nil {
+		return common.WalletQuotaFromDecimalStrict(decimal.NewFromFloat(*topUp.CreditedQuota))
+	}
+	switch topUp.PaymentProvider {
+	case PaymentProviderStripe:
+		return common.WalletQuotaFromDecimalStrict(
+			decimal.NewFromFloat(topUp.Money).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
+		)
+	case PaymentProviderCreem:
+		return common.WalletQuotaFromDecimalStrict(decimal.NewFromInt(topUp.Amount))
+	default:
+		return common.WalletQuotaFromDecimalStrict(
+			decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
+		)
+	}
 }
 
 func topUpQuotaMaxCurrent(creditedQuota int) (int, error) {
@@ -479,19 +503,10 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 			return errors.New("订单状态不是待支付，无法补单")
 		}
 
-		// 计算应充值额度：
-		// - Stripe 订单：Money 代表经分组倍率换算后的美元数量，直接 * QuotaPerUnit
-		// - 其他订单（如易支付）：Amount 为美元数量，* QuotaPerUnit
+		// 计算应充值额度：优先使用下单时固化的到账额度（含分组倍率、折扣），
+		// 历史订单按原规则（Stripe 用 Money，其余用 Amount）补算。
 		var quotaErr error
-		if topUp.PaymentProvider == PaymentProviderStripe {
-			quotaToAdd, quotaErr = common.WalletQuotaFromDecimalStrict(
-				decimal.NewFromFloat(topUp.Money).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
-			)
-		} else {
-			quotaToAdd, quotaErr = common.WalletQuotaFromDecimalStrict(
-				decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
-			)
-		}
+		quotaToAdd, quotaErr = topUpCreditedQuota(topUp)
 		if quotaErr != nil || quotaToAdd <= 0 {
 			return ErrInvalidTopUpQuota
 		}
@@ -686,9 +701,7 @@ func RechargeWaffoPancake(tradeNo string) (err error) {
 			return errors.New("充值订单状态错误")
 		}
 
-		quotaToAdd, err = common.WalletQuotaFromDecimalStrict(
-			decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
-		)
+		quotaToAdd, err = topUpCreditedQuota(topUp)
 		if err != nil || quotaToAdd <= 0 {
 			return ErrInvalidTopUpQuota
 		}

@@ -177,7 +177,6 @@ const paymentSchema = z.object({
   WaffoPancakeMerchantID: z.string(),
   WaffoPancakePrivateKey: z.string(),
   WaffoPancakeReturnURL: z.string(),
-  WaffoPancakeCurrency: z.string(),
   WaffoPancakeUnitPrice: z.coerce.number().min(0),
 })
 
@@ -460,8 +459,6 @@ export function PaymentSettingsSection({
       WaffoPancakeReturnURL: removeTrailingSlash(
         values.WaffoPancakeReturnURL.trim()
       ),
-      WaffoPancakeCurrency:
-        values.WaffoPancakeCurrency.trim().toUpperCase() || 'USD',
       WaffoPancakeUnitPrice: values.WaffoPancakeUnitPrice,
     }
 
@@ -510,9 +507,6 @@ export function PaymentSettingsSection({
       WaffoPancakeReturnURL: removeTrailingSlash(
         initialRef.current.WaffoPancakeReturnURL.trim()
       ),
-      WaffoPancakeCurrency: (
-        initialRef.current.WaffoPancakeCurrency.trim() || 'USD'
-      ).toUpperCase(),
       WaffoPancakeUnitPrice: initialRef.current.WaffoPancakeUnitPrice,
     }
 
@@ -805,7 +799,6 @@ export function PaymentSettingsSection({
     WaffoPancakeMerchantID: currentFormValues.WaffoPancakeMerchantID,
     WaffoPancakePrivateKey: currentFormValues.WaffoPancakePrivateKey,
     WaffoPancakeReturnURL: currentFormValues.WaffoPancakeReturnURL,
-    WaffoPancakeCurrency: currentFormValues.WaffoPancakeCurrency,
     WaffoPancakeUnitPrice: currentFormValues.WaffoPancakeUnitPrice,
   }
 

@@ -8,10 +8,10 @@ var (
 	WaffoPancakeMerchantID string
 	WaffoPancakePrivateKey string
 	WaffoPancakeReturnURL  string
-	WaffoPancakeUnitPrice  float64 = 1.0
-	// WaffoPancakeCurrency 为网关结算币种（ISO 4217），留空按 USD 处理。
-	WaffoPancakeCurrency  string
-	WaffoPancakeMinTopUp  int = 1
+	// WaffoPancakeUnitPrice 表示「1 个展示币种金额兑换多少额度」的倍率，
+	// 默认 1 即 1 CNY（或当前展示币种）真实付款到账 1 额度。
+	WaffoPancakeUnitPrice float64 = 1.0
+	WaffoPancakeMinTopUp  int     = 1
 	WaffoPancakeStoreID   string
 	WaffoPancakeProductID string
 )

@@ -89,8 +89,7 @@ func TestGetWaffoPancakePayMoney(t *testing.T) {
 	}
 }
 
-func TestWaffoPancakeCurrencyConversion(t *testing.T) {
-	originalCurrency := setting.WaffoPancakeCurrency
+func TestWaffoPancakePricingMatchesCreditedQuota(t *testing.T) {
 	originalUnitPrice := setting.WaffoPancakeUnitPrice
 	originalExchangeRate := operation_setting.USDExchangeRate
 	originalGeneralSetting := *operation_setting.GetGeneralSetting()
@@ -99,7 +98,6 @@ func TestWaffoPancakeCurrencyConversion(t *testing.T) {
 	originalTopupGroupRatio := common.TopupGroupRatio2JSONString()
 
 	t.Cleanup(func() {
-		setting.WaffoPancakeCurrency = originalCurrency
 		setting.WaffoPancakeUnitPrice = originalUnitPrice
 		operation_setting.USDExchangeRate = originalExchangeRate
 		*operation_setting.GetGeneralSetting() = originalGeneralSetting
@@ -109,49 +107,48 @@ func TestWaffoPancakeCurrencyConversion(t *testing.T) {
 
 	setting.WaffoPancakeUnitPrice = 1
 	operation_setting.USDExchangeRate = 7.3
-	operation_setting.GetPaymentSetting().AmountDiscount = map[int]float64{}
-	require.NoError(t, common.UpdateTopupGroupRatioByJSONString(`{"default":1}`))
+	operation_setting.GetPaymentSetting().AmountDiscount = map[int]float64{100: 0.9}
+	require.NoError(t, common.UpdateTopupGroupRatioByJSONString(`{"default":1,"vip":1.2}`))
 
-	t.Run("defaults to USD when unset", func(t *testing.T) {
-		setting.WaffoPancakeCurrency = ""
-		require.Equal(t, "USD", getWaffoPancakeCurrency())
-	})
-
-	t.Run("USD display charges USD amount unchanged", func(t *testing.T) {
+	t.Run("USD display charges and credits the same amount", func(t *testing.T) {
 		operation_setting.GetGeneralSetting().QuotaDisplayType = operation_setting.QuotaDisplayTypeUSD
-		operation_setting.GetGeneralSetting().CustomCurrencyExchangeRate = 1
-		setting.WaffoPancakeCurrency = "USD"
-		require.InDelta(t, 10.0, getWaffoPancakeChargeMoney(10, "default"), 0.000001)
+		require.InDelta(t, 10.0, getWaffoPancakePayMoney(10, "default"), 0.000001)
+		require.InDelta(t, 10*common.QuotaPerUnit, getWaffoPancakeCreditedQuota(10, "default").InexactFloat64(), 0.000001)
 	})
 
-	t.Run("CNY display with USD settlement converts CNY back to USD", func(t *testing.T) {
+	t.Run("CNY display charges USD at the real rate but credits CNY one to one", func(t *testing.T) {
 		operation_setting.GetGeneralSetting().QuotaDisplayType = operation_setting.QuotaDisplayTypeCNY
-		setting.WaffoPancakeCurrency = "USD"
-		// 73 CNY at 7.3 CNY/USD -> 10 USD.
-		require.InDelta(t, 10.0, getWaffoPancakeChargeMoney(73, "default"), 0.000001)
+		// 73 CNY -> 10 USD charged; 73 CNY (not 10) credited.
+		require.InDelta(t, 10.0, getWaffoPancakePayMoney(73, "default"), 0.000001)
+		require.InDelta(t, 73*common.QuotaPerUnit, getWaffoPancakeCreditedQuota(73, "default").InexactFloat64(), 0.000001)
 	})
 
-	t.Run("CNY display with CNY settlement charges CNY amount", func(t *testing.T) {
-		operation_setting.GetGeneralSetting().QuotaDisplayType = operation_setting.QuotaDisplayTypeCNY
-		setting.WaffoPancakeCurrency = "CNY"
-		// 73 CNY -> 10 USD -> 73 CNY.
-		require.InDelta(t, 73.0, getWaffoPancakeChargeMoney(73, "default"), 0.000001)
-	})
-
-	t.Run("CUSTOM display converts with custom rate then to settlement currency", func(t *testing.T) {
+	t.Run("CUSTOM display converts with the custom rate", func(t *testing.T) {
 		operation_setting.GetGeneralSetting().QuotaDisplayType = operation_setting.QuotaDisplayTypeCustom
 		operation_setting.GetGeneralSetting().CustomCurrencyExchangeRate = 2
-		setting.WaffoPancakeCurrency = "USD"
-		// 20 custom units -> 10 USD.
-		require.InDelta(t, 10.0, getWaffoPancakeChargeMoney(20, "default"), 0.000001)
-		setting.WaffoPancakeCurrency = "CNY"
-		// 10 USD -> 73 CNY.
-		require.InDelta(t, 73.0, getWaffoPancakeChargeMoney(20, "default"), 0.000001)
+		// 20 custom units -> 10 USD charged; 20 custom units credited.
+		require.InDelta(t, 10.0, getWaffoPancakePayMoney(20, "default"), 0.000001)
+		require.InDelta(t, 20*common.QuotaPerUnit, getWaffoPancakeCreditedQuota(20, "default").InexactFloat64(), 0.000001)
 	})
 
-	t.Run("charge amount formatting respects zero-decimal currencies", func(t *testing.T) {
-		require.Equal(t, "73.00", formatWaffoPancakeChargeAmount(73, "CNY"))
-		require.Equal(t, "1500", formatWaffoPancakeChargeAmount(1500, "JPY"))
-		require.Equal(t, "29.90", formatWaffoPancakeChargeAmount(29.9, "usd"))
+	t.Run("group ratio and discount scale both charge and credit", func(t *testing.T) {
+		operation_setting.GetGeneralSetting().QuotaDisplayType = operation_setting.QuotaDisplayTypeCNY
+		// vip ratio 1.2, no discount.
+		require.InDelta(t, 10*1.2, getWaffoPancakePayMoney(73, "vip"), 0.000001)
+		require.InDelta(t, 73*1.2*common.QuotaPerUnit, getWaffoPancakeCreditedQuota(73, "vip").InexactFloat64(), 0.000001)
+		// 100 CNY with 0.9 discount.
+		require.InDelta(t, 100/7.3*0.9, getWaffoPancakePayMoney(100, "default"), 0.000001)
+		require.InDelta(t, 100*0.9*common.QuotaPerUnit, getWaffoPancakeCreditedQuota(100, "default").InexactFloat64(), 0.000001)
+	})
+
+	t.Run("TOKENS display credits the converted currency amount", func(t *testing.T) {
+		operation_setting.GetGeneralSetting().QuotaDisplayType = operation_setting.QuotaDisplayTypeTokens
+		tokens := int64(common.QuotaPerUnit * 3)
+		require.InDelta(t, 3/7.3, getWaffoPancakePayMoney(tokens, "default"), 0.000001)
+		require.InDelta(t, 3*common.QuotaPerUnit, getWaffoPancakeCreditedQuota(tokens, "default").InexactFloat64(), 0.000001)
+	})
+
+	t.Run("settlement currency is always USD", func(t *testing.T) {
+		require.Equal(t, "USD", waffoPancakeSettlementCurrency)
 	})
 }

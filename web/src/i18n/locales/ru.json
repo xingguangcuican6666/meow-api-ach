@@ -6816,7 +6816,6 @@
     "unit": "ед.",
     "Unit": "Единица",
     "Unit price (local currency / USD)": "Цена за единицу (местная валюта / USD)",
-    "Unit price (USD)": "Цена за единицу (USD)",
     "Unit price must be greater than 0": "Цена за единицу должна быть больше 0",
     "Unit price: {{field}}": "Цена за единицу: {{field}}",
     "Units per USD": "Единиц за USD",
@@ -7688,6 +7687,8 @@
     "Not allowed for this user": "Недостаточно прав для этого пользователя",
     "User no longer exists": "Пользователь не существует",
     "Quota limit exceeded": "Превышен лимит квоты",
-    "Temporary database error": "Временная ошибка базы данных"
+    "Temporary database error": "Временная ошибка базы данных",
+    "Quota multiplier": "Множитель квоты",
+    "Credited quota = paid display amount × multiplier × group ratio × discount. With the default 1, paying 1 CNY credits 1 quota; Pancake always charges USD at the current USD exchange rate.": "Начисляемая квота = уплаченная сумма в отображаемой валюте × множитель × коэффициент группы × скидка. При значении по умолчанию 1 оплата 1 CNY начисляет 1 квоту; Pancake всегда списывает USD по текущему курсу."
   }
 }

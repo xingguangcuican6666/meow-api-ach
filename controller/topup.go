@@ -124,7 +124,7 @@ func GetTopUpInfo(c *gin.Context) {
 		// 各网关实际扣款币种：前端据此显示正确的币种符号（例如 Pancake 以 CNY 结算）。
 		"stripe_currency":        "USD",
 		"waffo_currency":         getWaffoCurrency(),
-		"waffo_pancake_currency": getWaffoPancakeCurrency(),
+		"waffo_pancake_currency": waffoPancakeSettlementCurrency,
 	}
 	common.ApiSuccess(c, data)
 }

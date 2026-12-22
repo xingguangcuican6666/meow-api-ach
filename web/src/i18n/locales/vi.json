@@ -6816,7 +6816,6 @@
     "unit": "đơn vị",
     "Unit": "Đơn vị",
     "Unit price (local currency / USD)": "Đơn giá (tiền tệ địa phương / USD)",
-    "Unit price (USD)": "Đơn giá (USD)",
     "Unit price must be greater than 0": "Đơn giá phải lớn hơn 0",
     "Unit price: {{field}}": "Đơn giá: {{field}}",
     "Units per USD": "Đơn vị trên USD",
@@ -7688,6 +7687,8 @@
     "Not allowed for this user": "Không được phép với người dùng này",
     "User no longer exists": "Người dùng không còn tồn tại",
     "Quota limit exceeded": "Vượt quá giới hạn hạn mức",
-    "Temporary database error": "Lỗi cơ sở dữ liệu tạm thời"
+    "Temporary database error": "Lỗi cơ sở dữ liệu tạm thời",
+    "Quota multiplier": "Hệ số hạn mức",
+    "Credited quota = paid display amount × multiplier × group ratio × discount. With the default 1, paying 1 CNY credits 1 quota; Pancake always charges USD at the current USD exchange rate.": "Hạn mức được cộng = số tiền thanh toán theo đơn vị hiển thị × hệ số × tỷ lệ nhóm × giảm giá. Với mặc định 1, thanh toán 1 CNY được cộng 1 hạn mức; Pancake luôn thu bằng USD theo tỷ giá hiện tại."
   }
 }
