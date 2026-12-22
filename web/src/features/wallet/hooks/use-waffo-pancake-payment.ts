@@ -23,6 +23,7 @@ import { toast } from 'sonner'
 import { handleServerError } from '@/lib/handle-server-error'
 
 import { requestWaffoPancakePayment, isApiSuccess } from '../api'
+import type { WaffoPancakeCurrency } from '../types'
 
 function getCheckoutUrl(data: unknown): string | null {
   if (!data || typeof data !== 'object') {
@@ -74,12 +75,13 @@ export function useWaffoPancakePayment() {
   const [processing, setProcessing] = useState(false)
 
   const processWaffoPancakePayment = useCallback(
-    async (topupAmount: number) => {
+    async (amount: string, currency: WaffoPancakeCurrency) => {
       setProcessing(true)
 
       try {
         const response = await requestWaffoPancakePayment({
-          amount: Math.floor(topupAmount),
+          amount,
+          currency,
         })
 
         if (isApiSuccess(response)) {

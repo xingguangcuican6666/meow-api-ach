@@ -47,6 +47,35 @@ interface PaymentConfirmDialogProps {
   processing: boolean
   discountRate?: number
   usdExchangeRate?: number
+  waffoPancakeAmount?: string
+  waffoPancakeCurrency?: string
+}
+
+function PaymentAmountDisplay({
+  calculating,
+  paymentAmount,
+  hasDiscount,
+  originalAmount,
+}: {
+  calculating: boolean
+  paymentAmount: number
+  hasDiscount: boolean
+  originalAmount: number
+}) {
+  if (calculating) {
+    return <Skeleton className='h-6 w-24' />
+  }
+
+  return (
+    <div className='flex items-baseline gap-2'>
+      <span className='text-2xl font-semibold'>{formatCurrency(paymentAmount)}</span>
+      {hasDiscount && (
+        <span className='text-muted-foreground text-sm line-through'>
+          {formatCurrency(originalAmount)}
+        </span>
+      )}
+    </div>
+  )
 }
 
 export function PaymentConfirmDialog({
@@ -60,9 +89,12 @@ export function PaymentConfirmDialog({
   processing,
   discountRate = DEFAULT_DISCOUNT_RATE,
   usdExchangeRate = 1,
+  waffoPancakeAmount,
+  waffoPancakeCurrency,
 }: PaymentConfirmDialogProps) {
   const { t } = useTranslation()
-  const hasDiscount = discountRate > 0 && discountRate < 1 && paymentAmount > 0
+  const isWaffoPancakePayment = !!waffoPancakeAmount && !!waffoPancakeCurrency
+  const hasDiscount = !isWaffoPancakePayment && discountRate > 0 && discountRate < 1 && paymentAmount > 0
   const originalAmount = hasDiscount ? paymentAmount / discountRate : 0
   const discountAmount = hasDiscount ? originalAmount - paymentAmount : 0
 
@@ -79,36 +111,36 @@ export function PaymentConfirmDialog({
         </AlertDialogHeader>
 
         <div className='space-y-3 py-3 sm:space-y-4 sm:py-4'>
-          <div className='flex items-center justify-between'>
-            <span className='text-muted-foreground text-sm'>
-              {t('Topup Amount')}
-            </span>
-            <span className='text-lg font-semibold'>
-              {formatLocalCurrencyAmount(topupAmount * usdExchangeRate, {
-                digitsLarge: 2,
-                digitsSmall: 2,
-                abbreviate: false,
-              })}
-            </span>
-          </div>
+          {!isWaffoPancakePayment && (
+            <div className='flex items-center justify-between'>
+              <span className='text-muted-foreground text-sm'>
+                {t('Topup Amount')}
+              </span>
+              <span className='text-lg font-semibold'>
+                {formatLocalCurrencyAmount(topupAmount * usdExchangeRate, {
+                  digitsLarge: 2,
+                  digitsSmall: 2,
+                  abbreviate: false,
+                })}
+              </span>
+            </div>
+          )}
 
           <div className='flex items-center justify-between'>
             <span className='text-muted-foreground text-sm'>
-              {t('You Pay')}
+              {isWaffoPancakePayment ? t('Payment amount') : t('You Pay')}
             </span>
-            {calculating ? (
-              <Skeleton className='h-6 w-24' />
+            {isWaffoPancakePayment ? (
+              <span className='text-2xl font-semibold'>
+                {waffoPancakeAmount} {waffoPancakeCurrency}
+              </span>
             ) : (
-              <div className='flex items-baseline gap-2'>
-                <span className='text-2xl font-semibold'>
-                  {formatCurrency(paymentAmount)}
-                </span>
-                {hasDiscount && (
-                  <span className='text-muted-foreground text-sm line-through'>
-                    {formatCurrency(originalAmount)}
-                  </span>
-                )}
-              </div>
+              <PaymentAmountDisplay
+                calculating={calculating}
+                paymentAmount={paymentAmount}
+                hasDiscount={hasDiscount}
+                originalAmount={originalAmount}
+              />
             )}
           </div>
 

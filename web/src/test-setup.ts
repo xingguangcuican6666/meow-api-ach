@@ -103,6 +103,35 @@ Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
   value: () => undefined,
 })
 
+// animate-ui detects SVG animation targets with this browser API, which jsdom
+// does not provide. A type-only class is enough for those runtime checks.
+if (!('SVGGeometryElement' in globalThis)) {
+  Object.defineProperty(globalThis, 'SVGGeometryElement', {
+    configurable: true,
+    value: class SVGGeometryElementMock extends SVGElement {},
+  })
+}
+
+if (!Element.prototype.getAnimations) {
+  Object.defineProperty(Element.prototype, 'getAnimations', {
+    configurable: true,
+    value: () => [],
+  })
+}
+
+if (!Element.prototype.animate) {
+  Object.defineProperty(Element.prototype, 'animate', {
+    configurable: true,
+    value: () => ({
+      cancel: () => undefined,
+      effect: { getComputedTiming: () => ({ endTime: 0 }) },
+      finished: Promise.resolve(),
+      playState: 'finished',
+      currentTime: 0,
+    }),
+  })
+}
+
 // Node.js 25+ defines `localStorage`/`sessionStorage` accessors on the global
 // object that resolve to `undefined` unless `--localstorage-file` is set, and
 // vitest's jsdom environment does not replace globals that already exist.

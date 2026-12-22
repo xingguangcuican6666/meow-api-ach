@@ -21,10 +21,40 @@ import { describe, expect, test } from 'vitest'
 import { PAYMENT_TYPES } from '../constants'
 import {
   dispatchSelectedPayment,
+  getWaffoPancakeMinimum,
+  isValidWaffoPancakeAmount,
   isStripePayment,
   isWaffoPayment,
   isWaffoPancakePayment,
 } from './payment'
+
+describe('Waffo Pancake currency constraints', () => {
+  test.each([
+    ['USD', '1'],
+    ['CNY', '1'],
+    ['JPY', '100'],
+    ['HKD', '8'],
+    ['EUR', '1'],
+    ['GBP', '1'],
+  ] as const)(
+    'uses the %s minimum when no server override exists',
+    (currency, minimum) => {
+      expect(getWaffoPancakeMinimum(currency)).toBe(minimum)
+    }
+  )
+
+  test('uses the server minimum override for display and validation', () => {
+    expect(getWaffoPancakeMinimum('HKD', { HKD: '9' })).toBe('9')
+    expect(isValidWaffoPancakeAmount('8', 'HKD', '9')).toBe(false)
+    expect(isValidWaffoPancakeAmount('9', 'HKD', '9')).toBe(true)
+  })
+
+  test('rejects non-integer JPY and more than two decimals for other currencies', () => {
+    expect(isValidWaffoPancakeAmount('100.5', 'JPY', '100')).toBe(false)
+    expect(isValidWaffoPancakeAmount('1.001', 'USD', '1')).toBe(false)
+    expect(isValidWaffoPancakeAmount('1.01', 'USD', '1')).toBe(true)
+  })
+})
 
 describe('payment type classification', () => {
   test('keeps Waffo and Waffo Pancake on their dedicated flows', () => {
@@ -61,6 +91,47 @@ describe('payment dispatch', () => {
 
     expect(success).toBe(true)
     expect(calls).toEqual(['waffo:120:3'])
+  })
+
+  test('submits the selected Pancake amount and currency', async () => {
+    const calls: string[] = []
+    const success = await dispatchSelectedPayment(
+      { name: 'Waffo Pancake', type: PAYMENT_TYPES.WAFFO_PANCAKE },
+      0,
+      null,
+      {
+        regular: async () => false,
+        waffo: async () => false,
+        waffoPancake: async (amount, currency) => {
+          calls.push(`${amount}:${currency}`)
+          return true
+        },
+      },
+      { amount: '100', currency: 'JPY' }
+    )
+
+    expect(success).toBe(true)
+    expect(calls).toEqual(['100:JPY'])
+  })
+
+  test('does not submit Pancake checkout without a currency quote selection', async () => {
+    let called = false
+    const success = await dispatchSelectedPayment(
+      { name: 'Waffo Pancake', type: PAYMENT_TYPES.WAFFO_PANCAKE },
+      0,
+      null,
+      {
+        regular: async () => false,
+        waffo: async () => false,
+        waffoPancake: async () => {
+          called = true
+          return true
+        },
+      }
+    )
+
+    expect(success).toBe(false)
+    expect(called).toBe(false)
   })
 
   test('does not create a Waffo order without a selected method index', async () => {

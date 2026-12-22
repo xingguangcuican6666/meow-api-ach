@@ -26,6 +26,13 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { IconBadge } from '@/components/ui/icon-badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TitledCard } from '@/components/ui/titled-card'
 import {
@@ -37,11 +44,14 @@ import {
 import { formatNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
+import { PAYMENT_TYPES } from '../constants'
 import {
+  WAFFO_PANCAKE_CURRENCIES,
   formatCurrency,
   getDiscountLabel,
   getPaymentIcon,
   getMinTopupAmount,
+  getWaffoPancakeMinimum,
   calculatePresetPricing,
 } from '../lib'
 import type {
@@ -50,6 +60,7 @@ import type {
   TopupInfo,
   CreemProduct,
   WaffoPayMethod,
+  WaffoPancakeCurrency,
 } from '../types'
 import { CreemProductsSection } from './creem-products-section'
 
@@ -81,6 +92,13 @@ interface RechargeFormCardProps {
   waffoMinTopup?: number
   onWaffoMethodSelect?: (method: WaffoPayMethod, index: number) => void
   enableWaffoPancakeTopup?: boolean
+  waffoPancakeCurrency?: WaffoPancakeCurrency
+  onWaffoPancakeCurrencyChange?: (currency: WaffoPancakeCurrency) => void
+  waffoPancakeAmount?: string
+  onWaffoPancakeAmountChange?: (amount: string) => void
+  onWaffoPancakePay?: () => void
+  waffoPancakeQuota?: number | null
+  waffoPancakeQuotaPerUnit?: number
 }
 
 export function RechargeFormCard({
@@ -111,6 +129,13 @@ export function RechargeFormCard({
   waffoMinTopup,
   onWaffoMethodSelect,
   enableWaffoPancakeTopup,
+  waffoPancakeCurrency = 'USD',
+  onWaffoPancakeCurrencyChange,
+  waffoPancakeAmount = '',
+  onWaffoPancakeAmountChange,
+  onWaffoPancakePay,
+  waffoPancakeQuota,
+  waffoPancakeQuotaPerUnit = 500000,
 }: RechargeFormCardProps) {
   const { t } = useTranslation()
   const [localAmount, setLocalAmount] = useState(topupAmount.toString())
@@ -130,14 +155,28 @@ export function RechargeFormCard({
     }
   }
 
+  const waffoPancakeMinimum = getWaffoPancakeMinimum(
+    waffoPancakeCurrency,
+    topupInfo?.waffo_pancake_minima
+  )
+  const waffoPancakePaymentLoading = paymentLoading === 'waffo_pancake'
+  const waffoPancakeAmountValid =
+    Number.isFinite(Number(waffoPancakeAmount)) &&
+    Number(waffoPancakeAmount) >= Number(waffoPancakeMinimum) &&
+    (waffoPancakeCurrency === 'JPY'
+      ? /^\d+$/.test(waffoPancakeAmount)
+      : /^\d+(?:\.\d{1,2})?$/.test(waffoPancakeAmount))
   const hasConfigurableTopup =
     topupInfo?.enable_online_topup ||
     topupInfo?.enable_stripe_topup ||
-    enableWaffoTopup ||
-    enableWaffoPancakeTopup
-  const hasAnyTopup = hasConfigurableTopup || enableCreemTopup
+    enableWaffoTopup
+  const standardPaymentMethods = topupInfo?.pay_methods?.filter(
+    (method) => method.type !== PAYMENT_TYPES.WAFFO_PANCAKE
+  )
+  const hasAnyTopup =
+    hasConfigurableTopup || enableCreemTopup || enableWaffoPancakeTopup
   const hasStandardPaymentMethods =
-    Array.isArray(topupInfo?.pay_methods) && topupInfo.pay_methods.length > 0
+    Array.isArray(standardPaymentMethods) && standardPaymentMethods.length > 0
   const hasWaffoPaymentMethods =
     Array.isArray(waffoPayMethods) && waffoPayMethods.length > 0
   const minTopup = getMinTopupAmount(topupInfo)
@@ -219,6 +258,87 @@ export function RechargeFormCard({
       {/* Online Topup Section */}
       {hasAnyTopup ? (
         <div className='space-y-4 sm:space-y-6'>
+          {enableWaffoPancakeTopup &&
+            onWaffoPancakeCurrencyChange &&
+            onWaffoPancakeAmountChange &&
+            onWaffoPancakePay && (
+              <div className='space-y-2.5 rounded-lg border p-3 sm:space-y-3 sm:p-4'>
+                <Label
+                  htmlFor='waffo-pancake-amount'
+                  className='text-muted-foreground text-xs font-medium tracking-wider uppercase'
+                >
+                  {t('Waffo Pancake Payment')}
+                </Label>
+                <div className='grid grid-cols-[minmax(0,1fr)_minmax(116px,0.65fr)] gap-2'>
+                  <Input
+                    id='waffo-pancake-amount'
+                    type='number'
+                    min={waffoPancakeMinimum}
+                    step={waffoPancakeCurrency === 'JPY' ? '1' : '0.01'}
+                    value={waffoPancakeAmount}
+                    onChange={(event) =>
+                      onWaffoPancakeAmountChange(event.target.value)
+                    }
+                    aria-label={t('Waffo Pancake payment amount')}
+                  />
+                  <Select
+                    value={waffoPancakeCurrency}
+                    onValueChange={(value) => {
+                      if (value) {
+                        onWaffoPancakeCurrencyChange(
+                          value as WaffoPancakeCurrency
+                        )
+                      }
+                    }}
+                  >
+                    <SelectTrigger
+                      aria-label={t('Payment currency')}
+                      className='h-10 w-full'
+                    >
+                      <SelectValue>{waffoPancakeCurrency}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {WAFFO_PANCAKE_CURRENCIES.map((currencyCode) => (
+                        <SelectItem key={currencyCode} value={currencyCode}>
+                          {currencyCode}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <p className='text-muted-foreground text-xs'>
+                  {t('Minimum payment: {{amount}} {{currency}}', {
+                    amount: waffoPancakeMinimum,
+                    currency: waffoPancakeCurrency,
+                  })}
+                </p>
+                {waffoPancakeQuota !== null &&
+                  waffoPancakeQuota !== undefined && (
+                    <p className='text-sm font-medium'>
+                      {t('Estimated wallet credit: {{amount}}', {
+                        amount: formatNumber(
+                          waffoPancakeQuota / waffoPancakeQuotaPerUnit
+                        ),
+                      })}
+                    </p>
+                  )}
+                <Button
+                  type='button'
+                  className='w-full sm:w-auto'
+                  disabled={
+                    !!paymentLoading ||
+                    !waffoPancakeAmountValid ||
+                    waffoPancakeQuota == null
+                  }
+                  onClick={onWaffoPancakePay}
+                >
+                  {waffoPancakePaymentLoading && (
+                    <Loader2 className='mr-2 h-4 w-4 animate-spin' />
+                  )}
+                  {t('Continue to payment')}
+                </Button>
+              </div>
+            )}
           {hasConfigurableTopup && (
             <>
               {presetAmounts.length > 0 && (
@@ -319,7 +439,7 @@ export function RechargeFormCard({
                 </Label>
                 {hasStandardPaymentMethods ? (
                   <div className='grid grid-cols-2 gap-1.5 sm:gap-3 lg:grid-cols-3'>
-                    {topupInfo?.pay_methods?.map((method) => {
+                    {standardPaymentMethods?.map((method) => {
                       const minTopup = Math.max(
                         method.min_topup || 0,
                         getMinTopupAmount(topupInfo)

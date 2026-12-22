@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -101,6 +102,60 @@ func TestRechargeWaffoPancake_RejectsMismatchedPaymentMethod(t *testing.T) {
 	require.NotNil(t, topUp)
 	assert.Equal(t, common.TopUpStatusPending, topUp.Status)
 	assert.Equal(t, 0, getUserQuotaForPaymentGuardTest(t, 101))
+}
+
+func TestRechargeWaffoPancakeCreditsStoredFrozenQuotaAndRecordsActualPayment(t *testing.T) {
+	truncateTables(t)
+
+	originalQuotaPerUnit := common.QuotaPerUnit
+	common.QuotaPerUnit = 1000
+	t.Cleanup(func() { common.QuotaPerUnit = originalQuotaPerUnit })
+
+	user := insertUserForPaymentGuardTest(t, 103, 0)
+	tradeNo := "WAFFO_PANCAKE_C2-USD-1-7.3-123-test"
+	topUp := &TopUp{
+		UserId:          user.Id,
+		Amount:          730,
+		Money:           1,
+		TradeNo:         tradeNo,
+		PaymentMethod:   PaymentMethodWaffoPancake,
+		PaymentProvider: PaymentProviderWaffoPancake,
+		Status:          common.TopUpStatusPending,
+		CreateTime:      time.Now().Unix(),
+	}
+	require.NoError(t, topUp.Insert())
+
+	require.NoError(t, RechargeWaffoPancake(tradeNo, WaffoPancakeVerifiedPayment{
+		Amount: decimal.NewFromFloat(1.25),
+	}))
+	assert.Equal(t, 730, getUserQuotaForPaymentGuardTest(t, user.Id))
+
+	reloaded := GetTopUpByTradeNo(tradeNo)
+	require.NotNil(t, reloaded)
+	assert.Equal(t, common.TopUpStatusSuccess, reloaded.Status)
+	assert.Equal(t, float64(1.25), reloaded.Money)
+
+	require.NoError(t, RechargeWaffoPancake(tradeNo, WaffoPancakeVerifiedPayment{
+		Amount: decimal.NewFromFloat(1.25),
+	}))
+	assert.Equal(t, 730, getUserQuotaForPaymentGuardTest(t, user.Id))
+}
+
+func TestManualCompleteTopUpRejectsCurrencyBasedWaffoPancakeOrders(t *testing.T) {
+	truncateTables(t)
+
+	insertUserForPaymentGuardTest(t, 102, 0)
+	insertTopUpForPaymentGuardTest(
+		t,
+		"WAFFO_PANCAKE_C2-USD-1-7.3-123-test",
+		102,
+		PaymentProviderWaffoPancake,
+	)
+
+	err := ManualCompleteTopUp("WAFFO_PANCAKE_C2-USD-1-7.3-123-test", "127.0.0.1")
+	require.ErrorIs(t, err, ErrWaffoPancakeVerifiedPaymentRequired)
+	assert.Equal(t, common.TopUpStatusPending, getTopUpStatusForPaymentGuardTest(t, "WAFFO_PANCAKE_C2-USD-1-7.3-123-test"))
+	assert.Zero(t, getUserQuotaForPaymentGuardTest(t, 102))
 }
 
 func TestUpdatePendingTopUpStatus_RejectsMismatchedPaymentProvider(t *testing.T) {

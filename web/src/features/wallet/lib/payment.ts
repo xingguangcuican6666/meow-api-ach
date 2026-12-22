@@ -22,7 +22,52 @@ import {
   DEFAULT_PAYMENT_TYPE,
   DEFAULT_MIN_TOPUP,
 } from '../constants'
-import type { PaymentMethod, PresetAmount, TopupInfo } from '../types'
+import type {
+  PaymentMethod,
+  PresetAmount,
+  TopupInfo,
+  WaffoPancakeCurrency,
+} from '../types'
+
+export const WAFFO_PANCAKE_CURRENCIES: readonly WaffoPancakeCurrency[] = [
+  'USD',
+  'CNY',
+  'JPY',
+  'HKD',
+  'EUR',
+  'GBP',
+]
+
+const WAFFO_PANCAKE_MINIMUMS: Record<WaffoPancakeCurrency, string> = {
+  USD: '1',
+  CNY: '1',
+  JPY: '100',
+  HKD: '8',
+  EUR: '1',
+  GBP: '1',
+}
+
+export function getWaffoPancakeMinimum(
+  currency: WaffoPancakeCurrency,
+  configuredMinimums?: Partial<Record<WaffoPancakeCurrency, string>>
+): string {
+  return configuredMinimums?.[currency] ?? WAFFO_PANCAKE_MINIMUMS[currency]
+}
+
+export function isValidWaffoPancakeAmount(
+  amount: string,
+  currency: WaffoPancakeCurrency,
+  minimum: string
+): boolean {
+  const precision = currency === 'JPY' ? 0 : 2
+  const pattern = precision === 0 ? /^\d+$/ : /^\d+(?:\.\d{1,2})?$/
+  const numericAmount = Number(amount)
+  return (
+    pattern.test(amount) &&
+    Number.isFinite(numericAmount) &&
+    numericAmount >= Number(minimum)
+  )
+}
 
 // ============================================================================
 // Payment Processing Functions
@@ -96,14 +141,21 @@ export function isWaffoPancakePayment(paymentType: string): boolean {
 export interface PaymentProcessors {
   regular: (topupAmount: number, paymentType: string) => Promise<boolean>
   waffo: (topupAmount: number, payMethodIndex: number) => Promise<boolean>
-  waffoPancake: (topupAmount: number) => Promise<boolean>
+  waffoPancake: (
+    amount: string,
+    currency: WaffoPancakeCurrency
+  ) => Promise<boolean>
 }
 
 export async function dispatchSelectedPayment(
   paymentMethod: PaymentMethod,
   topupAmount: number,
   waffoMethodIndex: number | null,
-  processors: PaymentProcessors
+  processors: PaymentProcessors,
+  waffoPancakePayment?: {
+    amount: string
+    currency: WaffoPancakeCurrency
+  }
 ): Promise<boolean> {
   if (isWaffoPayment(paymentMethod.type)) {
     if (waffoMethodIndex === null) {
@@ -113,7 +165,11 @@ export async function dispatchSelectedPayment(
   }
 
   if (isWaffoPancakePayment(paymentMethod.type)) {
-    return processors.waffoPancake(topupAmount)
+    if (!waffoPancakePayment) return false
+    return processors.waffoPancake(
+      waffoPancakePayment.amount,
+      waffoPancakePayment.currency
+    )
   }
 
   return processors.regular(topupAmount, paymentMethod.type)

@@ -118,6 +118,13 @@ func GetTopUpInfo(c *gin.Context) {
 		"stripe_min_topup":        setting.StripeMinTopUp,
 		"waffo_min_topup":         setting.WaffoMinTopUp,
 		"waffo_pancake_min_topup": setting.WaffoPancakeMinTopUp,
+		"waffo_pancake_minima": func() map[string]string {
+			minima := make(map[string]string, len(service.WaffoPancakeCurrencyMinimums))
+			for currency, minimum := range service.WaffoPancakeCurrencyMinimums {
+				minima[currency] = minimum.String()
+			}
+			return minima
+		}(),
 		"amount_options":          operation_setting.GetPaymentSetting().AmountOptions,
 		"discount":                operation_setting.GetPaymentSetting().AmountDiscount,
 		"topup_link":              common.TopUpLink,

@@ -37,10 +37,6 @@ describe('payment amount routing', () => {
         calls.push(`waffo:${request.amount}`)
         return { success: true, data: '18.75' }
       },
-      waffoPancake: async () => {
-        calls.push('pancake')
-        return { success: true, data: '4' }
-      },
     })
 
     expect(amount).toBe(18.75)

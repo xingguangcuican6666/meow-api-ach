@@ -19,7 +19,29 @@ import (
 )
 
 type WaffoPancakePayRequest struct {
-	Amount int64 `json:"amount"`
+	Amount   string `json:"amount"`
+	Currency string `json:"currency"`
+	Rate     string `json:"rate,omitempty"`
+}
+
+func getWaffoPancakePayment(request WaffoPancakePayRequest, rate decimal.Decimal) (decimal.Decimal, int, error) {
+	currency := strings.ToUpper(strings.TrimSpace(request.Currency))
+	minimum, supported := service.WaffoPancakeCurrencyMinimums[currency]
+	if !supported {
+		return decimal.Zero, 0, fmt.Errorf("不支持的支付币种")
+	}
+	amount, err := decimal.NewFromString(strings.TrimSpace(request.Amount))
+	if err != nil || amount.LessThan(minimum) {
+		return decimal.Zero, 0, fmt.Errorf("支付金额不能小于 %s %s", minimum.String(), currency)
+	}
+	if amount.Round(service.WaffoPancakeCurrencyDecimals(currency)).Cmp(amount) != 0 {
+		return decimal.Zero, 0, fmt.Errorf("支付金额精度不符合 %s 规则", currency)
+	}
+	quota, err := service.WaffoPancakeQuotaFromPayment(amount, rate)
+	if err != nil || quota <= 0 {
+		return decimal.Zero, 0, fmt.Errorf("支付金额无效或额度超出范围")
+	}
+	return amount, quota, nil
 }
 
 func RequestWaffoPancakeAmount(c *gin.Context) {
@@ -28,29 +50,28 @@ func RequestWaffoPancakeAmount(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "参数错误"})
 		return
 	}
-
-	if req.Amount < int64(setting.WaffoPancakeMinTopUp) {
-		c.JSON(http.StatusOK, gin.H{"message": "error", "data": fmt.Sprintf("充值数量不能小于 %d", setting.WaffoPancakeMinTopUp)})
-		return
-	}
-	id := c.GetInt("id")
-	if rejectInvalidTopUpQuota(c, id, req.Amount) {
-		return
-	}
-
-	group, err := model.GetUserGroup(id, true)
+	rate, err := service.WaffoPancakeCurrencyRate(c.Request.Context(), req.Currency)
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "获取用户分组失败"})
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "暂时无法获取汇率，请稍后重试"})
 		return
 	}
-
-	payMoney := getWaffoPancakePayMoney(req.Amount, group)
-	if payMoney <= 0.01 {
-		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "充值金额过低"})
+	amount, quota, err := getWaffoPancakePayment(req, rate)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": err.Error()})
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{"message": "success", "data": fmt.Sprintf("%.2f", payMoney)})
+	if rejectInvalidCreditedQuota(c, c.GetInt("id"), decimal.NewFromInt(int64(quota))) {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"message": "success",
+		"data": gin.H{
+			"amount":   amount.StringFixed(service.WaffoPancakeCurrencyDecimals(req.Currency)),
+			"currency": strings.ToUpper(strings.TrimSpace(req.Currency)),
+			"quota":    quota,
+			"rate":     rate.String(),
+		},
+	})
 }
 
 func getWaffoPancakePayMoney(amount int64, group string) float64 {
@@ -350,12 +371,19 @@ func RequestWaffoPancakePay(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "参数错误"})
 		return
 	}
-	if req.Amount < int64(setting.WaffoPancakeMinTopUp) {
-		c.JSON(http.StatusOK, gin.H{"message": "error", "data": fmt.Sprintf("充值数量不能小于 %d", setting.WaffoPancakeMinTopUp)})
+	currency := strings.ToUpper(strings.TrimSpace(req.Currency))
+	rate, err := service.WaffoPancakeCurrencyRate(c.Request.Context(), currency)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "暂时无法获取汇率，请稍后重试"})
+		return
+	}
+	amount, quotaUnits, err := getWaffoPancakePayment(req, rate)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": err.Error()})
 		return
 	}
 	id := c.GetInt("id")
-	if rejectInvalidTopUpQuota(c, id, req.Amount) {
+	if rejectInvalidCreditedQuota(c, id, decimal.NewFromInt(int64(quotaUnits))) {
 		return
 	}
 
@@ -365,23 +393,11 @@ func RequestWaffoPancakePay(c *gin.Context) {
 		return
 	}
 
-	group, err := model.GetUserGroup(id, true)
-	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "获取用户分组失败"})
-		return
-	}
-
-	payMoney := getWaffoPancakePayMoney(req.Amount, group)
-	if payMoney < 0.01 {
-		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "充值金额过低"})
-		return
-	}
-
-	tradeNo := fmt.Sprintf("WAFFO_PANCAKE-%d-%d-%s", id, time.Now().UnixMilli(), randstr.String(6))
+	tradeNo := service.NewWaffoPancakeTradeNo(currency, amount, rate, time.Now().UnixMilli(), randstr.String(6))
 	topUp := &model.TopUp{
 		UserId:          id,
-		Amount:          normalizeWaffoPancakeTopUpAmount(req.Amount),
-		Money:           payMoney,
+		Amount:          int64(quotaUnits),
+		Money:           amount.InexactFloat64(),
 		TradeNo:         tradeNo,
 		PaymentMethod:   model.PaymentMethodWaffoPancake,
 		PaymentProvider: model.PaymentProviderWaffoPancake,
@@ -389,7 +405,7 @@ func RequestWaffoPancakePay(c *gin.Context) {
 		Status:          common.TopUpStatusPending,
 	}
 	if err := topUp.Insert(); err != nil {
-		logger.LogError(c.Request.Context(), fmt.Sprintf("Waffo Pancake 创建充值订单失败 user_id=%d trade_no=%s amount=%d error=%q", id, tradeNo, req.Amount, err.Error()))
+		logger.LogError(c.Request.Context(), fmt.Sprintf("Waffo Pancake 创建充值订单失败 user_id=%d trade_no=%s amount=%s currency=%s error=%q", id, tradeNo, amount, currency, err.Error()))
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "创建订单失败"})
 		return
 	}
@@ -397,9 +413,10 @@ func RequestWaffoPancakePay(c *gin.Context) {
 	expiresInSeconds := 45 * 60
 	session, err := service.CreateWaffoPancakeCheckoutSession(c.Request.Context(), &service.WaffoPancakeCreateSessionParams{
 		ProductID:     setting.WaffoPancakeProductID,
+		Currency:      currency,
 		BuyerIdentity: getWaffoPancakeBuyerIdentity(user),
 		PriceSnapshot: &service.WaffoPancakePriceSnapshot{
-			Amount:      formatWaffoPancakeAmount(payMoney),
+			Amount:      amount.StringFixed(service.WaffoPancakeCurrencyDecimals(currency)),
 			TaxCategory: "saas",
 		},
 		BuyerEmail:              getWaffoPancakeBuyerEmail(user),
@@ -413,7 +430,7 @@ func RequestWaffoPancakePay(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "拉起支付失败"})
 		return
 	}
-	logger.LogInfo(c.Request.Context(), fmt.Sprintf("Waffo Pancake 充值订单创建成功 user_id=%d trade_no=%s session_id=%s amount=%d money=%.2f", id, tradeNo, session.SessionID, req.Amount, payMoney))
+	logger.LogInfo(c.Request.Context(), fmt.Sprintf("Waffo Pancake 充值订单创建成功 user_id=%d trade_no=%s session_id=%s amount=%s currency=%s quota=%d", id, tradeNo, session.SessionID, amount.String(), currency, quotaUnits))
 
 	c.JSON(http.StatusOK, gin.H{
 		"message": "success",
@@ -424,6 +441,9 @@ func RequestWaffoPancakePay(c *gin.Context) {
 			"order_id":         tradeNo,
 			"token":            session.Token,
 			"token_expires_at": session.TokenExpiresAt,
+			"currency":         currency,
+			"amount":           amount.StringFixed(service.WaffoPancakeCurrencyDecimals(currency)),
+			"quota":            quotaUnits,
 		},
 	})
 }
@@ -523,8 +543,22 @@ func WaffoPancakeWebhook(c *gin.Context) {
 	LockOrder(tradeNo)
 	defer UnlockOrder(tradeNo)
 
-	if err := model.RechargeWaffoPancake(tradeNo); err != nil {
-		logger.LogError(c.Request.Context(), fmt.Sprintf("Waffo Pancake 充值处理失败 trade_no=%s event_id=%s order_id=%s client_ip=%s error=%q", tradeNo, event.ID, event.Data.OrderID, c.ClientIP(), err.Error()))
+	paid, isCurrencyOrder, settlementErr := service.WaffoPancakeSettlementFromWebhook(event)
+	if settlementErr != nil {
+		logger.LogError(c.Request.Context(), fmt.Sprintf("Waffo Pancake webhook 金额校验失败 trade_no=%s event_id=%s error=%q", tradeNo, event.ID, settlementErr.Error()))
+		c.String(http.StatusOK, "OK")
+		return
+	}
+	var rechargeErr error
+	if isCurrencyOrder {
+		// RechargeWaffoPancake loads the persisted integer quota from the
+		// verified local order, preserving the checkout-time quote.
+		rechargeErr = model.RechargeWaffoPancake(tradeNo, model.WaffoPancakeVerifiedPayment{Amount: paid})
+	} else {
+		rechargeErr = model.RechargeWaffoPancake(tradeNo)
+	}
+	if rechargeErr != nil {
+		logger.LogError(c.Request.Context(), fmt.Sprintf("Waffo Pancake 充值处理失败 trade_no=%s event_id=%s order_id=%s client_ip=%s error=%q", tradeNo, event.ID, event.Data.OrderID, c.ClientIP(), rechargeErr.Error()))
 		c.String(http.StatusInternalServerError, "retry")
 		return
 	}

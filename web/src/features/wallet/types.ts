@@ -150,6 +150,8 @@ export interface TopupInfo {
   enable_waffo_pancake_topup?: boolean
   /** Minimum topup amount for Waffo Pancake */
   waffo_pancake_min_topup?: number
+  /** Minimum payment amounts by Pancake checkout currency */
+  waffo_pancake_minima?: Partial<Record<WaffoPancakeCurrency, string>>
   /** Whether redemption code usage is enabled */
   enable_redemption?: boolean
   /** Whether compliance confirmation has been completed */
@@ -199,10 +201,25 @@ export interface WaffoPaymentRequest {
 /**
  * Waffo Pancake payment request parameters
  */
+export type WaffoPancakeCurrency = 'USD' | 'CNY' | 'JPY' | 'HKD' | 'EUR' | 'GBP'
+
 export interface WaffoPancakePaymentRequest {
-  /** Topup amount */
-  amount: number
+  /** Payment amount in the selected currency. */
+  amount: string
+  currency: WaffoPancakeCurrency
 }
+
+export interface WaffoPancakeQuoteRequest {
+  amount: string
+  currency: WaffoPancakeCurrency
+}
+
+export type WaffoPancakeQuoteResponse = ApiResponse<{
+  amount: string
+  currency: WaffoPancakeCurrency
+  quota: number
+  rate: string
+}>
 
 /**
  * Amount calculation request

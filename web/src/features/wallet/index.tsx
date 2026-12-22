@@ -24,6 +24,7 @@ import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { getSelf } from '@/lib/api'
 
+import { isApiSuccess, calculateWaffoPancakeAmount } from './api'
 import { AffiliateRewardsCard } from './components/affiliate-rewards-card'
 import { BillingHistoryDialog } from './components/dialogs/billing-history-dialog'
 import { CreemConfirmDialog } from './components/dialogs/creem-confirm-dialog'
@@ -46,6 +47,7 @@ import {
 import {
   getDefaultPaymentType,
   getMinTopupAmount,
+  getWaffoPancakeMinimum,
   dispatchSelectedPayment,
 } from './lib'
 import type {
@@ -54,6 +56,7 @@ import type {
   PresetAmount,
   CreemProduct,
   WaffoPayMethod,
+  WaffoPancakeCurrency,
 } from './types'
 
 interface WalletProps {
@@ -80,6 +83,12 @@ export function Wallet(props: WalletProps) {
   const [selectedCreemProduct, setSelectedCreemProduct] =
     useState<CreemProduct | null>(null)
   const [showSubscriptionPanel, setShowSubscriptionPanel] = useState(true)
+  const [waffoPancakeCurrency, setWaffoPancakeCurrency] =
+    useState<WaffoPancakeCurrency>('USD')
+  const [waffoPancakeAmount, setWaffoPancakeAmount] = useState('1.00')
+  const [waffoPancakeQuota, setWaffoPancakeQuota] = useState<number | null>(
+    null
+  )
 
   const { status } = useStatus()
   const { currency } = useSystemConfig()
@@ -109,6 +118,47 @@ export function Wallet(props: WalletProps) {
   const { processing: waffoProcessing, processWaffoPayment } = useWaffoPayment()
   const { processing: pancakeProcessing, processWaffoPancakePayment } =
     useWaffoPancakePayment()
+
+  useEffect(() => {
+    setWaffoPancakeAmount(
+      getWaffoPancakeMinimum(
+        waffoPancakeCurrency,
+        topupInfo?.waffo_pancake_minima
+      )
+    )
+  }, [topupInfo?.waffo_pancake_minima, waffoPancakeCurrency])
+
+  useEffect(() => {
+    let cancelled = false
+    if (!topupInfo?.enable_waffo_pancake_topup || !waffoPancakeAmount) {
+      setWaffoPancakeQuota(null)
+      return
+    }
+    setWaffoPancakeQuota(null)
+    const timeout = window.setTimeout(async () => {
+      try {
+        const quote = await calculateWaffoPancakeAmount({
+          amount: waffoPancakeAmount,
+          currency: waffoPancakeCurrency,
+        })
+        if (!cancelled && isApiSuccess(quote) && quote.data) {
+          setWaffoPancakeQuota(quote.data.quota)
+          return
+        }
+        if (!cancelled) setWaffoPancakeQuota(null)
+      } catch {
+        if (!cancelled) setWaffoPancakeQuota(null)
+      }
+    }, 250)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timeout)
+    }
+  }, [
+    topupInfo?.enable_waffo_pancake_topup,
+    waffoPancakeAmount,
+    waffoPancakeCurrency,
+  ])
 
   // Fetch and refresh user data
   const fetchUser = useCallback(async () => {
@@ -203,6 +253,10 @@ export function Wallet(props: WalletProps) {
         regular: processPayment,
         waffo: processWaffoPayment,
         waffoPancake: processWaffoPancakePayment,
+      },
+      {
+        amount: waffoPancakeAmount,
+        currency: waffoPancakeCurrency,
       }
     )
 
@@ -271,6 +325,25 @@ export function Wallet(props: WalletProps) {
     }
   }
 
+  const handleWaffoPancakeCurrencyChange = (
+    nextCurrency: WaffoPancakeCurrency
+  ) => {
+    setWaffoPancakeCurrency(nextCurrency)
+    setWaffoPancakeAmount(
+      getWaffoPancakeMinimum(nextCurrency, topupInfo?.waffo_pancake_minima)
+    )
+  }
+
+  const handleWaffoPancakePay = async () => {
+    setSelectedPaymentMethod(undefined)
+    setPaymentLoading('waffo_pancake')
+    try {
+      await processWaffoPancakePayment(waffoPancakeAmount, waffoPancakeCurrency)
+    } finally {
+      setPaymentLoading(null)
+    }
+  }
+
   // Get discount rate for current topup amount
   const getDiscountRate = useCallback(() => {
     return topupInfo?.discount?.[topupAmount] || DEFAULT_DISCOUNT_RATE
@@ -329,6 +402,15 @@ export function Wallet(props: WalletProps) {
                   enableWaffoPancakeTopup={
                     topupInfo?.enable_waffo_pancake_topup
                   }
+                  waffoPancakeCurrency={waffoPancakeCurrency}
+                  onWaffoPancakeCurrencyChange={
+                    handleWaffoPancakeCurrencyChange
+                  }
+                  waffoPancakeAmount={waffoPancakeAmount}
+                  onWaffoPancakeAmountChange={setWaffoPancakeAmount}
+                  onWaffoPancakePay={handleWaffoPancakePay}
+                  waffoPancakeQuota={waffoPancakeQuota}
+                  waffoPancakeQuotaPerUnit={currency?.quotaPerUnit}
                 />
               </div>
 
@@ -366,6 +448,16 @@ export function Wallet(props: WalletProps) {
         processing={processing || waffoProcessing || pancakeProcessing}
         discountRate={getDiscountRate()}
         usdExchangeRate={effectiveUsdExchangeRate}
+        waffoPancakeAmount={
+          selectedPaymentMethod?.type === PAYMENT_TYPES.WAFFO_PANCAKE
+            ? waffoPancakeAmount
+            : undefined
+        }
+        waffoPancakeCurrency={
+          selectedPaymentMethod?.type === PAYMENT_TYPES.WAFFO_PANCAKE
+            ? waffoPancakeCurrency
+            : undefined
+        }
       />
 
       <TransferDialog

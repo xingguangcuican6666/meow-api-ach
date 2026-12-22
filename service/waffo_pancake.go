@@ -7,6 +7,7 @@ import (
 
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting"
+	"github.com/shopspring/decimal"
 	pancake "github.com/waffo-com/waffo-pancake-sdk-go"
 )
 
@@ -21,6 +22,7 @@ type WaffoPancakePriceSnapshot struct {
 // OrderMerchantExternalID = our trade_no; Pancake echoes it back in webhooks.
 type WaffoPancakeCreateSessionParams struct {
 	ProductID               string
+	Currency                string
 	BuyerIdentity           string
 	PriceSnapshot           *WaffoPancakePriceSnapshot
 	BuyerEmail              string
@@ -60,8 +62,58 @@ type WaffoPancakeWebhookData struct {
 	Currency                      string
 	Amount                        string
 	TaxAmount                     string
+	ChargedAmount                 string
+	Total                         string
+	Subtotal                      string
 	ProductName                   string
 	MerchantProvidedBuyerIdentity string
+}
+
+// waffoPancakeWebhookPayload includes the newer chargedAmount field while
+// retaining the deprecated amount fallback for older webhook deliveries.
+type waffoPancakeWebhookPayload struct {
+	OrderID                       string  `json:"orderId"`
+	BuyerEmail                    string  `json:"buyerEmail"`
+	MerchantProvidedBuyerIdentity *string `json:"merchantProvidedBuyerIdentity,omitempty"`
+	OrderMerchantExternalID       *string `json:"orderMerchantExternalId,omitempty"`
+	Currency                      string  `json:"currency"`
+	Amount                        string  `json:"amount"`
+	TaxAmount                     string  `json:"taxAmount"`
+	ChargedAmount                 string  `json:"chargedAmount,omitempty"`
+	Total                         string  `json:"total,omitempty"`
+	Subtotal                      string  `json:"subtotal,omitempty"`
+	ProductName                   string  `json:"productName"`
+}
+
+const waffoPancakeCurrencyOrderPrefix = "WAFFO_PANCAKE_C2-"
+
+func NewWaffoPancakeTradeNo(currency string, amount, rate decimal.Decimal, timestamp int64, suffix string) string {
+	return fmt.Sprintf("%s%s-%s-%s-%d-%s", waffoPancakeCurrencyOrderPrefix,
+		strings.ToUpper(strings.TrimSpace(currency)), amount.String(), rate.String(), timestamp, suffix)
+}
+
+func ParseWaffoPancakeTradeNo(tradeNo string) (currency string, amount, rate decimal.Decimal, ok bool) {
+	rest, found := strings.CutPrefix(strings.TrimSpace(tradeNo), waffoPancakeCurrencyOrderPrefix)
+	if !found {
+		return "", decimal.Zero, decimal.Zero, false
+	}
+	parts := strings.Split(rest, "-")
+	if len(parts) != 5 {
+		return "", decimal.Zero, decimal.Zero, false
+	}
+	amount, err := decimal.NewFromString(parts[1])
+	if err != nil {
+		return "", decimal.Zero, decimal.Zero, false
+	}
+	rate, err = decimal.NewFromString(parts[2])
+	if err != nil || amount.LessThanOrEqual(decimal.Zero) || rate.LessThanOrEqual(decimal.Zero) {
+		return "", decimal.Zero, decimal.Zero, false
+	}
+	return parts[0], amount, rate, true
+}
+
+func IsWaffoPancakeCurrencyOrder(tradeNo string) bool {
+	return strings.HasPrefix(strings.TrimSpace(tradeNo), waffoPancakeCurrencyOrderPrefix)
 }
 
 // NormalizedEventType returns the event type or empty string for a nil event.
@@ -114,7 +166,7 @@ func CreateWaffoPancakeCheckoutSession(ctx context.Context, params *WaffoPancake
 	sdkParams := pancake.AuthenticatedCheckoutParams{
 		CreateCheckoutSessionParams: pancake.CreateCheckoutSessionParams{
 			ProductID:               params.ProductID,
-			Currency:                "USD",
+			Currency:                strings.ToUpper(strings.TrimSpace(params.Currency)),
 			BuyerEmail:              optionalString(params.BuyerEmail),
 			ExpiresInSeconds:        params.ExpiresInSeconds,
 			OrderMerchantExternalID: optionalString(params.OrderMerchantExternalID),
@@ -162,7 +214,7 @@ func WaffoPancakeBuyerIdentityFromUserID(userID int) string {
 // VerifyConfiguredWaffoPancakeWebhook verifies the signature header. The SDK
 // picks the matching test / prod public key from the payload's `mode` field.
 func VerifyConfiguredWaffoPancakeWebhook(payload string, signatureHeader string) (*WaffoPancakeWebhookEvent, error) {
-	evt, err := pancake.VerifyWebhookTyped[pancake.WebhookEventData](payload, signatureHeader, nil)
+	evt, err := pancake.VerifyWebhookTyped[waffoPancakeWebhookPayload](payload, signatureHeader, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -188,10 +240,67 @@ func VerifyConfiguredWaffoPancakeWebhook(payload string, signatureHeader string)
 			Currency:                      evt.Data.Currency,
 			Amount:                        evt.Data.Amount,
 			TaxAmount:                     evt.Data.TaxAmount,
+			ChargedAmount:                 evt.Data.ChargedAmount,
+			Total:                         evt.Data.Total,
+			Subtotal:                      evt.Data.Subtotal,
 			ProductName:                   evt.Data.ProductName,
 			MerchantProvidedBuyerIdentity: identity,
 		},
 	}, nil
+}
+
+func WaffoPancakeActualPayment(event *WaffoPancakeWebhookEvent) (string, decimal.Decimal, error) {
+	if event == nil {
+		return "", decimal.Zero, fmt.Errorf("missing webhook event")
+	}
+	tradeNo := strings.TrimSpace(event.Data.OrderMerchantExternalID)
+	if tradeNo == "" {
+		return "", decimal.Zero, fmt.Errorf("missing webhook orderMerchantExternalId")
+	}
+	currency, _, _, isCurrencyOrder := ParseWaffoPancakeTradeNo(tradeNo)
+	if !isCurrencyOrder {
+		return "", decimal.Zero, nil
+	}
+	if !strings.EqualFold(strings.TrimSpace(event.Data.Currency), currency) {
+		return "", decimal.Zero, fmt.Errorf("waffo pancake currency mismatch: expected=%s actual=%s", currency, event.Data.Currency)
+	}
+	amountText := strings.TrimSpace(event.Data.ChargedAmount)
+	if amountText == "" {
+		amountText = strings.TrimSpace(event.Data.Total)
+	}
+	if amountText == "" {
+		amountText = strings.TrimSpace(event.Data.Amount)
+	}
+	amount, err := decimal.NewFromString(amountText)
+	if err != nil || amount.LessThanOrEqual(decimal.Zero) {
+		return "", decimal.Zero, fmt.Errorf("invalid Waffo Pancake charged amount")
+	}
+	if amount.Round(WaffoPancakeCurrencyDecimals(currency)).Cmp(amount) != 0 {
+		return "", decimal.Zero, fmt.Errorf("invalid Waffo Pancake charged amount precision")
+	}
+	return currency, amount, nil
+}
+
+func WaffoPancakeSettlementFromWebhook(event *WaffoPancakeWebhookEvent) (paid decimal.Decimal, isCurrencyOrder bool, err error) {
+	if event == nil {
+		return decimal.Zero, false, fmt.Errorf("missing webhook event")
+	}
+	tradeNo := strings.TrimSpace(event.Data.OrderMerchantExternalID)
+	currency, _, _, ok := ParseWaffoPancakeTradeNo(tradeNo)
+	if !ok {
+		if IsWaffoPancakeCurrencyOrder(tradeNo) {
+			return decimal.Zero, true, fmt.Errorf("invalid Waffo Pancake currency order")
+		}
+		return decimal.Zero, false, nil
+	}
+	actualCurrency, paid, err := WaffoPancakeActualPayment(event)
+	if err != nil {
+		return decimal.Zero, true, err
+	}
+	if !strings.EqualFold(actualCurrency, currency) {
+		return decimal.Zero, true, fmt.Errorf("waffo pancake currency mismatch: expected=%s actual=%s", currency, actualCurrency)
+	}
+	return paid, true, nil
 }
 
 // ResolveWaffoPancakeTradeNo maps a verified webhook event to a local TopUp

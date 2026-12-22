@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
@@ -43,12 +44,13 @@ const (
 )
 
 var (
-	ErrPaymentMethodMismatch    = errors.New("payment method mismatch")
-	ErrTopUpNotFound            = errors.New("topup not found")
-	ErrTopUpStatusInvalid       = errors.New("topup status invalid")
-	ErrInvalidTopUpQuota        = errors.New("invalid top-up quota")
-	ErrTopUpQuotaLimitExceeded  = errors.New("top-up quota limit exceeded")
-	ErrWalletQuotaLimitExceeded = errors.New("wallet quota limit exceeded")
+	ErrPaymentMethodMismatch               = errors.New("payment method mismatch")
+	ErrTopUpNotFound                       = errors.New("topup not found")
+	ErrTopUpStatusInvalid                  = errors.New("topup status invalid")
+	ErrInvalidTopUpQuota                   = errors.New("invalid top-up quota")
+	ErrTopUpQuotaLimitExceeded             = errors.New("top-up quota limit exceeded")
+	ErrWalletQuotaLimitExceeded            = errors.New("wallet quota limit exceeded")
+	ErrWaffoPancakeVerifiedPaymentRequired = errors.New("Waffo Pancake currency orders require verified payment data")
 )
 
 func (topUp *TopUp) Insert() error {
@@ -488,6 +490,11 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 				decimal.NewFromFloat(topUp.Money).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
 			)
 		} else {
+			// Currency orders store estimated internal quota units in Amount,
+			// unlike historical orders whose Amount is a display-unit amount.
+			if strings.HasPrefix(topUp.TradeNo, "WAFFO_PANCAKE_C2-") {
+				return ErrWaffoPancakeVerifiedPaymentRequired
+			}
 			quotaToAdd, quotaErr = common.WalletQuotaFromDecimalStrict(
 				decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
 			)
@@ -655,7 +662,11 @@ func RechargeWaffo(tradeNo string, callerIp string) (err error) {
 	return nil
 }
 
-func RechargeWaffoPancake(tradeNo string) (err error) {
+type WaffoPancakeVerifiedPayment struct {
+	Amount decimal.Decimal
+}
+
+func RechargeWaffoPancake(tradeNo string, verifiedPayment ...WaffoPancakeVerifiedPayment) (err error) {
 	if tradeNo == "" {
 		return errors.New("未提供支付单号")
 	}
@@ -669,13 +680,17 @@ func RechargeWaffoPancake(tradeNo string) (err error) {
 	}
 
 	err = DB.Transaction(func(tx *gorm.DB) error {
-		err := lockForUpdate(tx).Where(refCol+" = ?", tradeNo).First(topUp).Error
-		if err != nil {
+		if err := lockForUpdate(tx).Where(refCol+" = ?", tradeNo).First(topUp).Error; err != nil {
 			return errors.New("充值订单不存在")
 		}
 
 		if topUp.PaymentProvider != PaymentProviderWaffoPancake {
 			return ErrPaymentMethodMismatch
+		}
+
+		isCurrencyOrder := strings.HasPrefix(topUp.TradeNo, "WAFFO_PANCAKE_C2-")
+		if isCurrencyOrder && len(verifiedPayment) == 0 {
+			return ErrWaffoPancakeVerifiedPaymentRequired
 		}
 
 		if topUp.Status == common.TopUpStatusSuccess {
@@ -686,9 +701,20 @@ func RechargeWaffoPancake(tradeNo string) (err error) {
 			return errors.New("充值订单状态错误")
 		}
 
-		quotaToAdd, err = common.WalletQuotaFromDecimalStrict(
-			decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
-		)
+		if len(verifiedPayment) > 0 {
+			if !isCurrencyOrder || verifiedPayment[0].Amount.LessThanOrEqual(decimal.Zero) {
+				return ErrInvalidTopUpQuota
+			}
+			quotaToAdd, err = common.WalletQuotaFromDecimalStrict(decimal.NewFromInt(topUp.Amount))
+			if err != nil || quotaToAdd <= 0 {
+				return ErrInvalidTopUpQuota
+			}
+			topUp.Money = verifiedPayment[0].Amount.InexactFloat64()
+		} else {
+			quotaToAdd, err = common.WalletQuotaFromDecimalStrict(
+				decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
+			)
+		}
 		if err != nil || quotaToAdd <= 0 {
 			return ErrInvalidTopUpQuota
 		}

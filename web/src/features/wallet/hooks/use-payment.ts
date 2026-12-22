@@ -26,17 +26,11 @@ import {
   calculateAmount,
   calculateStripeAmount,
   calculateWaffoAmount,
-  calculateWaffoPancakeAmount,
   requestPayment,
   requestStripePayment,
   isApiSuccess,
 } from '../api'
-import {
-  isStripePayment,
-  isWaffoPayment,
-  isWaffoPancakePayment,
-  submitPaymentForm,
-} from '../lib'
+import { isStripePayment, isWaffoPayment, submitPaymentForm } from '../lib'
 import type { AmountRequest, AmountResponse } from '../types'
 
 // ============================================================================
@@ -49,14 +43,12 @@ export interface PaymentAmountCalculators {
   regular: AmountCalculator
   stripe: AmountCalculator
   waffo: AmountCalculator
-  waffoPancake: AmountCalculator
 }
 
 const defaultPaymentAmountCalculators: PaymentAmountCalculators = {
   regular: calculateAmount,
   stripe: calculateStripeAmount,
   waffo: calculateWaffoAmount,
-  waffoPancake: calculateWaffoPancakeAmount,
 }
 
 export async function requestPaymentAmount(
@@ -69,8 +61,6 @@ export async function requestPaymentAmount(
     calculator = calculators.stripe
   } else if (isWaffoPayment(paymentType)) {
     calculator = calculators.waffo
-  } else if (isWaffoPancakePayment(paymentType)) {
-    calculator = calculators.waffoPancake
   }
 
   const response = await calculator({ amount: topupAmount })
