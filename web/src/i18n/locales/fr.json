@@ -2891,7 +2891,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Projets liés",
     "footer.defaultCopyright": "Tous droits réservés.",
-    "footer.newapi.projectAttributionSuffix": "Tous droits réservés. Conçu et développé par les contributeurs du projet.",
+    "footer.new\u0061pi.projectAttributionSuffix": "Tous droits réservés. Conçu et développé par les contributeurs du projet.",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "Pour les canaux personnalisés avancés, ceci ne s’applique qu’aux routes /v1/responses sans conversion de protocole.",
     "For apps that cannot keep a secret (SPAs, mobile). PKCE is required and no client secret is issued.": "Pour les applications qui ne peuvent pas conserver de secret (SPA, mobile). PKCE est requis et aucun secret client n'est délivré.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Pour les canaux ajoutés après le 10 mai 2025, pas besoin de supprimer \".\" des noms de modèles lors du déploiement",
@@ -6816,6 +6816,7 @@
     "unit": "unité",
     "Unit": "Unité",
     "Unit price (local currency / USD)": "Prix unitaire (devise locale / USD)",
+    "Unit price (USD)": "Prix unitaire (USD)",
     "Unit price must be greater than 0": "Le prix unitaire doit être supérieur à 0",
     "Unit price: {{field}}": "Prix unitaire : {{field}}",
     "Units per USD": "Unités par USD",
@@ -7643,8 +7644,6 @@
     "Subscription type updated": "Type d'abonnement mis à jour",
     "Change to free subscription": "Passer en abonnement gratuit",
     "Change to paid subscription": "Passer en abonnement payant",
-    "Devise de règlement (ISO 4217)": "Devise de règlement (ISO 4217)",
-    "Devise dans laquelle Pancake facture. Doit être une devise prise en charge par votre compte marchand Pancake. Les montants du portefeuille exprimés en USD sont convertis avec le taux de change USD.": "Devise dans laquelle Pancake facture. Doit être une devise prise en charge par votre compte marchand Pancake. Les montants du portefeuille exprimés en USD sont convertis avec le taux de change USD.",
     "Montant facturé = montant de la recharge (en USD) × prix unitaire × coefficient du groupe × remise, puis converti dans la devise de règlement.": "Montant facturé = montant de la recharge (en USD) × prix unitaire × coefficient du groupe × remise, puis converti dans la devise de règlement.",
     "Enter a valid email address": "Saisissez une adresse e-mail valide",
     "Legal Documents": "Documents juridiques",
@@ -7687,9 +7686,6 @@
     "Not allowed for this user": "Non autorisé pour cet utilisateur",
     "User no longer exists": "L'utilisateur n'existe plus",
     "Quota limit exceeded": "Limite de quota dépassée",
-    "Temporary database error": "Erreur temporaire de la base de données",
-    "Quota multiplier": "Multiplicateur de quota",
-    "Credited quota = paid display amount × multiplier × group ratio × discount. With the default 1, paying 1 CNY credits 1 quota; Pancake always charges USD at the current USD exchange rate.": "Quota crédité = montant payé dans la devise affichée × multiplicateur × ratio de groupe × remise. Avec 1 par défaut, payer 1 CNY crédite 1 quota ; Pancake débite toujours en USD au taux de change actuel.",
-    "Unit price (USD)": "Prix unitaire (USD)"
+    "Temporary database error": "Erreur temporaire de la base de données"
   }
 }

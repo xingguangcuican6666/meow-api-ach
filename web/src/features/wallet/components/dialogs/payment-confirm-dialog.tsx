@@ -33,7 +33,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { formatLocalCurrencyAmount } from '@/lib/currency'
 
 import { DEFAULT_DISCOUNT_RATE } from '../../constants'
-import { formatGatewayCurrency, getPaymentIcon } from '../../lib'
+import { formatCurrency, getPaymentIcon } from '../../lib'
 import type { PaymentMethod } from '../../types'
 
 interface PaymentConfirmDialogProps {
@@ -42,8 +42,6 @@ interface PaymentConfirmDialogProps {
   onConfirm: () => void
   topupAmount: number
   paymentAmount: number
-  /** Settlement currency of the gateway (ISO 4217); omit for display-currency amounts. */
-  paymentCurrency?: string
   paymentMethod: PaymentMethod | undefined
   calculating: boolean
   processing: boolean
@@ -57,7 +55,6 @@ export function PaymentConfirmDialog({
   onConfirm,
   topupAmount,
   paymentAmount,
-  paymentCurrency,
   paymentMethod,
   calculating,
   processing,
@@ -104,11 +101,11 @@ export function PaymentConfirmDialog({
             ) : (
               <div className='flex items-baseline gap-2'>
                 <span className='text-2xl font-semibold'>
-                  {formatGatewayCurrency(paymentAmount, paymentCurrency)}
+                  {formatCurrency(paymentAmount)}
                 </span>
                 {hasDiscount && (
                   <span className='text-muted-foreground text-sm line-through'>
-                    {formatGatewayCurrency(originalAmount, paymentCurrency)}
+                    {formatCurrency(originalAmount)}
                   </span>
                 )}
               </div>
@@ -120,7 +117,7 @@ export function PaymentConfirmDialog({
               <div className='flex items-center justify-between text-sm'>
                 <span className='text-muted-foreground'>{t('You save')}</span>
                 <span className='font-semibold text-green-600'>
-                  {formatGatewayCurrency(discountAmount, paymentCurrency)}
+                  {formatCurrency(discountAmount)}
                 </span>
               </div>
             </div>

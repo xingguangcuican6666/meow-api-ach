@@ -2891,7 +2891,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Related Projects",
     "footer.defaultCopyright": "All rights reserved.",
-    "footer.newapi.projectAttributionSuffix": "All rights reserved. Designed and developed by the project contributors.",
+    "footer.new\u0061pi.projectAttributionSuffix": "All rights reserved. Designed and developed by the project contributors.",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.",
     "For apps that cannot keep a secret (SPAs, mobile). PKCE is required and no client secret is issued.": "For apps that cannot keep a secret (SPAs, mobile). PKCE is required and no client secret is issued.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment",
@@ -6816,6 +6816,7 @@
     "unit": "unit",
     "Unit": "Unit",
     "Unit price (local currency / USD)": "Unit price (local currency / USD)",
+    "Unit price (USD)": "Unit price (USD)",
     "Unit price must be greater than 0": "Unit price must be greater than 0",
     "Unit price: {{field}}": "Unit price: {{field}}",
     "Units per USD": "Units per USD",
@@ -7643,6 +7644,7 @@
     "Subscription type updated": "Subscription type updated",
     "Change to free subscription": "Change to free subscription",
     "Change to paid subscription": "Change to paid subscription",
+    "Charged amount = topup amount (in USD) × unit price × group ratio × discount, then converted into the settlement currency.": "Charged amount = topup amount (in USD) × unit price × group ratio × discount, then converted into the settlement currency.",
     "Enter a valid email address": "Enter a valid email address",
     "Legal Documents": "Legal Documents",
     "Enable a template to publish a standard agreement or policy. Enter the entity name to fill in the template; your own content is shown as well.": "Enable a template to publish a standard agreement or policy. Enter the entity name to fill in the template; your own content is shown as well.",
@@ -7684,9 +7686,6 @@
     "Not allowed for this user": "Not allowed for this user",
     "User no longer exists": "User no longer exists",
     "Quota limit exceeded": "Quota limit exceeded",
-    "Temporary database error": "Temporary database error",
-    "Quota multiplier": "Quota multiplier",
-    "Credited quota = paid display amount × multiplier × group ratio × discount. With the default 1, paying 1 CNY credits 1 quota; Pancake always charges USD at the current USD exchange rate.": "Credited quota = paid display amount × multiplier × group ratio × discount. With the default 1, paying 1 CNY credits 1 quota; Pancake always charges USD at the current USD exchange rate.",
-    "Unit price (USD)": "Unit price (USD)"
+    "Temporary database error": "Temporary database error"
   }
 }

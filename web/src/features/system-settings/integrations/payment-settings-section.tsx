@@ -177,7 +177,6 @@ const paymentSchema = z.object({
   WaffoPancakeMerchantID: z.string(),
   WaffoPancakePrivateKey: z.string(),
   WaffoPancakeReturnURL: z.string(),
-  WaffoPancakeUnitPrice: z.coerce.number().min(0),
 })
 
 type PaymentFormValues = z.infer<typeof paymentSchema>
@@ -459,7 +458,6 @@ export function PaymentSettingsSection({
       WaffoPancakeReturnURL: removeTrailingSlash(
         values.WaffoPancakeReturnURL.trim()
       ),
-      WaffoPancakeUnitPrice: values.WaffoPancakeUnitPrice,
     }
 
     const initial = {
@@ -507,7 +505,6 @@ export function PaymentSettingsSection({
       WaffoPancakeReturnURL: removeTrailingSlash(
         initialRef.current.WaffoPancakeReturnURL.trim()
       ),
-      WaffoPancakeUnitPrice: initialRef.current.WaffoPancakeUnitPrice,
     }
 
     const updates: Array<{ key: string; value: string | number | boolean }> = []
@@ -799,7 +796,6 @@ export function PaymentSettingsSection({
     WaffoPancakeMerchantID: currentFormValues.WaffoPancakeMerchantID,
     WaffoPancakePrivateKey: currentFormValues.WaffoPancakePrivateKey,
     WaffoPancakeReturnURL: currentFormValues.WaffoPancakeReturnURL,
-    WaffoPancakeUnitPrice: currentFormValues.WaffoPancakeUnitPrice,
   }
 
   return (

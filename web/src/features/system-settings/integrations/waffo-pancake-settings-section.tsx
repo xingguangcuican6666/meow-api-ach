@@ -41,8 +41,6 @@ export type WaffoPancakeSettingsValues = {
   WaffoPancakeMerchantID: string
   WaffoPancakePrivateKey: string
   WaffoPancakeReturnURL: string
-  /** 额度倍率：1 个展示币种金额到账多少额度，默认 1 即 1 CNY = 1 额度 */
-  WaffoPancakeUnitPrice: number
 }
 
 export interface WaffoPancakeBinding {
@@ -447,27 +445,6 @@ export function WaffoPancakeSettingsSection({
           <p className='text-muted-foreground text-xs'>
             {t(
               'The environment (test vs production) is decided by the key you paste here — use the Test key while integrating, then swap to the Production key when going live.'
-            )}
-          </p>
-        </div>
-
-        <div className='grid gap-1.5'>
-          <Label>{t('Quota multiplier')}</Label>
-          <Input
-            type='number'
-            step='0.01'
-            min={0}
-            value={values.WaffoPancakeUnitPrice}
-            onChange={(event) =>
-              onValueChange(
-                'WaffoPancakeUnitPrice',
-                Number.parseFloat(event.target.value) || 0
-              )
-            }
-          />
-          <p className='text-muted-foreground text-xs'>
-            {t(
-              'Credited quota = paid display amount × multiplier × group ratio × discount. With the default 1, paying 1 CNY credits 1 quota; Pancake always charges USD at the current USD exchange rate.'
             )}
           </p>
         </div>

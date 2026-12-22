@@ -2891,7 +2891,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "相关项目",
     "footer.defaultCopyright": "版权所有。",
-    "footer.newapi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
+    "footer.new\u0061pi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "高级自定义渠道仅对 /v1/responses 且不做协议转换的路由生效。",
     "For apps that cannot keep a secret (SPAs, mobile). PKCE is required and no client secret is issued.": "适用于无法保存密钥的应用（SPA、移动端）。必须使用 PKCE，且不会签发客户端密钥。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "对于 2025 年 5 月 10 日之后添加的渠道，在部署时无需从模型名称中移除 \".\"",
@@ -6816,6 +6816,7 @@
     "unit": "次",
     "Unit": "单位",
     "Unit price (local currency / USD)": "单价（本地货币 / USD）",
+    "Unit price (USD)": "单价 (USD)",
     "Unit price must be greater than 0": "单价必须大于 0",
     "Unit price: {{field}}": "{{field}} 单价",
     "Units per USD": "每 USD 单位数",
@@ -7643,9 +7644,6 @@
     "Subscription type updated": "订阅类型已更新",
     "Change to free subscription": "改为免费订阅",
     "Change to paid subscription": "改为付费订阅",
-    "结算币种 (ISO 4217)": "结算币种 (ISO 4217)",
-    "Pancake 实际扣款的币种，需为你的 Pancake 商户账户支持的币种。以 USD 计价的充值金额会按美元汇率折算后扣款。": "Pancake 实际扣款的币种，需为你的 Pancake 商户账户支持的币种。以 USD 计价的充值金额会按美元汇率折算后扣款。",
-    "实付金额 = 充值金额（USD）× 单价 × 分组倍率 × 折扣，再折算为结算币种。": "实付金额 = 充值金额（USD）× 单价 × 分组倍率 × 折扣，再折算为结算币种。",
     "Enter a valid email address": "请输入有效的邮箱地址",
     "Legal Documents": "法律文档",
     "Enable a template to publish a standard agreement or policy. Enter the entity name to fill in the template; your own content is shown as well.": "启用模板即可发布标准的用户协议或隐私政策。填写主体名称后会自动填入模板；你填写的内容也会一并展示。",
@@ -7687,9 +7685,6 @@
     "Not allowed for this user": "无权调整该用户",
     "User no longer exists": "用户不存在",
     "Quota limit exceeded": "超出额度上限",
-    "Temporary database error": "数据库暂时出错",
-    "Quota multiplier": "额度倍率",
-    "Credited quota = paid display amount × multiplier × group ratio × discount. With the default 1, paying 1 CNY credits 1 quota; Pancake always charges USD at the current USD exchange rate.": "到账额度 = 实付展示币种金额 × 倍率 × 分组倍率 × 折扣。默认 1 时，支付 1 CNY 到账 1 额度；Pancake 始终按当前美元汇率以 USD 扣款。",
-    "Unit price (USD)": "单价 (USD)"
+    "Temporary database error": "数据库暂时出错"
   }
 }

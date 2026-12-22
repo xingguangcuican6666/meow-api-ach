@@ -2891,7 +2891,7 @@
     "footer.columns.related.links.oneApi": "1つのAPI",
     "footer.columns.related.title": "関連プロジェクト",
     "footer.defaultCopyright": "すべての権利を留保します。",
-    "footer.newapi.projectAttributionSuffix": "すべての権利を留保します。プロジェクトコントリビューターにより設計・開発されています。",
+    "footer.new\u0061pi.projectAttributionSuffix": "すべての権利を留保します。プロジェクトコントリビューターにより設計・開発されています。",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "高度なカスタムチャネルでは、プロトコル変換を行わない /v1/responses ルートにのみ適用されます。",
     "For apps that cannot keep a secret (SPAs, mobile). PKCE is required and no client secret is issued.": "シークレットを保持できないアプリ（SPA、モバイル）向けです。PKCE が必須で、クライアントシークレットは発行されません。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "2025 年 5 月 10 日以降に追加されたチャネルの場合、デプロイ時にモデル名から「.」を削除する必要はありません",
@@ -6816,6 +6816,7 @@
     "unit": "回",
     "Unit": "単位",
     "Unit price (local currency / USD)": "単価 (現地通貨 / USD)",
+    "Unit price (USD)": "単価 (USD)",
     "Unit price must be greater than 0": "単価は 0 より大きい必要があります",
     "Unit price: {{field}}": "{{field}}の単価",
     "Units per USD": "USDあたりのユニット数",
@@ -7643,8 +7644,6 @@
     "Subscription type updated": "サブスクリプション種別を更新しました",
     "Change to free subscription": "無料サブスクリプションに変更",
     "Change to paid subscription": "有料サブスクリプションに変更",
-    "決済通貨 (ISO 4217)": "決済通貨 (ISO 4217)",
-    "Pancake が請求する通貨です。Pancake マーチャントアカウントでサポートされている通貨を指定してください。USD 建てのウォレット金額は USD 為替レートで換算されます。": "Pancake が請求する通貨です。Pancake マーチャントアカウントでサポートされている通貨を指定してください。USD 建てのウォレット金額は USD 為替レートで換算されます。",
     "請求額 = チャージ金額（USD）× 単価 × グループ倍率 × 割引、その後決済通貨に換算されます。": "請求額 = チャージ金額（USD）× 単価 × グループ倍率 × 割引、その後決済通貨に換算されます。",
     "Enter a valid email address": "有効なメールアドレスを入力してください",
     "Legal Documents": "法的文書",
@@ -7687,9 +7686,6 @@
     "Not allowed for this user": "このユーザーには許可されていません",
     "User no longer exists": "ユーザーは存在しません",
     "Quota limit exceeded": "クォータ上限を超えています",
-    "Temporary database error": "一時的なデータベースエラー",
-    "Quota multiplier": "クォータ倍率",
-    "Credited quota = paid display amount × multiplier × group ratio × discount. With the default 1, paying 1 CNY credits 1 quota; Pancake always charges USD at the current USD exchange rate.": "付与クォータ = 支払った表示通貨額 × 倍率 × グループ倍率 × 割引。既定値 1 では 1 CNY の支払いで 1 クォータが付与されます。Pancake は常に現在の米ドル為替レートで USD 請求します。",
-    "Unit price (USD)": "単価 (USD)"
+    "Temporary database error": "一時的なデータベースエラー"
   }
 }

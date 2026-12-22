@@ -2891,7 +2891,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "相關項目",
     "footer.defaultCopyright": "版權所有。",
-    "footer.newapi.projectAttributionSuffix": "版權所有，由項目貢獻者設計與開發。",
+    "footer.new\u0061pi.projectAttributionSuffix": "版權所有，由項目貢獻者設計與開發。",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "進階自訂渠道僅對 /v1/responses 且不做協定轉換的路由生效。",
     "For apps that cannot keep a secret (SPAs, mobile). PKCE is required and no client secret is issued.": "適用於無法保存密鑰的應用程式（SPA、行動端）。必須使用 PKCE，且不會核發用戶端密鑰。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "對於 2025 年 5 月 10 日之後新增的渠道，在部署時無需從模型名稱中移除 \".\"",
@@ -6816,6 +6816,7 @@
     "unit": "次",
     "Unit": "單位",
     "Unit price (local currency / USD)": "單價（本地貨幣 / USD）",
+    "Unit price (USD)": "單價 (USD)",
     "Unit price must be greater than 0": "單價必須大於 0",
     "Unit price: {{field}}": "{{field}} 單價",
     "Units per USD": "每 USD 單位數",
@@ -7643,8 +7644,6 @@
     "Subscription type updated": "訂閱類型已更新",
     "Change to free subscription": "改為免費訂閱",
     "Change to paid subscription": "改為付費訂閱",
-    "結算幣種 (ISO 4217)": "結算幣種 (ISO 4217)",
-    "Pancake 實際扣款的幣種，需為你的 Pancake 商戶帳戶支援的幣種。以 USD 計價的儲值金額會按美元匯率折算後扣款。": "Pancake 實際扣款的幣種，需為你的 Pancake 商戶帳戶支援的幣種。以 USD 計價的儲值金額會按美元匯率折算後扣款。",
     "實付金額 = 儲值金額（USD）× 單價 × 分組倍率 × 折扣，再折算為結算幣種。": "實付金額 = 儲值金額（USD）× 單價 × 分組倍率 × 折扣，再折算為結算幣種。",
     "Enter a valid email address": "請輸入有效的電子郵件地址",
     "Legal Documents": "法律文件",
@@ -7687,9 +7686,6 @@
     "Not allowed for this user": "無權調整該使用者",
     "User no longer exists": "使用者不存在",
     "Quota limit exceeded": "超出額度上限",
-    "Temporary database error": "資料庫暫時出錯",
-    "Quota multiplier": "額度倍率",
-    "Credited quota = paid display amount × multiplier × group ratio × discount. With the default 1, paying 1 CNY credits 1 quota; Pancake always charges USD at the current USD exchange rate.": "到帳額度 = 實付展示幣種金額 × 倍率 × 分組倍率 × 折扣。預設 1 時，支付 1 CNY 到帳 1 額度；Pancake 始終按目前美元匯率以 USD 扣款。",
-    "Unit price (USD)": "單價 (USD)"
+    "Temporary database error": "資料庫暫時出錯"
   }
 }

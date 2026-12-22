@@ -2891,7 +2891,7 @@
     "footer.columns.related.links.oneApi": "Один API",
     "footer.columns.related.title": "Связанные проекты",
     "footer.defaultCopyright": "Все права защищены.",
-    "footer.newapi.projectAttributionSuffix": "Все права защищены. Разработано участниками проекта.",
+    "footer.new\u0061pi.projectAttributionSuffix": "Все права защищены. Разработано участниками проекта.",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "Для расширенных пользовательских каналов это действует только для маршрутов /v1/responses без преобразования протокола.",
     "For apps that cannot keep a secret (SPAs, mobile). PKCE is required and no client secret is issued.": "Для приложений, которые не могут хранить секрет (SPA, мобильные). Требуется PKCE, секрет клиента не выдаётся.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Для каналов, добавленных после 10 мая 2025 г., не нужно удалять \".\" из имён моделей при развёртывании",
@@ -6816,6 +6816,7 @@
     "unit": "ед.",
     "Unit": "Единица",
     "Unit price (local currency / USD)": "Цена за единицу (местная валюта / USD)",
+    "Unit price (USD)": "Цена за единицу (USD)",
     "Unit price must be greater than 0": "Цена за единицу должна быть больше 0",
     "Unit price: {{field}}": "Цена за единицу: {{field}}",
     "Units per USD": "Единиц за USD",
@@ -7643,8 +7644,6 @@
     "Subscription type updated": "Тип подписки обновлён",
     "Change to free subscription": "Сделать бесплатной подпиской",
     "Change to paid subscription": "Сделать платной подпиской",
-    "Валюта расчётов (ISO 4217)": "Валюта расчётов (ISO 4217)",
-    "Валюта, в которой Pancake выставляет счёт. Должна поддерживаться вашим merchant-аккаунтом Pancake. Суммы кошелька в USD пересчитываются по курсу USD.": "Валюта, в которой Pancake выставляет счёт. Должна поддерживаться вашим merchant-аккаунтом Pancake. Суммы кошелька в USD пересчитываются по курсу USD.",
     "Сумма списания = сумма пополнения (в USD) × цена за единицу × коэффициент группы × скидка, затем пересчитывается в валюту расчётов.": "Сумма списания = сумма пополнения (в USD) × цена за единицу × коэффициент группы × скидка, затем пересчитывается в валюту расчётов.",
     "Enter a valid email address": "Введите корректный адрес электронной почты",
     "Legal Documents": "Юридические документы",
@@ -7687,9 +7686,6 @@
     "Not allowed for this user": "Недостаточно прав для этого пользователя",
     "User no longer exists": "Пользователь не существует",
     "Quota limit exceeded": "Превышен лимит квоты",
-    "Temporary database error": "Временная ошибка базы данных",
-    "Quota multiplier": "Множитель квоты",
-    "Credited quota = paid display amount × multiplier × group ratio × discount. With the default 1, paying 1 CNY credits 1 quota; Pancake always charges USD at the current USD exchange rate.": "Начисляемая квота = уплаченная сумма в отображаемой валюте × множитель × коэффициент группы × скидка. При значении по умолчанию 1 оплата 1 CNY начисляет 1 квоту; Pancake всегда списывает USD по текущему курсу.",
-    "Unit price (USD)": "Цена за единицу (USD)"
+    "Temporary database error": "Временная ошибка базы данных"
   }
 }
