@@ -44,29 +44,43 @@ func applySystemPromptIfNeeded(c *gin.Context, info *relaycommon.RelayInfo, requ
 			Content: info.ChannelSetting.SystemPrompt,
 		}
 		request.Messages = append([]dto.Message{systemMessage}, request.Messages...)
+		common.SetContextKey(c, constant.ContextKeySystemPromptOverride, true)
 		return
 	}
 
-	if !info.ChannelSetting.SystemPromptOverride {
+	if !info.ChannelSetting.ShouldInjectSystemPrompt() {
 		return
 	}
 
+	mode := info.ChannelSetting.NormalizedSystemPromptMode()
 	common.SetContextKey(c, constant.ContextKeySystemPromptOverride, true)
 	for i, message := range request.Messages {
 		if message.Role != systemRole || len(message.Tools) > 0 {
 			continue
 		}
+		if mode == dto.SystemPromptModeReplace {
+			request.Messages[i].SetStringContent(info.ChannelSetting.SystemPrompt)
+			return
+		}
 		if message.IsStringContent() {
-			request.Messages[i].SetStringContent(info.ChannelSetting.SystemPrompt + "\n" + message.StringContent())
+			existing := message.StringContent()
+			if mode == dto.SystemPromptModePrepend {
+				request.Messages[i].SetStringContent(info.ChannelSetting.SystemPrompt + "\n" + existing)
+			} else {
+				request.Messages[i].SetStringContent(existing + "\n" + info.ChannelSetting.SystemPrompt)
+			}
 			return
 		}
 		contents := message.ParseContent()
-		contents = append([]dto.MediaContent{
-			{
-				Type: dto.ContentTypeText,
-				Text: info.ChannelSetting.SystemPrompt,
-			},
-		}, contents...)
+		channelContent := dto.MediaContent{
+			Type: dto.ContentTypeText,
+			Text: info.ChannelSetting.SystemPrompt,
+		}
+		if mode == dto.SystemPromptModePrepend {
+			contents = append([]dto.MediaContent{channelContent}, contents...)
+		} else {
+			contents = append(contents, channelContent)
+		}
 		request.Messages[i].Content = contents
 		return
 	}

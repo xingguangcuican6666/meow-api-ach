@@ -51,25 +51,26 @@ func GeminiHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 	if info.ChannelSetting.SystemPrompt != "" {
 		if request.SystemInstructions == nil {
 			request.SystemInstructions = &dto.GeminiChatContent{
-				Parts: []dto.GeminiPart{
-					{Text: info.ChannelSetting.SystemPrompt},
-				},
+				Parts: []dto.GeminiPart{{Text: info.ChannelSetting.SystemPrompt}},
 			}
+			common.SetContextKey(c, constant.ContextKeySystemPromptOverride, true)
 		} else if len(request.SystemInstructions.Parts) == 0 {
 			request.SystemInstructions.Parts = []dto.GeminiPart{{Text: info.ChannelSetting.SystemPrompt}}
-		} else if info.ChannelSetting.SystemPromptOverride {
 			common.SetContextKey(c, constant.ContextKeySystemPromptOverride, true)
-			merged := false
-			for i := range request.SystemInstructions.Parts {
-				if request.SystemInstructions.Parts[i].Text == "" {
-					continue
+		} else if info.ChannelSetting.ShouldInjectSystemPrompt() {
+			common.SetContextKey(c, constant.ContextKeySystemPromptOverride, true)
+			mode := info.ChannelSetting.NormalizedSystemPromptMode()
+			if mode == dto.SystemPromptModeReplace {
+				request.SystemInstructions = &dto.GeminiChatContent{
+					Parts: []dto.GeminiPart{{Text: info.ChannelSetting.SystemPrompt}},
 				}
-				request.SystemInstructions.Parts[i].Text = info.ChannelSetting.SystemPrompt + "\n" + request.SystemInstructions.Parts[i].Text
-				merged = true
-				break
-			}
-			if !merged {
-				request.SystemInstructions.Parts = append([]dto.GeminiPart{{Text: info.ChannelSetting.SystemPrompt}}, request.SystemInstructions.Parts...)
+			} else {
+				channelPart := dto.GeminiPart{Text: info.ChannelSetting.SystemPrompt}
+				if mode == dto.SystemPromptModePrepend {
+					request.SystemInstructions.Parts = append([]dto.GeminiPart{channelPart}, request.SystemInstructions.Parts...)
+				} else {
+					request.SystemInstructions.Parts = append(request.SystemInstructions.Parts, channelPart)
+				}
 			}
 		}
 	}

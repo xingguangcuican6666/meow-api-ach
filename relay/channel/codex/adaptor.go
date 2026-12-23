@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/relay/channel"
 	"github.com/QuantumNous/new-api/relay/channel/openai"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -57,33 +58,39 @@ func (a *Adaptor) ConvertOpenAIResponsesRequest(c *gin.Context, info *relaycommo
 
 	if info != nil && info.ChannelSetting.SystemPrompt != "" {
 		systemPrompt := info.ChannelSetting.SystemPrompt
+		mode := info.ChannelSetting.NormalizedSystemPromptMode()
 
 		if len(request.Instructions) == 0 {
 			if b, err := common.Marshal(systemPrompt); err == nil {
 				request.Instructions = b
+				common.SetContextKey(c, constant.ContextKeySystemPromptOverride, true)
 			} else {
 				return nil, err
 			}
-		} else if info.ChannelSetting.SystemPromptOverride {
+		} else if info.ChannelSetting.ShouldInjectSystemPrompt() {
 			var existing string
-			if err := common.Unmarshal(request.Instructions, &existing); err == nil {
-				existing = strings.TrimSpace(existing)
-				if existing == "" {
-					if b, err := common.Marshal(systemPrompt); err == nil {
+			if err := common.Unmarshal(request.Instructions, &existing); err != nil {
+				if mode == dto.SystemPromptModeReplace {
+					if b, marshalErr := common.Marshal(systemPrompt); marshalErr == nil {
 						request.Instructions = b
+						common.SetContextKey(c, constant.ContextKeySystemPromptOverride, true)
 					} else {
-						return nil, err
-					}
-				} else {
-					if b, err := common.Marshal(systemPrompt + "\n" + existing); err == nil {
-						request.Instructions = b
-					} else {
-						return nil, err
+						return nil, marshalErr
 					}
 				}
 			} else {
-				if b, err := common.Marshal(systemPrompt); err == nil {
+				existing = strings.TrimSpace(existing)
+				merged := systemPrompt
+				if mode != dto.SystemPromptModeReplace && existing != "" {
+					if mode == dto.SystemPromptModeAppend {
+						merged = existing + "\n" + systemPrompt
+					} else {
+						merged = systemPrompt + "\n" + existing
+					}
+				}
+				if b, err := common.Marshal(merged); err == nil {
 					request.Instructions = b
+					common.SetContextKey(c, constant.ContextKeySystemPromptOverride, true)
 				} else {
 					return nil, err
 				}

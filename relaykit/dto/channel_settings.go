@@ -20,6 +20,8 @@ type ChannelSettings struct {
 	PassThroughBodyEnabled    bool   `json:"pass_through_body_enabled,omitempty"`
 	ResponsesWebSocketEnabled bool   `json:"responses_websocket_enabled,omitempty"`
 	SystemPrompt              string `json:"system_prompt,omitempty"`
+	SystemPromptForce         bool   `json:"system_prompt_force,omitempty"`
+	SystemPromptMode          string `json:"system_prompt_mode,omitempty"`
 	SystemPromptOverride      bool   `json:"system_prompt_override,omitempty"`
 	// TaskExtendPluginKeys lists the task plugins a New API channel (type 60)
 	// is extended with. The upstream gateway may host many plugins, so the
@@ -33,6 +35,37 @@ type ChannelSettings struct {
 	// HTTP2ConnectionShards spreads HTTP/2 traffic across N independent transports
 	// (1-8). Zero/unset means 1. Ignored when HTTPProtocol is "http1".
 	HTTP2ConnectionShards int `json:"http2_connection_shards,omitempty"`
+}
+
+const (
+	SystemPromptModePrepend = "prepend"
+	SystemPromptModeAppend  = "append"
+	SystemPromptModeReplace = "replace"
+)
+
+// NormalizedSystemPromptMode returns the configured mode, falling back to the
+// legacy override flag when the new mode is absent or invalid.
+func (s ChannelSettings) NormalizedSystemPromptMode() string {
+	switch strings.ToLower(strings.TrimSpace(s.SystemPromptMode)) {
+	case SystemPromptModePrepend:
+		return SystemPromptModePrepend
+	case SystemPromptModeAppend:
+		return SystemPromptModeAppend
+	case SystemPromptModeReplace:
+		return SystemPromptModeReplace
+	default:
+		if s.SystemPromptOverride {
+			return SystemPromptModePrepend
+		}
+		return SystemPromptModeAppend
+	}
+}
+
+// ShouldInjectSystemPrompt reports whether an existing system prompt should be
+// modified. A missing system prompt is always initialized with the channel prompt.
+func (s ChannelSettings) ShouldInjectSystemPrompt() bool {
+	return s.SystemPromptForce || s.SystemPromptOverride ||
+		s.NormalizedSystemPromptMode() == SystemPromptModeReplace
 }
 
 // BindsTaskPlugin reports whether the channel is bound to the task plugin,

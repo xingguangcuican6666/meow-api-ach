@@ -216,27 +216,69 @@ func TestApplySystemPromptIfNeededSkipsToolLoadingMessages(t *testing.T) {
 
 	tests := []struct {
 		name         string
+		settings     dto.ChannelSettings
 		messages     []dto.Message
 		wantMessages []dto.Message
 		wantOverride bool
 	}{
 		{
-			name:     "tool loading message alone is not a system prompt",
+			name:     "tool loading message alone creates a system prompt",
 			messages: []dto.Message{toolLoading, user},
 			wantMessages: []dto.Message{
 				{Role: "system", Content: "Answer in English."},
 				toolLoading,
 				user,
 			},
+			wantOverride: true,
 		},
 		{
-			name:     "override targets the real system prompt only",
+			name:     "legacy override prepends to existing prompt",
+			settings: dto.ChannelSettings{SystemPromptOverride: true},
 			messages: []dto.Message{toolLoading, {Role: "system", Content: "You are Kimi."}, user},
 			wantMessages: []dto.Message{
 				toolLoading,
 				{Role: "system", Content: "Answer in English.\nYou are Kimi."},
 				user,
 			},
+			wantOverride: true,
+		},
+		{
+			name:         "legacy disabled setting leaves existing prompt alone",
+			messages:     []dto.Message{{Role: "system", Content: "You are Kimi."}, user},
+			wantMessages: []dto.Message{{Role: "system", Content: "You are Kimi."}, user},
+		},
+		{
+			name:     "forced prepend",
+			settings: dto.ChannelSettings{SystemPromptForce: true, SystemPromptMode: dto.SystemPromptModePrepend},
+			messages: []dto.Message{{Role: "system", Content: "You are Kimi."}, user},
+			wantMessages: []dto.Message{
+				{Role: "system", Content: "Answer in English.\nYou are Kimi."},
+				user,
+			},
+			wantOverride: true,
+		},
+		{
+			name:     "forced append",
+			settings: dto.ChannelSettings{SystemPromptForce: true, SystemPromptMode: dto.SystemPromptModeAppend},
+			messages: []dto.Message{{Role: "system", Content: "You are Kimi."}, user},
+			wantMessages: []dto.Message{
+				{Role: "system", Content: "You are Kimi.\nAnswer in English."},
+				user,
+			},
+			wantOverride: true,
+		},
+		{
+			name:         "forced replace",
+			settings:     dto.ChannelSettings{SystemPromptForce: true, SystemPromptMode: dto.SystemPromptModeReplace},
+			messages:     []dto.Message{{Role: "system", Content: "You are Kimi."}, user},
+			wantMessages: []dto.Message{{Role: "system", Content: "Answer in English."}, user},
+			wantOverride: true,
+		},
+		{
+			name:         "replace implicitly injects without force",
+			settings:     dto.ChannelSettings{SystemPromptMode: dto.SystemPromptModeReplace},
+			messages:     []dto.Message{{Role: "system", Content: "You are Kimi."}, user},
+			wantMessages: []dto.Message{{Role: "system", Content: "Answer in English."}, user},
 			wantOverride: true,
 		},
 	}
@@ -246,13 +288,10 @@ func TestApplySystemPromptIfNeededSkipsToolLoadingMessages(t *testing.T) {
 			gin.SetMode(gin.TestMode)
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
 			c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+			settings := tt.settings
+			settings.SystemPrompt = "Answer in English."
 			info := &relaycommon.RelayInfo{
-				ChannelMeta: &relaycommon.ChannelMeta{
-					ChannelSetting: dto.ChannelSettings{
-						SystemPrompt:         "Answer in English.",
-						SystemPromptOverride: true,
-					},
-				},
+				ChannelMeta: &relaycommon.ChannelMeta{ChannelSetting: settings},
 			}
 			request := &dto.GeneralOpenAIRequest{
 				Model:    "kimi-k3",
@@ -272,8 +311,65 @@ func TestApplySystemPromptIfNeededSkipsToolLoadingMessages(t *testing.T) {
 					assert.Empty(t, got.Tools, "message %d tools", i)
 				}
 			}
-			_, overrideSet := common.GetContextKey(c, constant.ContextKeySystemPromptOverride)
-			assert.Equal(t, tt.wantOverride, overrideSet)
+			assert.Equal(t, tt.wantOverride, common.GetContextKeyBool(c, constant.ContextKeySystemPromptOverride))
 		})
 	}
+}
+
+func TestSystemPromptModeIsSentToFakeSSEUpstream(t *testing.T) {
+	captured := make(chan []byte, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		captured <- body
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\n" +
+			"data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1,\"total_tokens\":3}}}\n\n"))
+	}))
+	defer server.Close()
+
+	gin.SetMode(gin.TestMode)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	info := &relaycommon.RelayInfo{
+		RelayMode:       relayconstant.RelayModeChatCompletions,
+		IsStream:        true,
+		OriginModelName: "gpt-test",
+		ChannelMeta: &relaycommon.ChannelMeta{
+			ChannelType:       constant.ChannelTypeOpenAI,
+			ChannelBaseUrl:    server.URL,
+			ApiKey:            "test-key",
+			UpstreamModelName: "gpt-test",
+			ChannelSetting: dto.ChannelSettings{
+				SystemPrompt:      "Channel reminder",
+				SystemPromptForce: true,
+				SystemPromptMode:  dto.SystemPromptModeAppend,
+			},
+		},
+	}
+	adaptor := &openaichannel.Adaptor{}
+	adaptor.Init(info)
+	request := &dto.GeneralOpenAIRequest{
+		Model: "gpt-test",
+		Messages: []dto.Message{
+			{Role: "system", Content: "User system"},
+			{Role: "user", Content: "hello"},
+		},
+	}
+	applySystemPromptIfNeeded(c, info, request)
+
+	usage, apiErr := textRequestViaResponses(c, info, adaptor, request)
+	require.Nil(t, apiErr)
+	require.NotNil(t, usage)
+	assert.Equal(t, 3, usage.TotalTokens)
+
+	upstreamBody := <-captured
+	var upstreamRequest dto.OpenAIResponsesRequest
+	require.NoError(t, common.Unmarshal(upstreamBody, &upstreamRequest))
+	var instructions string
+	require.NoError(t, common.Unmarshal(upstreamRequest.Instructions, &instructions))
+	assert.Equal(t, "User system\nChannel reminder", instructions)
 }

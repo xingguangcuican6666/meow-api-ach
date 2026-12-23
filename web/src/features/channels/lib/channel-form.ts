@@ -92,6 +92,18 @@ export const HTTP_PROTOCOL_AUTO = 'auto'
 export const HTTP_PROTOCOL_HTTP1 = 'http1'
 export const MAX_HTTP2_CONNECTION_SHARDS = 8
 
+export type SystemPromptMode = 'prepend' | 'append' | 'replace'
+
+function normalizeSystemPromptMode(
+  value: unknown,
+  legacyOverride: boolean
+): SystemPromptMode {
+  if (value === 'prepend' || value === 'append' || value === 'replace') {
+    return value
+  }
+  return legacyOverride ? 'prepend' : 'append'
+}
+
 export function normalizeHttpProtocol(
   value: string | undefined | null
 ): 'auto' | 'http1' {
@@ -492,6 +504,8 @@ export const channelFormSchema = z
     pass_through_body_enabled: z.boolean().optional(),
     responses_websocket_enabled: z.boolean().optional(),
     system_prompt: z.string().optional(),
+    system_prompt_force: z.boolean().optional(),
+    system_prompt_mode: z.enum(['prepend', 'append', 'replace']).optional(),
     system_prompt_override: z.boolean().optional(),
     // Type-specific settings (stored in settings JSON)
     is_enterprise_account: z.boolean().optional(), // OpenRouter specific
@@ -769,6 +783,8 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   pass_through_body_enabled: false,
   responses_websocket_enabled: false,
   system_prompt: '',
+  system_prompt_force: false,
+  system_prompt_mode: 'append',
   system_prompt_override: false,
   // Type-specific settings
   is_enterprise_account: false,
@@ -1007,6 +1023,8 @@ export function transformChannelToFormDefaults(
     pass_through_body_enabled: false,
     responses_websocket_enabled: false,
     system_prompt: '',
+    system_prompt_force: false,
+    system_prompt_mode: 'append' as const,
     system_prompt_override: false,
   }
 
@@ -1029,7 +1047,12 @@ export function transformChannelToFormDefaults(
         responses_websocket_enabled:
           parsed.responses_websocket_enabled === true,
         system_prompt: parsed.system_prompt || '',
-        system_prompt_override: parsed.system_prompt_override || false,
+        system_prompt_force: parsed.system_prompt_force === true,
+        system_prompt_mode: normalizeSystemPromptMode(
+          parsed.system_prompt_mode,
+          parsed.system_prompt_override === true
+        ),
+        system_prompt_override: parsed.system_prompt_override === true,
       }
     } catch (error) {
       // eslint-disable-next-line no-console
@@ -1214,7 +1237,12 @@ export function buildSettingJSON(formData: ChannelFormValues): string {
       (formData.type === 1 || formData.type === 57) &&
       formData.responses_websocket_enabled === true,
     system_prompt: formData.system_prompt || '',
-    system_prompt_override: formData.system_prompt_override || false,
+    system_prompt_force: formData.system_prompt_force === true,
+    system_prompt_mode: formData.system_prompt_mode || 'append',
+    // Keep the legacy field only when it was loaded for a legacy prepend.
+    system_prompt_override:
+      (formData.system_prompt_mode || 'append') === 'prepend' &&
+      formData.system_prompt_override === true,
   }
 
   const protocol = normalizeHttpProtocol(formData.http_protocol)

@@ -327,6 +327,8 @@ const SENSITIVE_FORM_FIELDS = [
   'pass_through_body_enabled',
   'responses_websocket_enabled',
   'system_prompt',
+  'system_prompt_force',
+  'system_prompt_mode',
   'system_prompt_override',
   'allow_service_tier',
   'disable_store',
@@ -1968,25 +1970,68 @@ export function ChannelMutateDrawer({
     />
   )
 
-  const systemPromptOverrideFields = (
+  const systemPromptForceField = (
     <FormField
       control={form.control}
-      name='system_prompt_override'
+      name='system_prompt_force'
       render={({ field }) => (
         <FormItem className='flex items-center justify-between'>
           <div className='space-y-0.5'>
-            <FormLabel>{t('System Prompt Concatenation')}</FormLabel>
+            <FormLabel>{t('Force system prompt injection')}</FormLabel>
             <FormDescription>
-              {t('Concatenate channel system prompt with user&apos;s prompt')}
+              {t('Add the channel prompt even when the request already has a system prompt')}
             </FormDescription>
           </div>
           <FormControl>
             <Switch
               disabled={sensitiveLocked}
-              checked={field.value}
+              checked={field.value === true}
               onCheckedChange={field.onChange}
             />
           </FormControl>
+        </FormItem>
+      )}
+    />
+  )
+
+  const systemPromptModeField = (
+    <FormField
+      control={form.control}
+      name='system_prompt_mode'
+      render={({ field }) => (
+        <FormItem>
+          <FormLabel>{t('System prompt injection mode')}</FormLabel>
+          <Select
+            disabled={sensitiveLocked}
+            items={[
+              { value: 'prepend', label: t('Priority (prepend)') },
+              { value: 'append', label: t('Non-priority (append)') },
+              { value: 'replace', label: t('Replace existing system prompt') },
+            ]}
+            value={field.value || 'append'}
+            onValueChange={(value) => {
+              if (value === 'prepend' || value === 'append' || value === 'replace') {
+                field.onChange(value)
+              }
+            }}
+          >
+            <FormControl>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+            </FormControl>
+            <SelectContent alignItemWithTrigger={false}>
+              <SelectGroup>
+                <SelectItem value='prepend'>{t('Priority (prepend)')}</SelectItem>
+                <SelectItem value='append'>{t('Non-priority (append)')}</SelectItem>
+                <SelectItem value='replace'>{t('Replace existing system prompt')}</SelectItem>
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+          <FormDescription>
+            {t('Choose how the channel reminder combines with an existing system prompt')}
+          </FormDescription>
+          <FormMessage />
         </FormItem>
       )}
     />
@@ -5668,7 +5713,8 @@ export function ChannelMutateDrawer({
                 {currentType !== CHANNEL_TYPE_ADVANCED_CUSTOM &&
                   passthroughFields}
                 {systemPromptFields}
-                {systemPromptOverrideFields}
+                {systemPromptForceField}
+                {systemPromptModeField}
               </fieldset>
             </div>
             {fieldPassthroughFields}

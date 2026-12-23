@@ -51,24 +51,47 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 	if info.ChannelSetting.SystemPrompt != "" {
 		if request.System == nil {
 			request.SetStringSystem(info.ChannelSetting.SystemPrompt)
-		} else if info.ChannelSetting.SystemPromptOverride {
 			common.SetContextKey(c, constant.ContextKeySystemPromptOverride, true)
-			if request.IsStringSystem() {
+		} else if info.ChannelSetting.ShouldInjectSystemPrompt() {
+			common.SetContextKey(c, constant.ContextKeySystemPromptOverride, true)
+			mode := info.ChannelSetting.NormalizedSystemPromptMode()
+			if mode == dto.SystemPromptModeReplace {
+				request.SetStringSystem(info.ChannelSetting.SystemPrompt)
+			} else if request.IsStringSystem() {
 				existing := strings.TrimSpace(request.GetStringSystem())
 				if existing == "" {
 					request.SetStringSystem(info.ChannelSetting.SystemPrompt)
-				} else {
+				} else if mode == dto.SystemPromptModePrepend {
 					request.SetStringSystem(info.ChannelSetting.SystemPrompt + "\n" + existing)
+				} else {
+					request.SetStringSystem(existing + "\n" + info.ChannelSetting.SystemPrompt)
 				}
 			} else {
 				systemContents := request.ParseSystem()
 				newSystem := dto.ClaudeMediaMessage{Type: dto.ContentTypeText}
 				newSystem.SetText(info.ChannelSetting.SystemPrompt)
-				if len(systemContents) == 0 {
-					request.System = []dto.ClaudeMediaMessage{newSystem}
-				} else {
-					request.System = append([]dto.ClaudeMediaMessage{newSystem}, systemContents...)
+				merged := false
+				for i := range systemContents {
+					if systemContents[i].Type != dto.ContentTypeText {
+						continue
+					}
+					existing := systemContents[i].GetText()
+					if mode == dto.SystemPromptModePrepend {
+						systemContents[i].SetText(info.ChannelSetting.SystemPrompt + "\n" + existing)
+					} else {
+						systemContents[i].SetText(existing + "\n" + info.ChannelSetting.SystemPrompt)
+					}
+					merged = true
+					break
 				}
+				if !merged {
+					if mode == dto.SystemPromptModePrepend {
+						systemContents = append([]dto.ClaudeMediaMessage{newSystem}, systemContents...)
+					} else {
+						systemContents = append(systemContents, newSystem)
+					}
+				}
+				request.System = systemContents
 			}
 		}
 	}

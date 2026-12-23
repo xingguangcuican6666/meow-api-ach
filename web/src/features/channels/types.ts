@@ -88,6 +88,9 @@ export interface ChannelSettings {
   pass_through_body_enabled?: boolean
   responses_websocket_enabled?: boolean
   system_prompt?: string
+  system_prompt_force?: boolean
+  system_prompt_mode?: 'prepend' | 'append' | 'replace'
+  /** @deprecated Read for backward compatibility; use system_prompt_mode. */
   system_prompt_override?: boolean
   http_protocol?: 'auto' | 'http1' | string
   http2_connection_shards?: number
