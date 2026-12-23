@@ -1024,7 +1024,7 @@ export function transformChannelToFormDefaults(
     responses_websocket_enabled: false,
     system_prompt: '',
     system_prompt_force: false,
-    system_prompt_mode: 'append' as const,
+    system_prompt_mode: 'append' as SystemPromptMode,
     system_prompt_override: false,
   }
 
