@@ -462,6 +462,24 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 		if subConsume <= 0 {
 			subConsume = 1
 		}
+		// A free (administrator-granted) subscription funds requests that leave the
+		// paid wallet untouched. That covers a model which cannot spend real quota
+		// (FreeModel, or a resolved zero ratio/price) and a group restricted to the
+		// free wallet bucket, where the paid quota would never be charged. The price
+		// helper marks FreeModel only when free-model pre-consume is disabled, so the
+		// resolved rate is judged as well. Tiered estimates can understate the settled
+		// cost and are not treated as free here.
+		zeroCostModel := relayInfo.PriceData.FreeModel
+		if !zeroCostModel && relayInfo.TieredBillingSnapshot == nil {
+			if relayInfo.PriceData.GroupRatioInfo.GroupRatio == 0 {
+				zeroCostModel = true
+			} else if relayInfo.PriceData.UsePrice {
+				zeroCostModel = relayInfo.PriceData.ModelPrice == 0
+			} else {
+				zeroCostModel = relayInfo.PriceData.ModelRatio == 0
+			}
+		}
+		freeQuotaOnlyGroup := walletQuotaKind == ratio_setting.GroupQuotaTypeFree
 		session := &BillingSession{
 			relayInfo: relayInfo,
 			funding: &SubscriptionFunding{
@@ -469,7 +487,7 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 				userId:                relayInfo.UserId,
 				modelName:             relayInfo.GetBillingModelName(),
 				amount:                subConsume,
-				allowFreeSubscription: relayInfo.PriceData.FreeModel,
+				allowFreeSubscription: zeroCostModel || freeQuotaOnlyGroup,
 			},
 		}
 		// 必须传 subConsume 而非 preConsumedQuota，保证 SubscriptionFunding.amount、

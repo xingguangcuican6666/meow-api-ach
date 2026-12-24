@@ -17,6 +17,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	hosttypes "github.com/QuantumNous/new-api/types"
 
 	"github.com/gin-gonic/gin"
@@ -1569,6 +1570,11 @@ func TestSubscriptionModelWhitelistRoutesToWallet(t *testing.T) {
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
 
+	// A group restricted to the free wallet bucket must let a free subscription
+	// fund its priced models, because no paid quota is ever spent there.
+	require.NoError(t, ratio_setting.UpdateGroupQuotaTypesByJSONString(`{"free-quota-group":"free"}`))
+	t.Cleanup(func() { _ = ratio_setting.UpdateGroupQuotaTypesByJSONString(`{}`) })
+
 	oldDB, oldLogDB := model.DB, model.LOG_DB
 	oldMainType, oldLogType := common.MainDatabaseType(), common.LogDatabaseType()
 	model.DB, model.LOG_DB = db, db
@@ -1584,11 +1590,11 @@ func TestSubscriptionModelWhitelistRoutesToWallet(t *testing.T) {
 		&model.SubscriptionPreConsumeRecord{},
 	))
 
-	seedCase := func(t *testing.T, name string, allowed []string, strictOverflow bool, freeSubscription bool) (int, int) {
+	seedCase := func(t *testing.T, name string, allowed []string, strictOverflow bool, freeSubscription bool, group string) (int, int) {
 		t.Helper()
 		user := model.User{Username: name, AffCode: name + "-aff", Quota: 1_000_000, Status: common.UserStatusEnabled}
 		require.NoError(t, db.Create(&user).Error)
-		token := model.Token{UserId: user.Id, Key: name + "-key", Name: name, Status: common.TokenStatusEnabled, RemainQuota: 1_000_000}
+		token := model.Token{UserId: user.Id, Key: name + "-key", Name: name, Status: common.TokenStatusEnabled, RemainQuota: 1_000_000, Group: group}
 		require.NoError(t, db.Create(&token).Error)
 		plan := model.SubscriptionPlan{
 			Title: name, DurationUnit: model.SubscriptionDurationMonth, DurationValue: 1,
@@ -1610,27 +1616,40 @@ func TestSubscriptionModelWhitelistRoutesToWallet(t *testing.T) {
 		return user.Id, token.Id
 	}
 
-	newInfo := func(userId, tokenId int, key, modelName, preference string, modelIsFree bool) *relaycommon.RelayInfo {
+	newInfo := func(userId, tokenId int, key, modelName, preference string, priceData hosttypes.PriceData, usingGroup string) *relaycommon.RelayInfo {
+		if usingGroup == "" {
+			usingGroup = "default"
+		}
 		return &relaycommon.RelayInfo{
 			UserId: userId, TokenId: tokenId, TokenKey: key,
 			ChannelMeta:     &relaycommon.ChannelMeta{ChannelId: 1},
 			RequestId:       "req-" + key,
 			OriginModelName: modelName,
 			RelayFormat:     types.RelayFormatOpenAI,
-			UserGroup:       "default", UsingGroup: "default",
+			UserGroup:       "default", UsingGroup: usingGroup,
 			UserSetting:     dto.UserSetting{BillingPreference: preference},
 			ForcePreConsume: true,
 			StartTime:       time.Now(),
-			PriceData:       hosttypes.PriceData{FreeModel: modelIsFree},
+			PriceData:       priceData,
 		}
 	}
+
+	ratioPrice := func(ratio float64) hosttypes.PriceData {
+		return hosttypes.PriceData{ModelRatio: ratio, GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 1}}
+	}
+	pricePrice := func(price float64) hosttypes.PriceData {
+		return hosttypes.PriceData{UsePrice: true, ModelPrice: price, GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 1}}
+	}
+	freeModelPrice := hosttypes.PriceData{FreeModel: true, GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 1}}
 
 	testCases := []struct {
 		name          string
 		allowed       []string
 		strict        bool
 		freeSub       bool
-		modelIsFree   bool
+		price         hosttypes.PriceData
+		tiered        bool
+		group         string
 		preference    string
 		model         string
 		wantSource    string
@@ -1638,47 +1657,77 @@ func TestSubscriptionModelWhitelistRoutesToWallet(t *testing.T) {
 	}{
 		{
 			name:    "free subscription cannot fund a paid model; subscription_first falls back to wallet",
-			freeSub: true, preference: "subscription_first", model: "gpt-5.5",
+			freeSub: true, price: ratioPrice(1), preference: "subscription_first", model: "gpt-5.5",
 			wantSource: BillingSourceWallet,
 		},
 		{
 			name:    "free subscription cannot fund a paid model in subscription_only mode",
-			freeSub: true, strict: true, preference: "subscription_only", model: "gpt-5.5",
+			freeSub: true, price: ratioPrice(1), strict: true, preference: "subscription_only", model: "gpt-5.5",
 			wantErrorCode: types.ErrorCodeSubscriptionModelNotAllowed,
 		},
 		{
 			name:    "free subscription still covers a free model",
-			freeSub: true, modelIsFree: true, preference: "subscription_only", model: "gpt-5.5",
+			freeSub: true, price: freeModelPrice, preference: "subscription_only", model: "gpt-5.5",
 			wantSource: BillingSourceSubscription,
 		},
 		{
+			// A group restricted to the free wallet bucket never spends paid
+			// quota, so a free subscription may fund its priced models.
+			name:    "free subscription funds a priced model in a free-quota-only group",
+			freeSub: true, price: ratioPrice(0.6), group: "free-quota-group",
+			preference: "subscription_first", model: "gpt-5.5",
+			wantSource: BillingSourceSubscription,
+		},
+		{
+			name:    "free subscription funds a priced model in a free-quota-only group in subscription_only mode",
+			freeSub: true, price: ratioPrice(0.6), group: "free-quota-group",
+			preference: "subscription_only", model: "gpt-5.5",
+			wantSource: BillingSourceSubscription,
+		},
+		{
+			name:    "a zero model ratio is free even when free-model pre-consume is enabled",
+			freeSub: true, price: ratioPrice(0), preference: "subscription_only", model: "gpt-5.5",
+			wantSource: BillingSourceSubscription,
+		},
+		{
+			name:    "a zero fixed price is free even when free-model pre-consume is enabled",
+			freeSub: true, price: pricePrice(0), preference: "subscription_first", model: "gpt-5.5",
+			wantSource: BillingSourceSubscription,
+		},
+		{
+			name:    "a zero-priced fixed model with a paid tiered estimate is not treated as free",
+			freeSub: true, price: pricePrice(0), preference: "subscription_only", model: "gpt-5.5",
+			tiered:        true,
+			wantErrorCode: types.ErrorCodeSubscriptionModelNotAllowed,
+		},
+		{
 			name:    "subscription_first falls back to the wallet for a model outside the whitelist",
-			allowed: []string{"gpt-5.5"}, preference: "subscription_first", model: "gemini-2.0",
+			allowed: []string{"gpt-5.5"}, price: ratioPrice(1), preference: "subscription_first", model: "gemini-2.0",
 			wantSource: BillingSourceWallet,
 		},
 		{
 			name:    "the wallet fallback ignores allow_wallet_overflow because nothing ran out",
-			allowed: []string{"gpt-5.5"}, strict: true, preference: "subscription_first", model: "gemini-2.0",
+			allowed: []string{"gpt-5.5"}, price: ratioPrice(1), strict: true, preference: "subscription_first", model: "gemini-2.0",
 			wantSource: BillingSourceWallet,
 		},
 		{
 			name:    "subscription_first still uses the subscription for a whitelisted model",
-			allowed: []string{"gpt-5.5", "claude-*"}, preference: "subscription_first", model: "claude-sonnet-4",
+			allowed: []string{"gpt-5.5", "claude-*"}, price: ratioPrice(1), preference: "subscription_first", model: "claude-sonnet-4",
 			wantSource: BillingSourceSubscription,
 		},
 		{
 			name:    "subscription_only refuses a model outside the whitelist with a distinct code",
-			allowed: []string{"gpt-5.5"}, strict: true, preference: "subscription_only", model: "gemini-2.0",
+			allowed: []string{"gpt-5.5"}, price: ratioPrice(1), strict: true, preference: "subscription_only", model: "gemini-2.0",
 			wantErrorCode: types.ErrorCodeSubscriptionModelNotAllowed,
 		},
 		{
 			name:    "no whitelist keeps the legacy behavior for every model",
-			allowed: nil, preference: "subscription_first", model: "gemini-2.0",
+			allowed: nil, price: ratioPrice(1), preference: "subscription_first", model: "gemini-2.0",
 			wantSource: BillingSourceSubscription,
 		},
 		{
 			name:    "an exhausted subscription still reports insufficient quota, not model-not-allowed",
-			allowed: []string{"gpt-5.5"}, strict: true, preference: "subscription_only", model: "gpt-5.5",
+			allowed: []string{"gpt-5.5"}, price: ratioPrice(1), strict: true, preference: "subscription_only", model: "gpt-5.5",
 			wantErrorCode: types.ErrorCodeInsufficientUserQuota,
 		},
 	}
@@ -1686,7 +1735,7 @@ func TestSubscriptionModelWhitelistRoutesToWallet(t *testing.T) {
 	for index, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			name := fmt.Sprintf("whitelist_case_%d", index)
-			userId, tokenId := seedCase(t, name, tc.allowed, tc.strict, tc.freeSub)
+			userId, tokenId := seedCase(t, name, tc.allowed, tc.strict, tc.freeSub, tc.group)
 			if tc.wantErrorCode == types.ErrorCodeInsufficientUserQuota {
 				// Burn the whole subscription quota so the only reason to refuse
 				// is that the money is gone, not that the model is excluded.
@@ -1694,7 +1743,10 @@ func TestSubscriptionModelWhitelistRoutesToWallet(t *testing.T) {
 					Where("user_id = ?", userId).Update("amount_used", 100_000).Error)
 			}
 
-			info := newInfo(userId, tokenId, name+"-key", tc.model, tc.preference, tc.modelIsFree)
+			info := newInfo(userId, tokenId, name+"-key", tc.model, tc.preference, tc.price, tc.group)
+			if tc.tiered {
+				info.TieredBillingSnapshot = &billingexpr.BillingSnapshot{BillingMode: "tiered_expr"}
+			}
 			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 			ctx.Request = httptest.NewRequest("POST", "/v1/chat/completions", nil)
 
