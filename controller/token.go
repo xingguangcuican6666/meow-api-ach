@@ -293,7 +293,7 @@ func GetTokenUsage(c *gin.Context) {
 	})
 }
 
-var customTokenKeyPattern = regexp.MustCompile(`^[A-Za-z0-9]{32,128}$`)
+var customTokenKeyPattern = regexp.MustCompile(`^[A-Za-z0-9]{8,128}$`)
 
 func AddToken(c *gin.Context) {
 	request := tokenRequest{}

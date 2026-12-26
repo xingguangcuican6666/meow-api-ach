@@ -48,11 +48,11 @@ export function getApiKeyFormSchema(t: TFunction, maxAutoGroups = 5) {
       tokenCount: z.number().min(1).optional(),
     })
     .superRefine((data, ctx) => {
-      if (data.customKey && !/^(?:sk-)?[A-Za-z0-9]{32,128}$/.test(data.customKey)) {
+      if (data.customKey && !/^(?:sk-)?[A-Za-z0-9]{8,128}$/.test(data.customKey)) {
         ctx.addIssue({
           code: 'custom',
           path: ['customKey'],
-          message: t('Use 32–128 letters or digits, optionally prefixed with sk-'),
+          message: t('Use 8–128 letters or digits, optionally prefixed with sk-'),
         })
       }
       if (data.customKey && (data.tokenCount ?? 1) !== 1) {

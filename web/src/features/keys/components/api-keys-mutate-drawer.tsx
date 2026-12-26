@@ -432,7 +432,7 @@ export function ApiKeysMutateDrawer({
                         />
                       </FormControl>
                       <FormDescription>
-                        {t('Use 32–128 letters or digits, optionally prefixed with sk-')}
+                        {t('Use 8–128 letters or digits, optionally prefixed with sk-')}
                       </FormDescription>
                       <FormMessage />
                     </FormItem>

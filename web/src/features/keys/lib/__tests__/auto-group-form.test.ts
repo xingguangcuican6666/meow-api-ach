@@ -185,11 +185,11 @@ describe('API key Auto group form mapping', () => {
 test('blank keys are omitted and custom keys require single creation', () => {
   const schema = getApiKeyFormSchema(t)
   const input = { ...getApiKeyFormDefaultValues(false), name: 'test' }
-  const customKey = 'sk-abcdefgh12345678ABCDEFGH98765432'
+  const customKey = 'sk-Ab3dE6g8'
   const blank = schema.parse({ ...input, customKey: ' ', tokenCount: 2 })
   expect(transformFormDataToPayload(blank)).not.toHaveProperty('key')
   const single = schema.parse({ ...input, customKey })
   expect(transformFormDataToPayload(single).key).toBe(customKey)
   expect(schema.safeParse({ ...input, customKey, tokenCount: 2 }).success).toBe(false)
-  expect(schema.safeParse({ ...input, customKey: 'sk-short' }).success).toBe(false)
+  expect(schema.safeParse({ ...input, customKey: 'sk-Ab3dE6g' }).success).toBe(false)
 })

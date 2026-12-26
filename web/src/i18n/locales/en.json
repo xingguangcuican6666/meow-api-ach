@@ -2,7 +2,7 @@
   "translation": {
     "Custom API key": "Custom API key",
     "Leave blank to generate a random key": "Leave blank to generate a random key",
-    "Use 32–128 letters or digits, optionally prefixed with sk-": "Use 32–128 letters or digits, optionally prefixed with sk-",
+    "Use 8–128 letters or digits, optionally prefixed with sk-": "Use 8–128 letters or digits, optionally prefixed with sk-",
     "Set quantity to 1 for a custom key": "Set quantity to 1 for a custom key",
     "Download personal channels": "Download personal channels",
     "Download all your personal channels as JSON. API keys are excluded. Custom headers and URLs may contain secrets. Store the file securely.": "Download all your personal channels as JSON. API keys are excluded. Custom headers and URLs may contain secrets. Store the file securely.",

@@ -2,7 +2,7 @@
   "translation": {
     "Custom API key": "自訂 API 金鑰",
     "Leave blank to generate a random key": "留空則隨機產生",
-    "Use 32–128 letters or digits, optionally prefixed with sk-": "使用 32–128 位英文字母或數字，可帶 sk- 前綴",
+    "Use 8–128 letters or digits, optionally prefixed with sk-": "使用 8–128 位英文字母或數字，可帶 sk- 前綴",
     "Set quantity to 1 for a custom key": "自訂金鑰時請將數量設為 1",
     "Download personal channels": "下載個人渠道",
     "Download all your personal channels as JSON. API keys are excluded. Custom headers and URLs may contain secrets. Store the file securely.": "下載你所有個人渠道的 JSON 設定，不含 API 金鑰。自訂請求標頭和 URL 可能包含敏感資訊，請妥善保管檔案。",

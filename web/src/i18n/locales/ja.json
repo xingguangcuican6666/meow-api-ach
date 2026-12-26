@@ -2,7 +2,7 @@
   "translation": {
     "Custom API key": "カスタム API キー",
     "Leave blank to generate a random key": "空欄の場合はランダムに生成",
-    "Use 32–128 letters or digits, optionally prefixed with sk-": "半角英数字 32～128 文字（接頭辞 sk- は任意）",
+    "Use 8–128 letters or digits, optionally prefixed with sk-": "半角英数字 8～128 文字（接頭辞 sk- は任意）",
     "Set quantity to 1 for a custom key": "カスタムキーの場合は数量を 1 にしてください",
     "Download personal channels": "個人チャネルをダウンロード",
     "Download all your personal channels as JSON. API keys are excluded. Custom headers and URLs may contain secrets. Store the file securely.": "すべての個人チャネルを JSON でダウンロードします。API キーは含まれません。カスタムヘッダーや URL に機密情報が含まれる場合があるため、安全に保管してください。",

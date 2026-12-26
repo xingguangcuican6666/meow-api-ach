@@ -2,7 +2,7 @@
   "translation": {
     "Custom API key": "Khóa API tùy chỉnh",
     "Leave blank to generate a random key": "Để trống để tạo khóa ngẫu nhiên",
-    "Use 32–128 letters or digits, optionally prefixed with sk-": "Dùng 32–128 chữ cái Latinh hoặc chữ số, có thể thêm tiền tố sk-",
+    "Use 8–128 letters or digits, optionally prefixed with sk-": "Dùng 8–128 chữ cái Latinh hoặc chữ số, có thể thêm tiền tố sk-",
     "Set quantity to 1 for a custom key": "Đặt số lượng là 1 khi dùng khóa tùy chỉnh",
     "Download personal channels": "Tải xuống kênh cá nhân",
     "Download all your personal channels as JSON. API keys are excluded. Custom headers and URLs may contain secrets. Store the file securely.": "Tải toàn bộ kênh cá nhân của bạn dưới dạng JSON không kèm khóa API. Tiêu đề tùy chỉnh và URL có thể chứa thông tin bí mật. Hãy giữ tệp an toàn.",

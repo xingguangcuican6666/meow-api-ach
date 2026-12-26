@@ -635,7 +635,7 @@ func TestAPITokenAuditDatabaseMatrix(t *testing.T) {
 				require.NoError(t, db.Raw(versionSQL).Scan(&version).Error)
 				t.Logf("database version: %s", version)
 				verifyAPITokenAudit(t)
-				const key = "abcdefgh12345678ABCDEFGH98765432"
+				const key = "Ab3dE6g8"
 				for _, tc := range []struct {
 					input   string
 					success bool
@@ -701,7 +701,7 @@ func verifyAPITokenAudit(t *testing.T) {
 		failWrite, rateLimit, usePAT     bool
 	}{
 		{name: "create", method: "POST", path: "/", body: `{"name":"created","expired_time":-1,"unlimited_quota":true}`, action: "token.create", success: true},
-		{name: "invalid custom key", method: "POST", path: "/", body: `{"name":"invalid","key":"sk-short"}`, action: "token.create", params: `{"name":"invalid"}`},
+		{name: "invalid custom key", method: "POST", path: "/", body: `{"name":"invalid","key":"sk-Ab3dE6g"}`, action: "token.create", params: `{"name":"invalid"}`},
 		{name: "invalid create", method: "POST", path: "/", body: `{"name":"attempt","remain_quota":-1}`, action: "token.create", params: `{"name":"attempt"}`},
 		{name: "malformed body", method: "POST", path: "/", body: `{"key":"raw-body-secret"`, action: "token.create", params: `{}`},
 		{name: "validation error exceeds audit buffer", method: "POST", path: "/", body: `{"remain_quota":` + strings.Repeat("9", 64*1024) + `}`, action: "token.create", params: `{}`},
