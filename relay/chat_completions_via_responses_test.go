@@ -336,6 +336,7 @@ func TestSystemPromptModeIsSentToFakeSSEUpstream(t *testing.T) {
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 	info := &relaycommon.RelayInfo{
 		RelayMode:       relayconstant.RelayModeChatCompletions,
+		RelayFormat:     relaytypes.RelayFormatOpenAI,
 		IsStream:        true,
 		OriginModelName: "gpt-test",
 		ChannelMeta: &relaycommon.ChannelMeta{
