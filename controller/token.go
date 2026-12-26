@@ -3,6 +3,7 @@ package controller
 import (
 	"fmt"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -292,6 +293,8 @@ func GetTokenUsage(c *gin.Context) {
 	})
 }
 
+var customTokenKeyPattern = regexp.MustCompile(`^[A-Za-z0-9]{32,128}$`)
+
 func AddToken(c *gin.Context) {
 	request := tokenRequest{}
 	err := c.ShouldBindJSON(&request)
@@ -340,11 +343,19 @@ func AddToken(c *gin.Context) {
 		token.CrossGroupRetry = false
 		_ = token.SetAutoGroups(nil)
 	}
-	key, err := common.GenerateKey()
-	if err != nil {
-		common.ApiErrorI18n(c, i18n.MsgTokenGenerateFailed)
-		common.SysLog("failed to generate token key: " + err.Error())
-		return
+	key := strings.TrimSpace(token.Key)
+	if key == "" {
+		key, err = common.GenerateKey()
+		if err != nil {
+			common.ApiErrorI18n(c, i18n.MsgTokenGenerateFailed)
+			return
+		}
+	} else {
+		key = strings.TrimPrefix(key, "sk-")
+		if !customTokenKeyPattern.MatchString(key) {
+			common.ApiErrorI18n(c, i18n.MsgTokenInvalidCustomKey)
+			return
+		}
 	}
 	cleanToken := model.Token{
 		UserId:             c.GetInt("id"),
@@ -362,9 +373,8 @@ func AddToken(c *gin.Context) {
 		CrossGroupRetry:    token.CrossGroupRetry,
 		AutoGroups:         token.AutoGroups,
 	}
-	err = cleanToken.Insert()
-	if err != nil {
-		common.ApiError(c, err)
+	if err := cleanToken.Insert(); err != nil {
+		common.ApiErrorI18n(c, i18n.MsgTokenGenerateFailed)
 		return
 	}
 	params["id"] = cleanToken.Id

@@ -44,9 +44,24 @@ export function getApiKeyFormSchema(t: TFunction, maxAutoGroups = 5) {
       auto_groups_mode: z.enum(['inherit', 'custom']),
       auto_groups: z.array(z.string()),
       cross_group_retry: z.boolean().optional(),
+      customKey: z.string().trim().optional(),
       tokenCount: z.number().min(1).optional(),
     })
     .superRefine((data, ctx) => {
+      if (data.customKey && !/^(?:sk-)?[A-Za-z0-9]{32,128}$/.test(data.customKey)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['customKey'],
+          message: t('Use 32–128 letters or digits, optionally prefixed with sk-'),
+        })
+      }
+      if (data.customKey && (data.tokenCount ?? 1) !== 1) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['tokenCount'],
+          message: t('Set quantity to 1 for a custom key'),
+        })
+      }
       if (data.group === 'auto') {
         if (
           data.auto_groups_mode === 'custom' &&
@@ -105,6 +120,7 @@ export type ApiKeyFormValues = z.infer<ReturnType<typeof getApiKeyFormSchema>>
 
 export const API_KEY_FORM_DEFAULT_VALUES: ApiKeyFormValues = {
   name: '',
+  customKey: '',
   remain_quota_dollars: 10,
   expired_time: undefined,
   unlimited_quota: true,
@@ -141,6 +157,7 @@ export function transformFormDataToPayload(
 ): ApiKeyFormData {
   return {
     name: data.name,
+    ...(data.customKey && { key: data.customKey }),
     remain_quota: data.unlimited_quota
       ? 0
       : parseQuotaFromDollars(data.remain_quota_dollars || 0),

@@ -1,5 +1,9 @@
 {
   "translation": {
+    "Custom API key": "Clé API personnalisée",
+    "Leave blank to generate a random key": "Laisser vide pour générer une clé aléatoire",
+    "Use 32–128 letters or digits, optionally prefixed with sk-": "32 à 128 lettres ou chiffres, préfixe sk- facultatif",
+    "Set quantity to 1 for a custom key": "Pour une clé personnalisée, indiquez 1",
     "Download personal channels": "Télécharger mes canaux personnels",
     "Download all your personal channels as JSON. API keys are excluded. Custom headers and URLs may contain secrets. Store the file securely.": "Téléchargez tous vos canaux personnels au format JSON sans les clés API. Les en-têtes personnalisés et les URL peuvent contenir des secrets. Conservez le fichier en lieu sûr.",
     "Free input": "Saisie libre",

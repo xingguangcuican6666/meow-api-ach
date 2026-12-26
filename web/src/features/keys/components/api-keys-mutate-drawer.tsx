@@ -50,6 +50,7 @@ import {
   FormLabel,
   FormMessage,
 } from '@/components/ui/form'
+import { PasswordInput } from '@/components/password-input'
 import { Input } from '@/components/ui/input'
 import {
   Sheet,
@@ -415,6 +416,29 @@ export function ApiKeysMutateDrawer({
                   </FormItem>
                 )}
               />
+
+              {!isUpdate && (
+                <FormField
+                  control={form.control}
+                  name='customKey'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{t('Custom API key')}</FormLabel>
+                      <FormControl>
+                        <PasswordInput
+                          {...field}
+                          autoComplete='new-password'
+                          placeholder={t('Leave blank to generate a random key')}
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        {t('Use 32–128 letters or digits, optionally prefixed with sk-')}
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              )}
 
               <FormField
                 control={form.control}

@@ -1,5 +1,9 @@
 {
   "translation": {
+    "Custom API key": "Свой API-ключ",
+    "Leave blank to generate a random key": "Оставьте пустым для случайной генерации",
+    "Use 32–128 letters or digits, optionally prefixed with sk-": "32–128 латинских букв или цифр, префикс sk- необязателен",
+    "Set quantity to 1 for a custom key": "Для своего ключа укажите количество 1",
     "Download personal channels": "Скачать личные каналы",
     "Download all your personal channels as JSON. API keys are excluded. Custom headers and URLs may contain secrets. Store the file securely.": "Скачайте все свои личные каналы в формате JSON без ключей API. Заголовки и URL могут содержать секретные данные. Храните файл в безопасном месте.",
     "Free input": "Свободный ввод",

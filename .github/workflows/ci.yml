@@ -1,6 +1,8 @@
 name: CI
 
 on:
+  push:
+    branches: [main]
   pull_request:
     types: [opened, synchronize, closed]
 
@@ -19,12 +21,28 @@ jobs:
     timeout-minutes: 15
     env:
       GOWORK: 'off'
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci_test
+          MYSQL_ROOT_HOST: '%'
+        ports:
+          - 3306/tcp
+        options: --health-cmd="mysqladmin ping -h 127.0.0.1" --health-interval=5s --health-retries=20
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci_test
+        ports:
+          - 5432/tcp
+        options: --health-cmd="pg_isready -U postgres" --health-interval=5s --health-retries=20
 
     steps:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          repository: ${{ github.event.pull_request.base.repo.full_name }}
+          repository: ${{ github.event.pull_request.base.repo.full_name || github.repository }}
           ref: ${{ github.event.action == 'closed' && github.event.pull_request.base.ref || github.ref }}
 
       - name: Set up Go
@@ -54,6 +72,12 @@ jobs:
         working-directory: relaykit
         run: go build ./...
 
+      - name: Test token creation on SQLite, MySQL and PostgreSQL
+        env:
+          AUDIT_MYSQL_DSN: root:ci_test@tcp(127.0.0.1:${{ job.services.mysql.ports[3306] }})/mysql?parseTime=true
+          AUDIT_POSTGRES_DSN: postgres://postgres:ci_test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres?sslmode=disable
+        run: go test ./controller -run '^TestAPITokenAuditDatabaseMatrix$' -v
+
       - name: Test root and relaykit modules
         run: make test
 
@@ -70,7 +94,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          repository: ${{ github.event.pull_request.base.repo.full_name }}
+          repository: ${{ github.event.pull_request.base.repo.full_name || github.repository }}
           ref: ${{ github.event.action == 'closed' && github.event.pull_request.base.ref || github.ref }}
 
       - name: Set up Bun
@@ -86,3 +110,6 @@ jobs:
 
       - name: Test
         run: bun run test
+
+      - name: Build frontend
+        run: bun run build

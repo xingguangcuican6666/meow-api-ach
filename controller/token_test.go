@@ -635,6 +635,23 @@ func TestAPITokenAuditDatabaseMatrix(t *testing.T) {
 				require.NoError(t, db.Raw(versionSQL).Scan(&version).Error)
 				t.Logf("database version: %s", version)
 				verifyAPITokenAudit(t)
+				const key = "abcdefgh12345678ABCDEFGH98765432"
+				for _, tc := range []struct {
+					input   string
+					success bool
+				}{
+					{"sk-" + key, true}, {key, false}, {key + "-1", false}, {strings.Repeat("x", 129), false}, {"", true},
+				} {
+					c, w := newAuthenticatedContext(t, http.MethodPost, "/api/token/", gin.H{"name": "custom", "key": tc.input, "expired_time": -1}, 12345)
+					AddToken(c)
+					assert.Equal(t, tc.success, decodeAPIResponse(t, w).Success)
+					assert.NotContains(t, w.Body.String(), key)
+				}
+				var tokens []model.Token
+				require.NoError(t, db.Where("user_id = ?", 12345).Order("id").Find(&tokens).Error)
+				require.Len(t, tokens, 2)
+				assert.Equal(t, key, tokens[0].Key)
+				assert.Len(t, tokens[1].Key, 48)
 				if separateLog {
 					var count int64
 					require.NoError(t, db.Model(&model.AuditLog{}).Count(&count).Error)
@@ -684,6 +701,7 @@ func verifyAPITokenAudit(t *testing.T) {
 		failWrite, rateLimit, usePAT     bool
 	}{
 		{name: "create", method: "POST", path: "/", body: `{"name":"created","expired_time":-1,"unlimited_quota":true}`, action: "token.create", success: true},
+		{name: "invalid custom key", method: "POST", path: "/", body: `{"name":"invalid","key":"sk-short"}`, action: "token.create", params: `{"name":"invalid"}`},
 		{name: "invalid create", method: "POST", path: "/", body: `{"name":"attempt","remain_quota":-1}`, action: "token.create", params: `{"name":"attempt"}`},
 		{name: "malformed body", method: "POST", path: "/", body: `{"key":"raw-body-secret"`, action: "token.create", params: `{}`},
 		{name: "validation error exceeds audit buffer", method: "POST", path: "/", body: `{"remain_quota":` + strings.Repeat("9", 64*1024) + `}`, action: "token.create", params: `{}`},
