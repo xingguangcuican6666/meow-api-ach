@@ -43,7 +43,7 @@ func TestConvertClaudeRequestPreservesNativeClaudeCodeThinking(t *testing.T) {
 	temperature := 0.7
 	topP := 0.9
 	req := &dto.ClaudeRequest{
-		Model:        "claude-opus-4-8",
+		Model:        "claude-opus-4-6",
 		MaxTokens:    &maxTokens,
 		Temperature:  &temperature,
 		TopP:         &topP,
@@ -224,7 +224,7 @@ func TestConvertGeminiRequestNilRequest(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestConvertClaudeRequestOpus55AdaptiveThinking(t *testing.T) {
+func TestConvertClaudeRequestAdaptiveThinking(t *testing.T) {
 	budget := 4096
 	for _, tc := range []struct {
 		name       string
@@ -233,6 +233,9 @@ func TestConvertClaudeRequestOpus55AdaptiveThinking(t *testing.T) {
 		config     string
 		wantConfig string
 	}{
+		{"adaptive only", "claude-opus-4-8", &dto.Thinking{Type: "enabled", BudgetTokens: &budget}, `{"effort":"high"}`, `{"effort":"high"}`},
+		{"namespaced sonnet", "anthropic/claude-sonnet-5", &dto.Thinking{Type: "enabled", BudgetTokens: &budget}, "", `{"effort":"medium"}`},
+		{"adaptive with legacy budget", "claude-opus-4-7", &dto.Thinking{Type: "adaptive", BudgetTokens: &budget}, "", `{"effort":"medium"}`},
 		{"manual budget", "claude-opus-5-5", &dto.Thinking{Type: "enabled", BudgetTokens: &budget}, "", `{"effort":"medium"}`},
 		{"explicit effort wins", "anthropic/claude-opus-5-5", &dto.Thinking{Type: "enabled", BudgetTokens: &budget}, `{"effort":"high","format":{"type":"json_schema"}}`, `{"effort":"high","format":{"type":"json_schema"}}`},
 		{"disabled", "claude-opus-5-5", &dto.Thinking{Type: "disabled"}, "", `{"effort":"low"}`},

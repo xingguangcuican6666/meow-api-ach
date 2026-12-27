@@ -32,15 +32,27 @@ type claudeCapabilities struct {
 	strictSampling  bool
 }
 
-// IsClaudeOpus55 matches the model and its dated or effort-suffixed variants.
-func IsClaudeOpus55(model string) bool {
-	model = strings.ToLower(lastModelPathSegment(model))
-	return model == "claude-opus-5-5" || strings.HasPrefix(model, "claude-opus-5-5-")
+// ClaudeNeedsThinkingConversion leaves compatible native Messages controls intact,
+// including provider-specific modes on unknown Claude-compatible models.
+func ClaudeNeedsThinkingConversion(model string, thinking *dto.Thinking) bool {
+	if thinking == nil {
+		return false
+	}
+	caps := claudeCapabilitiesFor(model)
+	switch thinking.Type {
+	case "disabled":
+		return !caps.supportsDisable
+	case "adaptive":
+		return caps.adaptive && thinking.BudgetTokens != nil
+	case "", "enabled":
+		return !caps.supportsManual
+	default:
+		return false
+	}
 }
 
 func claudeCapabilitiesFor(model string) claudeCapabilities {
-	model = strings.ToLower(model)
-	opus55 := IsClaudeOpus55(model)
+	model = strings.ToLower(lastModelPathSegment(model))
 	capabilities := claudeCapabilities{supportsManual: true, supportsDisable: true}
 
 	switch {
@@ -59,14 +71,14 @@ func claudeCapabilitiesFor(model string) claudeCapabilities {
 		capabilities.supportsDisable = false
 		capabilities.supportsMax = true
 		capabilities.strictSampling = true
-	case opus55, strings.HasPrefix(model, "claude-opus-5"),
+	case strings.HasPrefix(model, "claude-opus-5"),
 		strings.HasPrefix(model, "claude-sonnet-5"),
 		strings.HasPrefix(model, "claude-opus-4-8"),
 		strings.HasPrefix(model, "claude-opus-4-7"):
 		capabilities.adaptive = true
 		capabilities.supportsManual = false
-		capabilities.supportsDisable = !opus55
-		if opus55 || strings.HasPrefix(model, "claude-opus-5") || strings.HasPrefix(model, "claude-sonnet-5") {
+		capabilities.supportsDisable = model != "claude-opus-5-5" && !strings.HasPrefix(model, "claude-opus-5-5-")
+		if strings.HasPrefix(model, "claude-opus-5") || strings.HasPrefix(model, "claude-sonnet-5") {
 			capabilities.defaultThinking = true
 		}
 		capabilities.supportsEffort = true
@@ -338,7 +350,7 @@ func ClaudeUsesManualThinking(model string, intent Intent) bool {
 }
 
 func IsKnownClaudeModel(model string) bool {
-	return IsClaudeOpus55(model) || isKnownClaudeModel(model)
+	return isKnownClaudeModel(strings.ToLower(lastModelPathSegment(model)))
 }
 
 func ResolveClaudeDefault(model string, intent Intent) Intent {
