@@ -223,3 +223,41 @@ func TestConvertGeminiRequestNilRequest(t *testing.T) {
 	_, err := (&Adaptor{}).ConvertGeminiRequest(nil, geminiToClaudeInfo(), nil)
 	require.Error(t, err)
 }
+
+func TestConvertClaudeRequestOpus55AdaptiveThinking(t *testing.T) {
+	budget := 4096
+	for _, tc := range []struct {
+		name       string
+		model      string
+		thinking   *dto.Thinking
+		config     string
+		wantConfig string
+	}{
+		{"manual budget", "claude-opus-5-5", &dto.Thinking{Type: "enabled", BudgetTokens: &budget}, "", `{"effort":"medium"}`},
+		{"explicit effort wins", "anthropic/claude-opus-5-5", &dto.Thinking{Type: "enabled", BudgetTokens: &budget}, `{"effort":"high","format":{"type":"json_schema"}}`, `{"effort":"high","format":{"type":"json_schema"}}`},
+		{"disabled", "claude-opus-5-5", &dto.Thinking{Type: "disabled"}, "", `{"effort":"low"}`},
+		{"adaptive", "claude-opus-5-5", &dto.Thinking{Type: "adaptive"}, `{"effort":"max"}`, `{"effort":"max"}`},
+		{"omitted", "claude-opus-5-5", nil, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := &dto.ClaudeRequest{Model: tc.model, Thinking: tc.thinking}
+			if tc.config != "" {
+				req.OutputConfig = []byte(tc.config)
+			}
+			info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{UpstreamModelName: tc.model}}
+			out, err := (&Adaptor{}).ConvertClaudeRequest(nil, info, req)
+			require.NoError(t, err)
+			got := out.(*dto.ClaudeRequest)
+			assert.Equal(t, tc.model, got.Model)
+			if tc.thinking == nil {
+				assert.Nil(t, got.Thinking)
+				assert.Empty(t, got.OutputConfig)
+				return
+			}
+			require.NotNil(t, got.Thinking)
+			assert.Equal(t, "adaptive", got.Thinking.Type)
+			assert.Nil(t, got.Thinking.BudgetTokens)
+			assert.JSONEq(t, tc.wantConfig, string(got.OutputConfig))
+		})
+	}
+}

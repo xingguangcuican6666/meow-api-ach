@@ -34,7 +34,11 @@ func ApplyReasoning(ctx context.Context, req *dto.ClaudeRequest, info convmeta.M
 	// instead of applying Anthropic model rules. Read portable effort for
 	// accounting metadata, but do not run the capability renderer or rewrite
 	// provider-native controls.
-	if !crossProtocol && source.IsEmpty() && suffix.IsEmpty() {
+	// Opus 5.5 rejects both manual budgets and explicit disabling, even on
+	// native Messages calls. Leave valid native adaptive settings untouched.
+	normalizeThinking := reasoning.IsClaudeOpus55(capabilityModel) && req.Thinking != nil &&
+		(req.Thinking.Type != "adaptive" || req.Thinking.BudgetTokens != nil)
+	if !crossProtocol && source.IsEmpty() && suffix.IsEmpty() && !normalizeThinking {
 		if info != nil {
 			effort := req.GetEfforts()
 			if effort == "" && req.Thinking != nil {
