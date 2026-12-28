@@ -37,9 +37,10 @@ import { CONSOLE_MODE_STORAGE_KEY } from '@/lib/console-mode'
 // The landing page reads the admin's custom home page setting; an empty
 // answer means the built-in page renders.
 vi.mock('@/features/home/api', () => ({
-  getHomePageContent: async () => ({ success: true, data: '' }),
+  getHomePageContent: async () => ({ success: true, data: homeContent }),
 }))
 
+let homeContent = ''
 function renderHome(mode: 'classic' | 'relay') {
   if (mode === 'relay') {
     localStorage.setItem(CONSOLE_MODE_STORAGE_KEY, mode)
@@ -79,6 +80,7 @@ function restoreDocumentState() {
 }
 
 beforeEach(() => {
+  homeContent = 'meowarch:legacy'
   localStorage.clear()
   restoreDocumentState()
 })
@@ -90,7 +92,7 @@ afterEach(() => {
 })
 
 describe('home page consoles', () => {
-  it('renders the classic landing sections by default', async () => {
+  it('renders the original classic sections when selected', async () => {
     const view = renderHome('classic')
 
     // The classic hero keeps its terminal demo; the relay hero does not.
@@ -135,4 +137,39 @@ describe('home page consoles', () => {
     ).toBeNull()
     expect(screen.queryByText('Authorization: Bearer sk-••••')).toBeNull()
   })
+})
+
+it.each(['classic', 'relay'] as const)(
+  'shows the v5 gateway and real friend link in %s mode',
+  async (mode) => {
+    homeContent = ''
+    renderHome(mode)
+    expect(
+      await screen.findByRole('link', { name: /亿信互联/ })
+    ).toHaveAttribute('href', 'https://www.qiezic.com/')
+    expect(screen.getByText(`${window.location.origin}/v1`)).toBeVisible()
+    expect(screen.queryByText(/MODEL_ID/)).toBeNull()
+  }
+)
+it('uses configured headings and hides empty friend lists', async () => {
+  homeContent = `meowarch:v5\n${JSON.stringify({
+    title: 'My gateway',
+    accent: 'API',
+    intro: 'Welcome',
+    clients: [],
+    friends: [],
+  })}`
+  renderHome('classic')
+  expect(
+    await screen.findByRole('heading', { name: /My gateway/ })
+  ).toBeVisible()
+  expect(screen.queryByText('亿信互联')).toBeNull()
+})
+it('keeps custom URL homepages', async () => {
+  homeContent = 'https://example.org/'
+  renderHome('classic')
+  expect(await screen.findByTitle('Custom Home Page')).toHaveAttribute(
+    'src',
+    homeContent
+  )
 })

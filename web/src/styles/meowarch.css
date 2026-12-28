@@ -1,0 +1,935 @@
+#meowarch-home-v5 {
+  --mh5-bg: #f9fafc;
+  --mh5-ink: #202438;
+  --mh5-text: #515b72;
+  --mh5-muted: #727b90;
+  --mh5-accent: #5c53a6;
+  --mh5-primary: #5650a0;
+  --mh5-primary-ink: #fff;
+  --mh5-primary-hover: #47418d;
+  --mh5-line: #e1e4ee;
+  --mh5-soft: #eff1f8;
+  --mh5-on-soft: #e5e8f3;
+  --mh5-track: #adafd0;
+  --mh5-signal: #7770d8;
+  --mh5-signal-end: #61b9d6;
+  --mh5-surface: #fff;
+  --mh5-surface-2: #f5f6fc;
+  --mh5-rim: #fefeff;
+  --mh5-edge: #d6d9e9;
+  --mh5-stone-0: #fff;
+  --mh5-stone-1: #f0effb;
+  --mh5-stone-2: #d6d5ef;
+  --mh5-stone-3: #b7b9db;
+  --mh5-stone-4: #9b9cc7;
+  --mh5-floor-shadow: #6b6a9d;
+  --mh5-aura: #e4e4fc;
+  --mh5-sculpture-line: #bfc1dd;
+  --mh5-code-key: #5d50aa;
+  --mh5-code-string: #26716a;
+  --mh5-code-value: #955466;
+  --mh5-lift: 0 15px 42px -30px #46417660, 0 2px 4px #66618b08;
+  --mh5-font:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
+  --mh5-mono:
+    ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
+  background:
+    radial-gradient(ellipse 44% 310px at 75% 13%, #eaf0fd 0%, transparent 95%),
+    var(--mh5-bg);
+  color: var(--mh5-ink);
+  font: 15px/1.7 var(--mh5-font);
+  -webkit-font-smoothing: antialiased;
+  isolation: isolate;
+  padding-block: 0 28px;
+}
+:where(
+    html[data-theme='dark'],
+    body[data-theme='dark'],
+    [theme-mode='dark'],
+    [semi-theme='dark'],
+    .dark
+  )
+  #meowarch-home-v5,
+#meowarch-home-v5[data-mh-theme='dark'] {
+  --mh5-bg: #181a26;
+  --mh5-ink: #edf0fa;
+  --mh5-text: #c0c7d9;
+  --mh5-muted: #a2aec4;
+  --mh5-accent: #c1b9ff;
+  --mh5-primary: #c1b8ff;
+  --mh5-primary-ink: #211c43;
+  --mh5-primary-hover: #d8d1ff;
+  --mh5-line: #3b3d52;
+  --mh5-soft: #26293b;
+  --mh5-on-soft: #30334b;
+  --mh5-track: #74769e;
+  --mh5-signal: #bab0fb;
+  --mh5-signal-end: #92d6e9;
+  --mh5-surface: #282b3d;
+  --mh5-surface-2: #202335;
+  --mh5-rim: #45485d;
+  --mh5-edge: #3c4056;
+  --mh5-stone-0: #66647f;
+  --mh5-stone-1: #4d4d69;
+  --mh5-stone-2: #3f415d;
+  --mh5-stone-3: #313650;
+  --mh5-stone-4: #292c42;
+  --mh5-floor-shadow: #050711;
+  --mh5-aura: #373353;
+  --mh5-sculpture-line: #7c7b9f;
+  --mh5-code-key: #c6baff;
+  --mh5-code-string: #a6ddd3;
+  --mh5-code-value: #e8a9b8;
+  --mh5-lift: 0 15px 42px -30px #050611aa, 0 2px 4px #05061133;
+  background:
+    radial-gradient(ellipse 44% 310px at 75% 13%, #292b43 0%, transparent 95%),
+    var(--mh5-bg);
+}
+#meowarch-home-v5 *,
+#meowarch-home-v5 *::before,
+#meowarch-home-v5 *::after {
+  box-sizing: border-box;
+}
+#meowarch-home-v5 a {
+  color: inherit;
+  text-decoration: none;
+}
+#meowarch-home-v5 button {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+#meowarch-home-v5 h1,
+#meowarch-home-v5 h2,
+#meowarch-home-v5 h3,
+#meowarch-home-v5 p,
+#meowarch-home-v5 pre,
+#meowarch-home-v5 figure {
+  margin: 0;
+}
+#meowarch-home-v5 button:focus-visible,
+#meowarch-home-v5 a:focus-visible,
+#meowarch-home-v5 [tabindex='0']:focus-visible {
+  outline: 2px solid var(--mh5-accent);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+#meowarch-home-v5 .mh5-wrap {
+  width: min(calc(100% - 96px), 1200px);
+  margin-inline: auto;
+}
+#meowarch-home-v5 .mh5-icon {
+  width: 19px;
+  height: 19px;
+  display: block;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#meowarch-home-v5 .mh5-label {
+  font: 10px/1.6 var(--mh5-mono);
+  letter-spacing: 0.1em;
+  color: var(--mh5-muted);
+  text-transform: uppercase;
+}
+#meowarch-home-v5 .mh5-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--mh5-text);
+  font-size: 13px;
+  line-height: 1.55;
+  transition: color 0.18s;
+  white-space: nowrap;
+}
+#meowarch-home-v5 .mh5-link:hover {
+  color: var(--mh5-accent);
+}
+#meowarch-home-v5 .mh5-link .mh5-icon {
+  width: 15px;
+  height: 15px;
+  transition: transform 0.22s;
+}
+#meowarch-home-v5 .mh5-link:hover .mh5-icon {
+  transform: translate(2px, -2px);
+}
+#meowarch-home-v5 .mh5-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 0.89fr) minmax(0, 1.14fr);
+  gap: 17px;
+  min-height: 488px;
+  align-items: center;
+  padding-block: 49px 43px;
+}
+#meowarch-home-v5 .mh5-lead {
+  min-width: 0;
+  position: relative;
+  z-index: 1;
+}
+#meowarch-home-v5 .mh5-wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--mh5-accent);
+  font: 600 12px/1.7 var(--mh5-mono);
+  letter-spacing: 0.035em;
+}
+#meowarch-home-v5 .mh5-wordmark .mh5-dot {
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  background: var(--mh5-surface);
+  box-shadow: inset 0 -2px 2px var(--mh5-stone-2);
+}
+#meowarch-home-v5 .mh5-lead h1 {
+  margin: 17px 0 17px;
+  font-size: clamp(43px, 4.7vw, 67px);
+  font-weight: 730;
+  line-height: 1.18;
+  letter-spacing: -0.062em;
+  word-break: keep-all;
+}
+#meowarch-home-v5 .mh5-lead h1 span {
+  color: var(--mh5-accent);
+}
+#meowarch-home-v5 .mh5-intro {
+  color: var(--mh5-text);
+  font-size: 15px;
+  line-height: 1.9;
+  max-width: 30em;
+}
+#meowarch-home-v5 .mh5-actions {
+  margin-top: 26px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 19px;
+}
+#meowarch-home-v5 .mh5-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  background: var(--mh5-primary);
+  color: var(--mh5-primary-ink);
+  font-size: 14px;
+  font-weight: 630;
+  min-height: 46px;
+  padding: 0 18px;
+  border-radius: 11px;
+  border: 1px solid #ffffff34;
+  box-shadow:
+    0 5px 12px -5px var(--mh5-primary),
+    inset 0 1px 1px #ffffff43;
+  transition:
+    background 0.18s,
+    transform 0.18s,
+    box-shadow 0.18s;
+}
+#meowarch-home-v5 .mh5-primary:hover {
+  background: var(--mh5-primary-hover);
+  transform: translateY(-2px);
+  box-shadow:
+    0 7px 16px -5px var(--mh5-primary),
+    inset 0 1px 1px #ffffff50;
+}
+#meowarch-home-v5 .mh5-primary:active {
+  transform: translateY(1px);
+  box-shadow: inset 0 2px 3px #00000015;
+}
+#meowarch-home-v5 .mh5-primary .mh5-icon {
+  width: 17px;
+  height: 17px;
+}
+#meowarch-home-v5 .mh5-console {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--mh5-ink);
+}
+#meowarch-home-v5 .mh5-base {
+  margin-top: 27px;
+}
+#meowarch-home-v5 .mh5-base .mh5-label {
+  margin-bottom: 5px;
+}
+#meowarch-home-v5 .mh5-base-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: 9px;
+  border: 1px solid var(--mh5-edge);
+  background: linear-gradient(180deg, var(--mh5-surface), var(--mh5-surface-2));
+  box-shadow: inset 0 1px 2px #4d527707;
+  padding: 5px 6px 5px 10px;
+}
+#meowarch-home-v5 .mh5-base-line code {
+  font: 12px/1.6 var(--mh5-mono);
+  color: var(--mh5-text);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+#meowarch-home-v5 .mh5-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: var(--mh5-accent);
+  padding: 6px 7px;
+  font-size: 11px;
+  border-radius: 6px;
+  white-space: nowrap;
+  transition:
+    background 0.16s,
+    transform 0.16s;
+  flex-shrink: 0;
+}
+#meowarch-home-v5 .mh5-copy:hover {
+  background: var(--mh5-on-soft);
+}
+#meowarch-home-v5 .mh5-copy:active {
+  transform: scale(0.95);
+}
+#meowarch-home-v5 .mh5-copy .mh5-icon {
+  width: 15px;
+  height: 15px;
+}
+#meowarch-home-v5 .mh5-art {
+  min-width: 0;
+  position: relative;
+  align-self: center;
+}
+#meowarch-home-v5 .mh5-art > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 427px;
+  overflow: visible;
+}
+#meowarch-home-v5 .mh5-art figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 12px;
+  color: var(--mh5-muted);
+  font-size: 11px;
+  margin-top: -2px;
+}
+#meowarch-home-v5 .mh5-pause {
+  font: 11px/1.6 var(--mh5-font);
+  color: var(--mh5-muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 6px;
+  padding: 5px 7px;
+}
+#meowarch-home-v5 .mh5-pause:hover {
+  color: var(--mh5-accent);
+  background: var(--mh5-soft);
+}
+#meowarch-home-v5 .mh5-pause .mh5-icon {
+  width: 13px;
+  height: 13px;
+}
+#meowarch-home-v5 .mh5-route-name {
+  font: 12px var(--mh5-mono);
+  fill: var(--mh5-muted);
+  transition: fill 0.25s;
+}
+#meowarch-home-v5 .mh5-track {
+  fill: none;
+  stroke: var(--mh5-track);
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  opacity: 0.77;
+  transition:
+    stroke 0.25s,
+    opacity 0.25s;
+}
+#meowarch-home-v5 .mh5-port {
+  fill: var(--mh5-surface);
+  stroke: var(--mh5-track);
+  stroke-width: 1.5;
+  transition:
+    fill 0.2s,
+    stroke 0.2s;
+}
+#meowarch-home-v5 .mh5-wire[data-active='true'] .mh5-route-name {
+  fill: var(--mh5-accent);
+  font-weight: 650;
+}
+#meowarch-home-v5 .mh5-wire[data-active='true'] .mh5-track {
+  stroke: var(--mh5-signal);
+  opacity: 1;
+  stroke-width: 1.9;
+}
+#meowarch-home-v5 .mh5-wire[data-active='true'] .mh5-port {
+  fill: var(--mh5-signal);
+  stroke: var(--mh5-signal);
+}
+#meowarch-home-v5 .mh5-beam {
+  fill: none;
+  stroke: var(--mh5-signal);
+  stroke-width: 3.4;
+  stroke-dasharray: 10 90;
+  stroke-dashoffset: 0;
+  stroke-linecap: round;
+  opacity: 0.72;
+  animation: mh5-stream 5.4s linear infinite;
+  transition: opacity 0.2s;
+  pointer-events: none;
+}
+#meowarch-home-v5 .mh5-wire[data-active='true'] .mh5-beam {
+  opacity: 1;
+  stroke-width: 4;
+}
+#meowarch-home-v5 .mh5-beam.mh5-b2 {
+  animation-delay: -1.3s;
+  stroke: var(--mh5-signal-end);
+}
+#meowarch-home-v5 .mh5-beam.mh5-b3 {
+  animation-delay: -2.6s;
+}
+#meowarch-home-v5 .mh5-beam.mh5-b4 {
+  animation-delay: -3.8s;
+  stroke: var(--mh5-signal-end);
+}
+#meowarch-home-v5 .mh5-beam.mh5-output {
+  stroke: var(--mh5-signal);
+  animation-duration: 3s;
+}
+#meowarch-home-v5 .mh5-plane-edge {
+  stroke: var(--mh5-sculpture-line);
+  stroke-width: 0.8;
+  stroke-linejoin: round;
+}
+#meowarch-home-v5 .mh5-plane-incise {
+  stroke: var(--mh5-sculpture-line);
+  stroke-width: 0.8;
+  fill: none;
+  opacity: 0.6;
+}
+#meowarch-home-v5 .mh5-portal {
+  animation: mh5-float 7s ease-in-out infinite;
+}
+#meowarch-home-v5 .mh5-stone0 {
+  stop-color: var(--mh5-stone-0);
+}
+#meowarch-home-v5 .mh5-stone1 {
+  stop-color: var(--mh5-stone-1);
+}
+#meowarch-home-v5 .mh5-stone2 {
+  stop-color: var(--mh5-stone-2);
+}
+#meowarch-home-v5 .mh5-stone3 {
+  stop-color: var(--mh5-stone-3);
+}
+#meowarch-home-v5 .mh5-stone4 {
+  stop-color: var(--mh5-stone-4);
+}
+#meowarch-home-v5 .mh5-aura-stop {
+  stop-color: var(--mh5-aura);
+}
+#meowarch-home-v5 .mh5-shadow-stop {
+  stop-color: var(--mh5-floor-shadow);
+}
+#meowarch-home-v5 .mh5-gateway-type {
+  fill: var(--mh5-accent);
+  font: 600 11px var(--mh5-mono);
+  letter-spacing: 0.07em;
+}
+#meowarch-home-v5 .mh5-gateway-small {
+  fill: var(--mh5-muted);
+  font: 10px var(--mh5-mono);
+  letter-spacing: 0.04em;
+}
+#meowarch-home-v5[data-mh-paused='true'] .mh5-beam,
+#meowarch-home-v5[data-mh-paused='true'] .mh5-portal {
+  animation-play-state: paused;
+}
+@keyframes mh5-stream {
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+@keyframes mh5-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+@keyframes mh5-ease-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+#meowarch-home-v5 .mh5-rise {
+  animation: mh5-ease-in 0.65s cubic-bezier(0.2, 0.75, 0.2, 1) both;
+}
+#meowarch-home-v5 .mh5-rise-2 {
+  animation-delay: 0.07s;
+}
+#meowarch-home-v5 .mh5-rise-3 {
+  animation-delay: 0.14s;
+}
+
+#meowarch-home-v5 .mh5-section {
+  padding-block: 39px;
+}
+#meowarch-home-v5 .mh5-section h2,
+#meowarch-home-v5 .mh5-finish h2 {
+  font-size: clamp(24px, 2.35vw, 32px);
+  font-weight: 680;
+  line-height: 1.4;
+  letter-spacing: -0.046em;
+}
+#meowarch-home-v5 .mh5-section-copy p {
+  color: var(--mh5-text);
+  margin-top: 7px;
+  font-size: 13px;
+  max-width: 36em;
+  line-height: 1.85;
+}
+#meowarch-home-v5 .mh5-resource {
+  display: grid;
+  grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.62fr);
+  gap: 44px;
+  align-items: center;
+  padding-block: 26px 33px;
+  border-bottom: 1px solid var(--mh5-line);
+}
+#meowarch-home-v5 .mh5-resource-board {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  position: relative;
+  background: linear-gradient(135deg, var(--mh5-surface), var(--mh5-surface-2));
+  border: 1px solid var(--mh5-edge);
+  border-top-color: var(--mh5-rim);
+  border-radius: 16px;
+  padding: 15px 17px;
+  box-shadow: var(--mh5-lift);
+}
+#meowarch-home-v5 .mh5-resource-group {
+  min-width: 0;
+  padding-inline: 4px 12px;
+}
+#meowarch-home-v5 .mh5-resource-group + .mh5-resource-group {
+  padding-inline: 17px 0;
+  border-left: 1px solid var(--mh5-line);
+}
+#meowarch-home-v5 .mh5-resource-label {
+  color: var(--mh5-muted);
+  font: 11px var(--mh5-font);
+  margin: 0 0 7px 2px;
+}
+#meowarch-home-v5 .mh5-resource-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 7px 2px;
+  font-size: 13px;
+  color: var(--mh5-ink);
+  font-weight: 550;
+  transition: color 0.18s;
+}
+#meowarch-home-v5 .mh5-resource-link span:nth-child(2) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#meowarch-home-v5 .mh5-resource-link:hover {
+  color: var(--mh5-accent);
+}
+#meowarch-home-v5 .mh5-resource-glyph {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: linear-gradient(155deg, var(--mh5-surface), var(--mh5-soft));
+  border: 1px solid var(--mh5-edge);
+  border-top-color: var(--mh5-rim);
+  box-shadow: 0 3px 5px #403b690b;
+  border-radius: 10px;
+  color: var(--mh5-accent);
+  transition: transform 0.18s;
+}
+#meowarch-home-v5 .mh5-resource-glyph .mh5-icon {
+  width: 17px;
+  height: 17px;
+}
+#meowarch-home-v5 .mh5-resource-link > .mh5-icon {
+  width: 15px;
+  height: 15px;
+  color: var(--mh5-muted);
+  margin-left: auto;
+  transition: transform 0.2s;
+}
+#meowarch-home-v5 .mh5-resource-link:hover .mh5-resource-glyph {
+  transform: translateY(-2px);
+}
+#meowarch-home-v5 .mh5-resource-link:hover > .mh5-icon {
+  transform: translate(2px, -2px);
+  color: var(--mh5-accent);
+}
+/* Directory stays a flexible single row today and wraps as actual links are added. */
+#meowarch-home-v5 .mh5-friends {
+  display: grid;
+  grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.62fr);
+  gap: 44px;
+  padding-block: 34px 37px;
+  align-items: center;
+}
+#meowarch-home-v5 .mh5-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  align-items: stretch;
+  gap: 12px;
+  min-width: 0;
+}
+#meowarch-home-v5 .mh5-friend {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 18px;
+  min-width: 0;
+  background: linear-gradient(125deg, var(--mh5-surface), var(--mh5-surface-2));
+  border-radius: 15px;
+  border: 1px solid var(--mh5-edge);
+  border-top-color: var(--mh5-rim);
+  box-shadow: var(--mh5-lift);
+  transition:
+    color 0.18s,
+    transform 0.2s,
+    box-shadow 0.2s;
+}
+#meowarch-home-v5 .mh5-friend:hover {
+  color: var(--mh5-accent);
+  transform: translateY(-2px);
+}
+#meowarch-home-v5 .mh5-friend-glyph {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  background: linear-gradient(145deg, var(--mh5-surface), var(--mh5-soft));
+  border: 1px solid var(--mh5-edge);
+  border-top-color: var(--mh5-rim);
+  border-radius: 12px;
+  color: var(--mh5-accent);
+  font:
+    italic 24px Georgia,
+    serif;
+  box-shadow: 0 3px 7px #403b690e;
+}
+#meowarch-home-v5 .mh5-friend-glyph img {
+  width: 30px;
+  height: 30px;
+  display: block;
+  object-fit: contain;
+}
+#meowarch-home-v5 .mh5-friend-text {
+  flex: 1;
+  min-width: 0;
+}
+#meowarch-home-v5 .mh5-friend-text strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+#meowarch-home-v5 .mh5-friend-text .mh5-intro-friend {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--mh5-text);
+  line-height: 1.6;
+}
+#meowarch-home-v5 .mh5-friend-text small {
+  display: block;
+  font: 11px/1.5 var(--mh5-mono);
+  color: var(--mh5-muted);
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+#meowarch-home-v5 .mh5-friend .mh5-icon {
+  width: 18px;
+  height: 18px;
+  color: var(--mh5-muted);
+  transition:
+    transform 0.2s,
+    color 0.2s;
+}
+#meowarch-home-v5 .mh5-friend:hover .mh5-icon {
+  transform: translate(2px, -2px);
+  color: var(--mh5-accent);
+}
+/* Final aperture: a restrained miniature echo of the opening sculpture. */
+#meowarch-home-v5 .mh5-finish {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 136px minmax(0, 1fr) auto;
+  gap: 25px;
+  align-items: center;
+  min-height: 151px;
+  padding: 19px 25px 19px 20px;
+  margin: 4px 0 28px;
+  background:
+    radial-gradient(
+      ellipse 65% 130% at 4% -36%,
+      var(--mh5-aura),
+      transparent 87%
+    ),
+    linear-gradient(155deg, var(--mh5-surface), var(--mh5-surface-2));
+  border: 1px solid var(--mh5-edge);
+  border-top-color: var(--mh5-rim);
+  border-radius: 20px;
+  box-shadow: var(--mh5-lift);
+}
+#meowarch-home-v5 .mh5-finish::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--mh5-stone-3) 28%,
+    transparent 85%
+  );
+  opacity: 0.6;
+  pointer-events: none;
+}
+#meowarch-home-v5 .mh5-finish-art {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+#meowarch-home-v5 .mh5-finish-copy {
+  min-width: 0;
+}
+#meowarch-home-v5 .mh5-finish h2 {
+  font-size: clamp(23px, 2.1vw, 30px);
+}
+#meowarch-home-v5 .mh5-finish p {
+  font-size: 13px;
+  color: var(--mh5-text);
+  margin-top: 7px;
+}
+#meowarch-home-v5 .mh5-finish-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  justify-content: flex-end;
+}
+#meowarch-home-v5 .mh5-finish-actions .mh5-primary {
+  min-height: 42px;
+  padding-inline: 16px;
+  font-size: 13px;
+}
+@media (max-width: 1060px) {
+  #meowarch-home-v5 .mh5-wrap {
+    width: calc(100% - 64px);
+  }
+  #meowarch-home-v5 .mh5-hero {
+    gap: 10px;
+    min-height: 420px;
+    padding-block: 39px 36px;
+  }
+  #meowarch-home-v5 .mh5-hero h1 {
+    font-size: clamp(41px, 5.3vw, 56px);
+  }
+  #meowarch-home-v5 .mh5-resource,
+  #meowarch-home-v5 .mh5-friends {
+    gap: 28px;
+  }
+  #meowarch-home-v5 .mh5-finish {
+    grid-template-columns: 110px minmax(0, 1fr) auto;
+    gap: 19px;
+    padding-inline: 16px 20px;
+  }
+}
+@media (max-width: 785px) {
+  #meowarch-home-v5 .mh5-wrap {
+    width: calc(100% - 40px);
+  }
+  #meowarch-home-v5 {
+    background:
+      radial-gradient(
+        ellipse 100% 24% at 80% 21%,
+        var(--mh5-aura),
+        transparent 90%
+      ),
+      var(--mh5-bg);
+  }
+  #meowarch-home-v5 .mh5-hero {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: 30px 25px;
+    gap: 10px;
+    min-height: 0;
+  }
+  #meowarch-home-v5 .mh5-hero h1 {
+    font-size: clamp(37px, 9vw, 53px);
+    margin-block: 13px 12px;
+  }
+  #meowarch-home-v5 .mh5-intro {
+    font-size: 14px;
+  }
+  #meowarch-home-v5 .mh5-actions {
+    margin-top: 19px;
+    gap: 13px;
+  }
+  #meowarch-home-v5 .mh5-primary {
+    min-height: 43px;
+  }
+  #meowarch-home-v5 .mh5-base {
+    margin-top: 18px;
+  }
+  #meowarch-home-v5 .mh5-art {
+    width: min(100%, 530px);
+    margin-inline: auto;
+  }
+  #meowarch-home-v5 .mh5-art > svg {
+    max-height: 315px;
+  }
+  #meowarch-home-v5 .mh5-art figcaption {
+    font-size: 10px;
+    padding-inline: 4px;
+  }
+  #meowarch-home-v5 .mh5-section {
+    padding-block: 25px;
+  }
+  #meowarch-home-v5 .mh5-resource,
+  #meowarch-home-v5 .mh5-friends {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  #meowarch-home-v5 .mh5-resource-board {
+    padding: 13px 12px;
+  }
+  #meowarch-home-v5 .mh5-resource-group {
+    padding-inline: 1px 6px;
+  }
+  #meowarch-home-v5 .mh5-resource-group + .mh5-resource-group {
+    padding-inline: 10px 0;
+  }
+  #meowarch-home-v5 .mh5-resource-link {
+    gap: 8px;
+    font-size: 12px;
+  }
+  #meowarch-home-v5 .mh5-resource-glyph {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+  }
+  #meowarch-home-v5 .mh5-finish {
+    grid-template-columns: 80px minmax(0, 1fr);
+    column-gap: 13px;
+    row-gap: 12px;
+    padding: 14px 14px 17px;
+    min-height: 0;
+    border-radius: 17px;
+  }
+  #meowarch-home-v5 .mh5-finish h2 {
+    font-size: 21px;
+  }
+  #meowarch-home-v5 .mh5-finish p {
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  #meowarch-home-v5 .mh5-finish-actions {
+    grid-column: 2;
+    justify-content: flex-start;
+    gap: 11px;
+  }
+  #meowarch-home-v5 .mh5-friend {
+    padding: 13px 14px;
+  }
+}
+@media (max-width: 355px) {
+  #meowarch-home-v5 .mh5-wrap {
+    width: calc(100% - 28px);
+  }
+  #meowarch-home-v5 .mh5-actions {
+    gap: 9px;
+  }
+  #meowarch-home-v5 .mh5-primary {
+    padding-inline: 13px;
+  }
+  #meowarch-home-v5 .mh5-resource-board {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  #meowarch-home-v5 .mh5-resource-group + .mh5-resource-group {
+    padding: 11px 1px 0;
+    border-left: 0;
+    border-top: 1px solid var(--mh5-line);
+  }
+  #meowarch-home-v5 .mh5-finish {
+    grid-template-columns: 60px minmax(0, 1fr);
+  }
+  #meowarch-home-v5 .mh5-finish-actions {
+    grid-column: 1/-1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #meowarch-home-v5 *,
+  #meowarch-home-v5 *::before,
+  #meowarch-home-v5 *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  #meowarch-home-v5 .mh5-beam {
+    stroke-dashoffset: -20;
+  }
+  #meowarch-home-v5 .mh5-pause {
+    display: none;
+  }
+}
+
+#meowarch-home-v5 {
+  overflow-wrap: anywhere;
+}
+#meowarch-home-v5 .mh5-lead h1 {
+  word-break: normal;
+}
+#meowarch-home-v5 .mh5-actions,
+#meowarch-home-v5 .mh5-finish-actions {
+  flex-wrap: wrap;
+}
+#meowarch-home-v5 .mh5-intro {
+  white-space: pre-line;
+}
+#meowarch-home-v5 .mh5-resource-group:only-child {
+  grid-column: 1/-1;
+  border: 0;
+}
+#meowarch-home-v5 .mh5-resource-glyph svg {
+  width: 16px;
+}

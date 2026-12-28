@@ -21,6 +21,7 @@ import type { Resolver } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import * as z from 'zod'
 
+import { Button } from '@/components/ui/button'
 import {
   Form,
   FormControl,
@@ -32,6 +33,11 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import {
+  defaultTemplate,
+  templatePrefix,
+  parseTemplate,
+} from '@/features/home/template'
 
 import { FormDirtyIndicator } from '../components/form-dirty-indicator'
 import { FormNavigationGuard } from '../components/form-navigation-guard'
@@ -101,7 +107,13 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
     Logo: z.string().url().optional().or(z.literal('')),
     Footer: z.string().optional(),
     About: z.string().optional(),
-    HomePageContent: z.string().optional(),
+    HomePageContent: z
+      .string()
+      .refine(
+        (value) => !value.startsWith(templatePrefix) || !!parseTemplate(value),
+        t('Invalid JSON format or values out of allowed range')
+      )
+      .optional(),
     general_setting: z.object({
       docs_link: z.string(),
     }),
@@ -299,14 +311,41 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
                       <FormLabel>{t('Home Page Content')}</FormLabel>
                       <FormControl>
                         <Textarea
-                          placeholder={t('Welcome to our New API...')}
-                          rows={6}
+                          placeholder='MeowArch v5'
+                          rows={
+                            field.value?.startsWith(templatePrefix) ? 18 : 6
+                          }
                           {...field}
                         />
                       </FormControl>
+                      <div className='flex flex-wrap gap-2'>
+                        <Button
+                          type='button'
+                          size='sm'
+                          variant='outline'
+                          disabled={!!field.value?.trim()}
+                          onClick={() =>
+                            field.onChange(
+                              templatePrefix +
+                                JSON.stringify(defaultTemplate, null, 2)
+                            )
+                          }
+                        >
+                          MeowArch v5 · {t('Template')}
+                        </Button>
+                        <Button
+                          type='button'
+                          size='sm'
+                          variant='outline'
+                          disabled={!!field.value?.trim()}
+                          onClick={() => field.onChange('meowarch:legacy')}
+                        >
+                          {t('Original homepage')}
+                        </Button>
+                      </div>
                       <FormDescription>
                         {t(
-                          'Content displayed on the home page (supports Markdown)'
+                          'Leave blank for MeowArch v5. Clear the field to insert a template, or enter Markdown, HTML or a URL.'
                         )}
                       </FormDescription>
                       <FormMessage />
@@ -314,7 +353,6 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
                   )}
                 />
               </SettingsFormGridItem>
-
             </SettingsFormGrid>
           </SettingsForm>
         </Form>

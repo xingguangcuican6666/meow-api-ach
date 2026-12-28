@@ -29,7 +29,9 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { CTA, Features, Hero, HowItWorks, Stats } from './components'
 import { useHomePageContent } from './hooks'
+import { MeowHome } from './MeowHome'
 import { RelayHome } from './relay-home'
+import { parseTemplate, defaultTemplate, templatePrefix } from './template'
 
 export function Home() {
   const { i18n, t } = useTranslation()
@@ -71,7 +73,16 @@ export function Home() {
     )
   }
 
-  if (content) {
+  const template = parseTemplate(content)
+  if (template || content.startsWith(templatePrefix)) {
+    return (
+      <PublicLayout showMainContainer={false}>
+        <MeowHome config={template ?? defaultTemplate} />
+        <Footer />
+      </PublicLayout>
+    )
+  }
+  if (content && content !== 'meowarch:legacy') {
     if (isUrl) {
       return (
         <PublicLayout showMainContainer={false}>
@@ -123,7 +134,7 @@ export function Home() {
     )
   }
 
-  if (!content && isRelay) {
+  if (isRelay) {
     return (
       <PublicLayout showMainContainer={false}>
         <RelayHome />
