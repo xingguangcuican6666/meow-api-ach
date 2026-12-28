@@ -35,11 +35,15 @@ export function MeowHome({ config }: { config: HomeTemplate }) {
     /^https?:\/\//i.test(status.docs_link)
       ? status.docs_link
       : 'https://docs.newapi.pro/'
+  const siteName = status?.system_name || 'MeowArch API'
   const actions = (
     <>
-      <Link className='mh5-primary' to='/pricing'>
-        {t('Pricing')}
+      <Link className='mh5-primary' to='/sign-up'>
+        {t('Get Started')}
         <ArrowRight className='mh5-icon' />
+      </Link>
+      <Link className='mh5-link' to='/pricing'>
+        {t('Pricing')}
       </Link>
       <Link className='mh5-link mh5-console' to='/dashboard'>
         {t('Dashboard')}
@@ -54,7 +58,7 @@ export function MeowHome({ config }: { config: HomeTemplate }) {
           <div className='mh5-lead'>
             <div className='mh5-wordmark mh5-rise'>
               <span className='mh5-dot' />
-              {status?.system_name || 'MeowArch API'}
+              {siteName}
             </div>
             <h1 className='mh5-rise mh5-rise-2'>
               {config.title || t('Many models,')}
@@ -188,7 +192,7 @@ export function MeowHome({ config }: { config: HomeTemplate }) {
         <section className='mh5-finish'>
           <FinishArt />
           <div className='mh5-finish-copy'>
-            <h2>{t('Get Started')}</h2>
+            <h2>{siteName}</h2>
           </div>
           <div className='mh5-finish-actions'>{actions}</div>
         </section>

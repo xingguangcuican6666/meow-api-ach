@@ -149,6 +149,18 @@ it.each(['classic', 'relay'] as const)(
     ).toHaveAttribute('href', 'https://www.qiezic.com/')
     expect(screen.getByText(`${window.location.origin}/v1`)).toBeVisible()
     expect(screen.queryByText(/MODEL_ID/)).toBeNull()
+    const signup = screen.getAllByRole('link', { name: 'Get Started' })
+    expect(signup).toHaveLength(2)
+    for (const link of signup) {
+      expect(link).toHaveAttribute('href', '/sign-up')
+      expect(link).toHaveClass('mh5-primary')
+    }
+    const pricing = screen.getAllByRole('link', { name: 'Pricing' })
+    expect(pricing).toHaveLength(2)
+    for (const link of pricing) {
+      expect(link).toHaveAttribute('href', '/pricing')
+      expect(link).not.toHaveClass('mh5-primary')
+    }
   }
 )
 it('uses configured headings and hides empty friend lists', async () => {
