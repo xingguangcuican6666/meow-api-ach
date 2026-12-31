@@ -34,6 +34,8 @@ import (
 
 var registrationGroupOptionKeys = []string{
 	setting.DefaultRegistrationGroupOptionKey,
+	setting.InvitedRegistrationGroupOptionKey,
+	setting.RegistrationGroupByCodeOptionKey,
 	"GroupRatio",
 }
 
@@ -46,7 +48,9 @@ func isRegistrationGroupOption(key string) bool {
 func defaultRegistrationGroupOptions() map[string]string {
 	return map[string]string{
 		setting.DefaultRegistrationGroupOptionKey: setting.DefaultRegistrationGroup,
-		"GroupRatio": ratio_setting.GroupRatio2JSONString(),
+		setting.InvitedRegistrationGroupOptionKey: "",
+		setting.RegistrationGroupByCodeOptionKey:  "{}",
+		"GroupRatio":                              ratio_setting.GroupRatio2JSONString(),
 	}
 }
 
@@ -60,18 +64,17 @@ func registrationGroupPairFromOptions(options []*Option) map[string]string {
 	return values
 }
 
-func parseRegistrationGroupOptions(values map[string]string) (map[string]float64, error) {
-	if err := ratio_setting.CheckGroupRatio(values["GroupRatio"]); err != nil {
-		return nil, err
-	}
-	groups, err := ratio_setting.ParseGroupRatioJSONString(values["GroupRatio"])
-	if err != nil {
-		return nil, err
+func registrationInviteRules(values map[string]string, groups map[string]float64) (setting.RegistrationInviteRules, error) {
+	rules := setting.RegistrationInviteRules{Invited: values[setting.InvitedRegistrationGroupOptionKey]}
+	if raw := values[setting.RegistrationGroupByCodeOptionKey]; raw != "" {
+		if err := common.UnmarshalJsonStr(raw, &rules.ByCode); err != nil || rules.ByCode == nil {
+			return rules, fmt.Errorf("%w: expected an invitation code to group mapping", setting.ErrRegistrationGroupUnavailable)
+		}
 	}
 	if err := setting.ValidateRegistrationGroup(values[setting.DefaultRegistrationGroupOptionKey], groups); err != nil {
-		return nil, err
+		return rules, err
 	}
-	return groups, nil
+	return rules, rules.Validate(groups)
 }
 
 func applyRegistrationGroupOptions(values map[string]string, allowInvalid bool) error {
@@ -84,7 +87,8 @@ func applyRegistrationGroupOptions(values map[string]string, allowInvalid bool) 
 		}
 		return err
 	}
-	if validationErr := setting.ValidateRegistrationGroup(values[setting.DefaultRegistrationGroupOptionKey], groups); validationErr != nil {
+	rules, validationErr := registrationInviteRules(values, groups)
+	if validationErr != nil {
 		if allowInvalid {
 			if updateErr := ratio_setting.UpdateGroupRatioByJSONString(values["GroupRatio"]); updateErr != nil {
 				return updateErr
@@ -97,7 +101,7 @@ func applyRegistrationGroupOptions(values map[string]string, allowInvalid bool) 
 	if err := ratio_setting.UpdateGroupRatioByJSONString(values["GroupRatio"]); err != nil {
 		return err
 	}
-	if err := setting.ApplyRegistrationGroupConfiguration(values[setting.DefaultRegistrationGroupOptionKey], groups); err != nil {
+	if err := setting.ApplyRegistrationGroupRules(values[setting.DefaultRegistrationGroupOptionKey], groups, rules); err != nil {
 		return err
 	}
 	setRegistrationGroupOptionMap(values)
@@ -158,7 +162,14 @@ func updateRegistrationGroupOptions(updates map[string]string) error {
 				values[key] = value
 			}
 		}
-		if _, err := parseRegistrationGroupOptions(values); err != nil {
+		if err := ratio_setting.CheckGroupRatio(values["GroupRatio"]); err != nil {
+			return err
+		}
+		groups, err := ratio_setting.ParseGroupRatioJSONString(values["GroupRatio"])
+		if err != nil {
+			return err
+		}
+		if _, err := registrationInviteRules(values, groups); err != nil {
 			return err
 		}
 		for _, key := range registrationGroupOptionKeys {

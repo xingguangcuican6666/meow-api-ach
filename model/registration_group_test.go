@@ -207,3 +207,58 @@ func TestRegistrationInsertWithTxRollsBackUnavailableGroup(t *testing.T) {
 	})
 	require.ErrorIs(t, err, setting.ErrRegistrationGroupUnavailable)
 }
+
+func TestRegistrationInviteRouting(t *testing.T) {
+	setupRegistrationGroupTest(t)
+	if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
+		var version string
+		require.NoError(t, DB.Raw("SELECT sqlite_version()").Scan(&version).Error)
+		t.Log("SQLite", version)
+	}
+	require.NoError(t, UpdateOptionsBulk(map[string]string{
+		setting.DefaultRegistrationGroupOptionKey: "free",
+		setting.InvitedRegistrationGroupOptionKey: "default",
+		setting.RegistrationGroupByCodeOptionKey:  `{"Ab12":"vip","gone":"vip","off":"vip","unused":"vip"}`,
+	}))
+	for _, code := range []string{"Ab12", "other", "off", "gone"} {
+		inviter := User{Username: "owner-" + code, AffCode: code, Status: common.UserStatusEnabled}
+		if code == "off" {
+			inviter.Status = common.UserStatusDisabled
+		}
+		require.NoError(t, DB.Create(&inviter).Error)
+		if code == "gone" {
+			require.NoError(t, DB.Delete(&inviter).Error)
+		}
+	}
+	for _, tc := range []struct {
+		name, code, group string
+		invited           bool
+	}{
+		{"empty", "", "free", false},
+		{"unknown", "unused", "free", false},
+		{"case", "ab12", "free", false},
+		{"disabled", "off", "free", false},
+		{"deleted", "gone", "free", false},
+		{"valid", "other", "default", true},
+		{"specific", " Ab12 ", "vip", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := User{Username: "signup-" + tc.name, Group: "vip", InviterId: 99}
+			require.NoError(t, u.ApplyRegistrationInvite(tc.code))
+			require.NoError(t, DB.Transaction(func(tx *gorm.DB) error { return u.InsertForRegistrationWithTx(tx, u.InviterId) }))
+			var got User
+			require.NoError(t, DB.First(&got, u.Id).Error)
+			assert.Equal(t, tc.group, got.Group)
+			assert.Equal(t, tc.invited, got.InviterId > 0)
+		})
+	}
+	for _, raw := range []string{`{"Ab12":"missing"}`, `{"":"vip"}`, `{"Ab12":"auto"}`, `null`, `[]`} {
+		require.ErrorIs(t, UpdateOption(setting.RegistrationGroupByCodeOptionKey, raw), setting.ErrRegistrationGroupUnavailable)
+	}
+	require.ErrorIs(t, UpdateOption("GroupRatio", `{"default":1,"free":0}`), setting.ErrRegistrationGroupUnavailable)
+	assert.Equal(t, "vip", setting.RegistrationInviteGroup("Ab12"))
+	require.NoError(t, UpdateOption(setting.RegistrationGroupByCodeOptionKey, "{}"))
+	assert.Equal(t, "default", setting.RegistrationInviteGroup("Ab12"))
+	require.NoError(t, UpdateOption(setting.InvitedRegistrationGroupOptionKey, ""))
+	assert.Empty(t, setting.RegistrationInviteGroup("other"))
+}

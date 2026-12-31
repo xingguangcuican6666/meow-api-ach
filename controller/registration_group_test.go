@@ -177,7 +177,7 @@ func TestRegisterAcceptsValidTrimmedInvitationCode(t *testing.T) {
 
 func TestRegisterInviteCodeOptionalWhenDisabled(t *testing.T) {
 	setupRegistrationGroupControllerTest(t)
-	require.NoError(t, setting.ApplyRegistrationGroupConfiguration("free", ratio_setting.GetGroupRatioCopy()))
+	require.NoError(t, setting.ApplyRegistrationGroupRules("free", ratio_setting.GetGroupRatioCopy(), setting.RegistrationInviteRules{Invited: "default", ByCode: map[string]string{"optional-invite": "vip", "not-found": "vip"}}))
 	inviter := createRegistrationInviter(t, "optional-inviter", "optional-invite")
 	common.InviteCodeRegisterEnabled = false
 
@@ -188,6 +188,7 @@ func TestRegisterInviteCodeOptionalWhenDisabled(t *testing.T) {
 	var noInvite model.User
 	require.NoError(t, model.DB.Where("username = ?", "no-invite").First(&noInvite).Error)
 	assert.Zero(t, noInvite.InviterId)
+	assert.Equal(t, "free", noInvite.Group)
 
 	// An invalid code does not block registration and attributes nobody.
 	recorder = performRegisterRequest(t, `{"username":"bad-invite","password":"password-1234","aff_code":"not-found"}`)
@@ -196,6 +197,7 @@ func TestRegisterInviteCodeOptionalWhenDisabled(t *testing.T) {
 	var badInvite model.User
 	require.NoError(t, model.DB.Where("username = ?", "bad-invite").First(&badInvite).Error)
 	assert.Zero(t, badInvite.InviterId)
+	assert.Equal(t, "free", badInvite.Group)
 
 	// A valid code still attributes the inviter.
 	recorder = performRegisterRequest(t, `{"username":"linked-invite","password":"password-1234","aff_code":"optional-invite"}`)
@@ -204,6 +206,7 @@ func TestRegisterInviteCodeOptionalWhenDisabled(t *testing.T) {
 	var linked model.User
 	require.NoError(t, model.DB.Where("username = ?", "linked-invite").First(&linked).Error)
 	assert.Equal(t, inviter.Id, linked.InviterId)
+	assert.Equal(t, "vip", linked.Group)
 }
 
 func TestCreateUserKeepsDefaultGroup(t *testing.T) {

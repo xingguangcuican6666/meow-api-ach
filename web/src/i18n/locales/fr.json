@@ -1,5 +1,10 @@
 {
   "translation": {
+    "Group for valid invitations": "Groupe sur invitation valide",
+    "Use the default registration group": "Utiliser le groupe par défaut",
+    "Without a valid invitation, new users join the default registration group.": "Sans invitation valide, les nouveaux utilisateurs rejoignent le groupe par défaut.",
+    "Groups by invitation code": "Groupes par code d’invitation",
+    "An exact match takes priority. Only codes belonging to active users apply.": "Une correspondance exacte est prioritaire. Seuls les codes des comptes actifs sont valables.",
     "All-time paying users": "Nombre total d’utilisateurs ayant payé",
     "Group bonus tiers by currency": "Paliers de bonus par devise",
     "Set each payment threshold to a percentage of the group bonus. Below the first threshold the bonus is zero. Unlisted currencies receive the full bonus.": "Indiquez le pourcentage du bonus de groupe par seuil. Aucun bonus sous le premier seuil. Les devises non listées donnent droit au bonus complet.",

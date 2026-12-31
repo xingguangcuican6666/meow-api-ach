@@ -310,28 +310,29 @@ export function SignUpForm({
           )}
         />
 
-        {inviteCodeRequired && (
-          <FormField
-            control={form.control}
-            name='aff_code'
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>{t('Invitation code')}</FormLabel>
-                <FormControl>
-                  <Input
-                    placeholder={t('Please enter an invitation code')}
-                    {...field}
-                    onChange={(event) => {
-                      field.onChange(event)
-                      saveAffiliateCode(event.target.value.trim())
-                    }}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-        )}
+        <FormField
+          control={form.control}
+          name='aff_code'
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>
+                {t('Invitation code')}
+                {!inviteCodeRequired && ` (${t('Optional')})`}
+              </FormLabel>
+              <FormControl>
+                <Input
+                  placeholder={t('Please enter an invitation code')}
+                  {...field}
+                  onChange={(event) => {
+                    field.onChange(event)
+                    saveAffiliateCode(event.target.value.trim())
+                  }}
+                />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
 
         {/* Email Verification Section */}
         {emailVerificationRequired && (

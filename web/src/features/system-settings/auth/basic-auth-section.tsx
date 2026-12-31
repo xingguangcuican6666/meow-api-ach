@@ -25,6 +25,7 @@ import * as z from 'zod'
 
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
+import { JsonEditor } from '@/components/json-editor'
 import { LoadingState } from '@/components/loading-state'
 import { Combobox } from '@/components/ui/combobox'
 import type { ComboboxInputOption } from '@/components/ui/combobox-input'
@@ -60,6 +61,8 @@ const basicAuthSchema = z.object({
   EmailVerificationEnabled: z.boolean(),
   RegisterEnabled: z.boolean(),
   DefaultRegistrationGroup: z.string().min(1),
+  InvitedRegistrationGroup: z.string(),
+  RegistrationGroupByCode: z.string(),
   EmailDomainRestrictionEnabled: z.boolean(),
   EmailAliasRestrictionEnabled: z.boolean(),
   EmailDomainWhitelist: z.string(),
@@ -136,6 +139,30 @@ export function BasicAuthSection({ defaultValues }: BasicAuthSectionProps) {
         message: t('Select an available group'),
       })
       return
+    }
+    if (
+      data.RegistrationGroupByCode !== defaultValues.RegistrationGroupByCode
+    ) {
+      try {
+        const rules = z
+          .record(z.string().trim().min(1), z.string().min(1))
+          .parse(JSON.parse(data.RegistrationGroupByCode || '{}'))
+        if (
+          Object.values(rules).some(
+            (group) => !groupsQuery.data?.data?.includes(group)
+          )
+        ) {
+          form.setError('RegistrationGroupByCode', {
+            message: t('Select an available group'),
+          })
+          return
+        }
+      } catch {
+        form.setError('RegistrationGroupByCode', {
+          message: t('Invalid JSON format'),
+        })
+        return
+      }
     }
     const updates: Array<{ key: string; value: string | boolean }> = []
 
@@ -266,6 +293,61 @@ export function BasicAuthSection({ defaultValues }: BasicAuthSectionProps) {
             )}
           />
 
+          <FormField
+            control={form.control}
+            name='InvitedRegistrationGroup'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Group for valid invitations')}</FormLabel>
+                <FormControl>
+                  <Combobox
+                    options={[
+                      {
+                        value: '',
+                        label: t('Use the default registration group'),
+                      },
+                      ...groupOptions,
+                    ]}
+                    value={field.value}
+                    onValueChange={field.onChange}
+                    onBlur={field.onBlur}
+                    disabled={groupsQuery.isPending || groupsQuery.isError}
+                    aria-label={t('Group for valid invitations')}
+                    className='w-full'
+                  />
+                </FormControl>
+                <FormDescription>
+                  {t(
+                    'Without a valid invitation, new users join the default registration group.'
+                  )}
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name='RegistrationGroupByCode'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Groups by invitation code')}</FormLabel>
+                <FormDescription>
+                  {t(
+                    'An exact match takes priority. Only codes belonging to active users apply.'
+                  )}
+                </FormDescription>
+                <JsonEditor
+                  value={field.value}
+                  onChange={field.onChange}
+                  keyLabel={t('Invitation code')}
+                  keyPlaceholder={t('Invitation code')}
+                  valueLabel={t('Group')}
+                  valuePlaceholder={t('Group')}
+                />
+                <FormMessage />
+              </FormItem>
+            )}
+          />
           <FormField
             control={form.control}
             name='PasswordRegisterEnabled'

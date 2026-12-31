@@ -31,6 +31,8 @@ const defaultAuthSettings: AuthSettings = {
   EmailVerificationEnabled: false,
   RegisterEnabled: true,
   DefaultRegistrationGroup: 'default',
+  InvitedRegistrationGroup: '',
+  RegistrationGroupByCode: '{}',
   EmailDomainRestrictionEnabled: false,
   EmailAliasRestrictionEnabled: false,
   EmailDomainWhitelist: '',

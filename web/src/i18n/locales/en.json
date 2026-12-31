@@ -1,5 +1,10 @@
 {
   "translation": {
+    "Group for valid invitations": "Group for valid invitations",
+    "Use the default registration group": "Use the default registration group",
+    "Without a valid invitation, new users join the default registration group.": "Without a valid invitation, new users join the default registration group.",
+    "Groups by invitation code": "Groups by invitation code",
+    "An exact match takes priority. Only codes belonging to active users apply.": "An exact match takes priority. Only codes belonging to active users apply.",
     "All-time paying users": "All-time paying users",
     "Group bonus tiers by currency": "Group bonus tiers by currency",
     "Set each payment threshold to a percentage of the group bonus. Below the first threshold the bonus is zero. Unlisted currencies receive the full bonus.": "Set each payment threshold to a percentage of the group bonus. Below the first threshold the bonus is zero. Unlisted currencies receive the full bonus.",

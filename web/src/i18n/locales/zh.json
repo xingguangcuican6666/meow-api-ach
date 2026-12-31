@@ -1,5 +1,10 @@
 {
   "translation": {
+    "Group for valid invitations": "有效邀请码分组",
+    "Use the default registration group": "沿用新注册用户默认分组",
+    "Without a valid invitation, new users join the default registration group.": "未填写邀请码或邀请码无效时，新用户进入默认分组。",
+    "Groups by invitation code": "指定邀请码分组",
+    "An exact match takes priority. Only codes belonging to active users apply.": "精确匹配的规则优先。只有启用中用户的有效邀请码才能触发分组。",
     "All-time paying users": "累计付费用户",
     "Group bonus tiers by currency": "各币种分组赠金阶梯",
     "Set each payment threshold to a percentage of the group bonus. Below the first threshold the bonus is zero. Unlisted currencies receive the full bonus.": "每个支付金额门槛对应可领取的分组赠金百分比。低于首档不赠送，未配置的币种全额赠送。",

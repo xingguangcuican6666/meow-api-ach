@@ -167,6 +167,8 @@ export type AuthSettings = {
   EmailVerificationEnabled: boolean
   RegisterEnabled: boolean
   DefaultRegistrationGroup: string
+  InvitedRegistrationGroup: string
+  RegistrationGroupByCode: string
   EmailDomainRestrictionEnabled: boolean
   EmailAliasRestrictionEnabled: boolean
   EmailDomainWhitelist: string

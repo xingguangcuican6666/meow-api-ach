@@ -1,5 +1,10 @@
 {
   "translation": {
+    "Group for valid invitations": "Nhóm cho mã mời hợp lệ",
+    "Use the default registration group": "Dùng nhóm đăng ký mặc định",
+    "Without a valid invitation, new users join the default registration group.": "Nếu không có mã mời hợp lệ, người dùng mới sẽ vào nhóm mặc định.",
+    "Groups by invitation code": "Nhóm theo mã mời",
+    "An exact match takes priority. Only codes belonging to active users apply.": "Ưu tiên mã khớp chính xác. Chỉ áp dụng mã của tài khoản đang hoạt động.",
     "All-time paying users": "Tổng số người dùng đã thanh toán",
     "Group bonus tiers by currency": "Mức thưởng nhóm theo tiền tệ",
     "Set each payment threshold to a percentage of the group bonus. Below the first threshold the bonus is zero. Unlisted currencies receive the full bonus.": "Đặt phần trăm thưởng nhóm cho từng ngưỡng thanh toán. Dưới ngưỡng đầu tiên không có thưởng. Tiền tệ chưa thiết lập được hưởng toàn bộ thưởng.",

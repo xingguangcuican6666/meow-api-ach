@@ -165,6 +165,8 @@ func InitOptionMap() {
 	common.OptionMap["CreateCacheRatio"] = ratio_setting.CreateCacheRatio2JSONString()
 	common.OptionMap["GroupRatio"] = ratio_setting.GroupRatio2JSONString()
 	common.OptionMap[setting.DefaultRegistrationGroupOptionKey] = setting.DefaultRegistrationGroup
+	common.OptionMap[setting.InvitedRegistrationGroupOptionKey] = ""
+	common.OptionMap[setting.RegistrationGroupByCodeOptionKey] = "{}"
 	common.OptionMap["GroupGroupRatio"] = ratio_setting.GroupGroupRatio2JSONString()
 	common.OptionMap["UserUsableGroups"] = setting.UserUsableGroups2JSONString()
 	common.OptionMap["CompletionRatio"] = ratio_setting.CompletionRatio2JSONString()

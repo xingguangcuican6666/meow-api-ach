@@ -38,6 +38,8 @@ const defaultValues = {
   EmailVerificationEnabled: false,
   RegisterEnabled: false,
   DefaultRegistrationGroup: 'default',
+  InvitedRegistrationGroup: '',
+  RegistrationGroupByCode: '{}',
   EmailDomainRestrictionEnabled: false,
   EmailAliasRestrictionEnabled: false,
   EmailDomainWhitelist: '',
@@ -132,6 +134,38 @@ describe('default registration group setting', () => {
       })
     )
     expect(api.put).toHaveBeenCalledTimes(1)
+  })
+
+  it('saves the invited group separately from the default', async () => {
+    const fallback = await renderSection()
+    const user = userEvent.setup()
+    await user.click(
+      screen.getByRole('combobox', { name: 'Group for valid invitations' })
+    )
+    await user.click(screen.getByRole('option', { name: 'vip' }))
+    expect(fallback).toHaveValue('default')
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }))
+    await waitFor(() =>
+      expect(api.put).toHaveBeenCalledWith('/api/option/', {
+        key: 'InvitedRegistrationGroup',
+        value: 'vip',
+      })
+    )
+  })
+
+  it('saves an exact invitation code mapping', async () => {
+    await renderSection()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Add Row' }))
+    await user.type(screen.getByPlaceholderText('Invitation code'), 'Ab12')
+    await user.type(screen.getByPlaceholderText('Group'), 'vip')
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }))
+    await waitFor(() =>
+      expect(api.put).toHaveBeenCalledWith('/api/option/', {
+        key: 'RegistrationGroupByCode',
+        value: JSON.stringify({ Ab12: 'vip' }, null, 2),
+      })
+    )
   })
 
   it('selects a group from the keyboard', async () => {

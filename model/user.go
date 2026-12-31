@@ -671,13 +671,24 @@ func UserGroupPoolFor(user *User) []string {
 	return pool
 }
 
-func GetUserIdByAffCode(affCode string) (int, error) {
-	if affCode == "" {
-		return 0, errors.New("affCode 为空！")
+// ApplyRegistrationInvite derives both attribution and group from the same
+// enabled account. Compare exactly even on case-insensitive database collations.
+func (user *User) ApplyRegistrationInvite(code string) error {
+	code = strings.TrimSpace(code)
+	user.InviterId, user.Group = 0, ""
+	if code == "" {
+		return nil
 	}
-	var user User
-	err := DB.Select("id").First(&user, "aff_code = ?", affCode).Error
-	return user.Id, err
+	var inviter User
+	err := DB.Select("id", "aff_code").Where("aff_code = ? AND status = ?", code, common.UserStatusEnabled).Limit(1).Find(&inviter).Error
+	if err != nil {
+		return err
+	}
+	if inviter.AffCode == code {
+		user.InviterId = inviter.Id
+		user.Group = setting.RegistrationInviteGroup(inviter.AffCode)
+	}
+	return nil
 }
 
 func DeleteUserById(id int) (err error) {

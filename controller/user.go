@@ -280,33 +280,28 @@ func Register(c *gin.Context) {
 		return
 	}
 	affCode := strings.TrimSpace(user.AffCode)
-	var inviterId int
-	if common.InviteCodeRegisterEnabled {
-		if affCode == "" {
-			common.ApiErrorI18n(c, i18n.MsgUserAffCodeEmpty)
-			return
-		}
-		id, err := model.GetUserIdByAffCode(affCode)
-		if err != nil {
-			common.ApiErrorI18n(c, i18n.MsgUserAffCodeInvalid)
-			return
-		}
-		inviterId = id
-	} else if affCode != "" {
-		// 邀请码选填时尽力关联邀请人；无效邀请码不阻断注册
-		inviterId, _ = model.GetUserIdByAffCode(affCode)
-	}
 	cleanUser := model.User{
 		Username:    user.Username,
 		Password:    user.Password,
 		DisplayName: user.Username,
-		InviterId:   inviterId,
 		Role:        common.RoleCommonUser, // 明确设置角色为普通用户
 	}
 	if common.EmailVerificationEnabled {
 		cleanUser.Email = user.Email
 	}
-	if err := cleanUser.InsertForRegistration(inviterId); err != nil {
+	if err := cleanUser.ApplyRegistrationInvite(affCode); err != nil {
+		common.ApiErrorI18n(c, i18n.MsgUserRegisterFailed)
+		return
+	}
+	if common.InviteCodeRegisterEnabled && cleanUser.InviterId == 0 {
+		if affCode == "" {
+			common.ApiErrorI18n(c, i18n.MsgUserAffCodeEmpty)
+		} else {
+			common.ApiErrorI18n(c, i18n.MsgUserAffCodeInvalid)
+		}
+		return
+	}
+	if err := cleanUser.InsertForRegistration(cleanUser.InviterId); err != nil {
 		if errors.Is(err, setting.ErrRegistrationGroupUnavailable) {
 			common.SysError("registration group configuration rejected password registration: " + err.Error())
 			common.ApiErrorI18n(c, i18n.MsgUserRegisterFailed)

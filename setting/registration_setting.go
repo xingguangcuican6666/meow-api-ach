@@ -30,6 +30,8 @@ import (
 )
 
 const (
+	InvitedRegistrationGroupOptionKey = "InvitedRegistrationGroup"
+	RegistrationGroupByCodeOptionKey  = "RegistrationGroupByCode"
 	DefaultRegistrationGroupOptionKey = "DefaultRegistrationGroup"
 	DefaultRegistrationGroup          = "default"
 	maxUserGroupLength                = 64
@@ -37,7 +39,30 @@ const (
 
 var ErrRegistrationGroupUnavailable = errors.New("registration group configuration is unavailable")
 
+type RegistrationInviteRules struct {
+	Invited string
+	ByCode  map[string]string
+}
+
+func (rules RegistrationInviteRules) Validate(groups map[string]float64) error {
+	if rules.Invited != "" {
+		if err := ValidateRegistrationGroup(rules.Invited, groups); err != nil {
+			return err
+		}
+	}
+	for code, group := range rules.ByCode {
+		if code == "" || strings.TrimSpace(code) != code || utf8.RuneCountInString(code) > 32 {
+			return fmt.Errorf("%w: invalid invitation code", ErrRegistrationGroupUnavailable)
+		}
+		if err := ValidateRegistrationGroup(group, groups); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 type registrationGroupSnapshot struct {
+	invites    RegistrationInviteRules
 	configured string
 	groups     map[string]struct{}
 	err        error
@@ -73,8 +98,15 @@ func ValidateRegistrationGroup(name string, groups map[string]float64) error {
 }
 
 func ApplyRegistrationGroupConfiguration(configured string, groups map[string]float64) error {
+	return ApplyRegistrationGroupRules(configured, groups, RegistrationInviteRules{})
+}
+
+func ApplyRegistrationGroupRules(configured string, groups map[string]float64, rules RegistrationInviteRules) error {
 	err := ValidateRegistrationGroup(configured, groups)
-	publishRegistrationGroupConfiguration(configured, groups, err)
+	if err == nil {
+		err = rules.Validate(groups)
+	}
+	publishRegistrationGroupConfiguration(configured, groups, rules, err)
 	return err
 }
 
@@ -82,16 +114,17 @@ func ApplyInvalidRegistrationGroupConfiguration(configured string, groups map[st
 	if err == nil {
 		err = ErrRegistrationGroupUnavailable
 	}
-	publishRegistrationGroupConfiguration(configured, groups, fmt.Errorf("%w: %v", ErrRegistrationGroupUnavailable, err))
+	publishRegistrationGroupConfiguration(configured, groups, RegistrationInviteRules{}, fmt.Errorf("%w: %v", ErrRegistrationGroupUnavailable, err))
 }
 
-func publishRegistrationGroupConfiguration(configured string, groups map[string]float64, err error) {
+func publishRegistrationGroupConfiguration(configured string, groups map[string]float64, rules RegistrationInviteRules, err error) {
 	groupSet := make(map[string]struct{}, len(groups))
 	for group := range groups {
 		groupSet[group] = struct{}{}
 	}
 	registrationGroups.Store(&registrationGroupSnapshot{
 		configured: configured,
+		invites:    RegistrationInviteRules{Invited: rules.Invited, ByCode: maps.Clone(rules.ByCode)},
 		groups:     groupSet,
 		err:        err,
 	})
@@ -126,4 +159,17 @@ func RegistrationGroupConfiguration() (string, map[string]struct{}, error) {
 		return "", nil, ErrRegistrationGroupUnavailable
 	}
 	return snapshot.configured, maps.Clone(snapshot.groups), snapshot.err
+}
+
+// RegistrationInviteGroup accepts only a verified inviter's stored code.
+// Empty means the ordinary registration default applies.
+func RegistrationInviteGroup(code string) string {
+	snapshot := registrationGroups.Load()
+	if snapshot == nil || code == "" {
+		return ""
+	}
+	if group := snapshot.invites.ByCode[code]; group != "" {
+		return group
+	}
+	return snapshot.invites.Invited
 }

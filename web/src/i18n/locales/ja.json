@@ -1,5 +1,10 @@
 {
   "translation": {
+    "Group for valid invitations": "有効な招待のグループ",
+    "Use the default registration group": "登録時の既定グループを使用",
+    "Without a valid invitation, new users join the default registration group.": "有効な招待がない場合は既定グループに参加します。",
+    "Groups by invitation code": "招待コード別グループ",
+    "An exact match takes priority. Only codes belonging to active users apply.": "完全一致を優先します。有効なアカウントのコードのみ対象です。",
     "All-time paying users": "累計支払いユーザー数",
     "Group bonus tiers by currency": "通貨別グループボーナス",
     "Set each payment threshold to a percentage of the group bonus. Below the first threshold the bonus is zero. Unlisted currencies receive the full bonus.": "支払額ごとにグループボーナスの付与率を指定します。最低額未満は対象外、未設定の通貨は全額付与です。",

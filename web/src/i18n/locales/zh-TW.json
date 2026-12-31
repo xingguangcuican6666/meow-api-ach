@@ -1,5 +1,10 @@
 {
   "translation": {
+    "Group for valid invitations": "有效邀請碼群組",
+    "Use the default registration group": "沿用新註冊使用者預設群組",
+    "Without a valid invitation, new users join the default registration group.": "未填寫邀請碼或邀請碼無效時，新使用者加入預設群組。",
+    "Groups by invitation code": "指定邀請碼群組",
+    "An exact match takes priority. Only codes belonging to active users apply.": "完全相符的規則優先，僅限已啟用帳戶的邀請碼。",
     "All-time paying users": "累計付費使用者",
     "Group bonus tiers by currency": "各幣別分組贈金級距",
     "Set each payment threshold to a percentage of the group bonus. Below the first threshold the bonus is zero. Unlisted currencies receive the full bonus.": "各付款門檻對應分組贈金百分比。低於首檔不贈送，未設定的幣別享全額贈金。",

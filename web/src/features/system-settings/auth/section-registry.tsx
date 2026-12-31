@@ -38,6 +38,8 @@ const AUTH_SECTIONS = [
           EmailVerificationEnabled: settings.EmailVerificationEnabled,
           RegisterEnabled: settings.RegisterEnabled,
           DefaultRegistrationGroup: settings.DefaultRegistrationGroup,
+          InvitedRegistrationGroup: settings.InvitedRegistrationGroup ?? '',
+          RegistrationGroupByCode: settings.RegistrationGroupByCode ?? '{}',
           EmailDomainRestrictionEnabled: settings.EmailDomainRestrictionEnabled,
           EmailAliasRestrictionEnabled: settings.EmailAliasRestrictionEnabled,
           EmailDomainWhitelist: settings.EmailDomainWhitelist,
