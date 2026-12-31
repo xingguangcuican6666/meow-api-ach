@@ -19,10 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import type { TFunction } from 'i18next'
 import { z } from 'zod'
 
-import {
-  parseQuotaFromDollars,
-  quotaUnitsToEditableAmount,
-} from '@/lib/format'
+import { parseQuotaFromDollars, quotaUnitsToEditableAmount } from '@/lib/format'
 
 import {
   REDEMPTION_VALIDATION,
@@ -41,6 +38,7 @@ export function getRedemptionFormSchema(t: TFunction) {
       .string()
       .min(REDEMPTION_VALIDATION.NAME_MIN_LENGTH, msg.NAME_LENGTH_INVALID)
       .max(REDEMPTION_VALIDATION.NAME_MAX_LENGTH, msg.NAME_LENGTH_INVALID),
+    quota_type: z.enum(['paid', 'free']),
     quota_dollars: z.number().min(0, t('Quota must be a positive number')),
     expired_time: z.date().optional(),
     count: z
@@ -53,6 +51,7 @@ export function getRedemptionFormSchema(t: TFunction) {
 
 export type RedemptionFormValues = {
   name: string
+  quota_type: 'paid' | 'free'
   quota_dollars: number
   expired_time?: Date
   count?: number
@@ -64,6 +63,7 @@ export type RedemptionFormValues = {
 
 export const REDEMPTION_FORM_DEFAULT_VALUES: RedemptionFormValues = {
   name: '',
+  quota_type: 'paid',
   quota_dollars: 10,
   expired_time: undefined,
   count: 1,
@@ -81,6 +81,7 @@ export function transformFormDataToPayload(
 ): RedemptionFormData {
   return {
     name: data.name,
+    quota_type: data.quota_type,
     quota: parseQuotaFromDollars(data.quota_dollars),
     expired_time: data.expired_time
       ? Math.floor(data.expired_time.getTime() / 1000)
@@ -97,6 +98,7 @@ export function transformRedemptionToFormDefaults(
 ): RedemptionFormValues {
   return {
     name: redemption.name,
+    quota_type: redemption.quota_type ?? 'paid',
     quota_dollars: quotaUnitsToEditableAmount(redemption.quota),
     expired_time:
       redemption.expired_time > 0

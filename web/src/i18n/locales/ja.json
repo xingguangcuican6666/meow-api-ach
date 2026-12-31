@@ -1,5 +1,6 @@
 {
   "translation": {
+    "All-time paying users": "累計支払いユーザー数",
     "Group bonus tiers by currency": "通貨別グループボーナス",
     "Set each payment threshold to a percentage of the group bonus. Below the first threshold the bonus is zero. Unlisted currencies receive the full bonus.": "支払額ごとにグループボーナスの付与率を指定します。最低額未満は対象外、未設定の通貨は全額付与です。",
     "Bonus": "ボーナス",

@@ -239,8 +239,9 @@ describe('redemption drawer', () => {
     }
   )
 
-  test('keeps the original quota when another field changes', async () => {
+  test('keeps the original quota and free quota type when another field changes', async () => {
     const original = redemption(1)
+    original.quota_type = 'free'
     const updates: Array<Record<string, unknown>> = []
     apiClient.get = async () => ({ data: { success: true, data: original } })
     apiClient.put = async (_url, data) => {
@@ -258,6 +259,7 @@ describe('redemption drawer', () => {
     await waitFor(() => expect(updates).toHaveLength(1))
 
     expect(updates[0]?.name).toBe('renamed')
+    expect(updates[0]?.quota_type).toBe('free')
     expect(updates[0]?.quota).toBe(500001)
   })
 
@@ -277,6 +279,7 @@ describe('redemption drawer', () => {
     submitForm()
     await waitFor(() => expect(updates).toHaveLength(1))
 
+    expect(updates[0]?.quota_type).toBe('paid')
     expect(updates[0]?.quota).toBe(1000000)
   })
 

@@ -299,6 +299,7 @@ export interface TopupRecord {
  * Billing history response
  */
 export interface BillingHistoryResponse {
+  paying_users?: number
   items: TopupRecord[]
   total: number
 }

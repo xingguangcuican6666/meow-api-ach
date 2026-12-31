@@ -125,9 +125,9 @@ func GetTopUpInfo(c *gin.Context) {
 			}
 			return minima
 		}(),
-		"amount_options":          operation_setting.GetPaymentSetting().AmountOptions,
-		"discount":                operation_setting.GetPaymentSetting().AmountDiscount,
-		"topup_link":              common.TopUpLink,
+		"amount_options": operation_setting.GetPaymentSetting().AmountOptions,
+		"discount":       operation_setting.GetPaymentSetting().AmountDiscount,
+		"topup_link":     common.TopUpLink,
 	}
 	common.ApiSuccess(c, data)
 }
@@ -575,9 +575,17 @@ func GetAllTopUps(c *gin.Context) {
 		return
 	}
 
+	payingUsers, err := model.CountPayingUsers()
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	pageInfo.SetTotal(int(total))
 	pageInfo.SetItems(topups)
-	common.ApiSuccess(c, pageInfo)
+	common.ApiSuccess(c, struct {
+		*common.PageInfo
+		PayingUsers int64 `json:"paying_users"`
+	}{pageInfo, payingUsers})
 }
 
 type AdminCompleteTopupRequest struct {

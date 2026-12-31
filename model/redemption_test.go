@@ -135,6 +135,8 @@ func TestRedeemCreditsQuotaExactlyOnce(t *testing.T) {
 	var user User
 	require.NoError(t, DB.First(&user, "id = ?", userId).Error)
 	assert.Equal(t, 500, user.Quota)
+	assert.Equal(t, 500, user.PaidQuota)
+	assert.Zero(t, user.FreeQuota)
 
 	var redemption Redemption
 	require.NoError(t, DB.First(&redemption, "name = ?", "redeem-test").Error)
@@ -207,4 +209,27 @@ func TestRedeemConcurrentSingleSuccess(t *testing.T) {
 	var user User
 	require.NoError(t, DB.First(&user, "id = ?", userId).Error)
 	assert.Equal(t, 300, user.Quota, "quota must be credited exactly once")
+}
+
+func TestRedeemFreeQuota(t *testing.T) {
+	userID, _ := setupRedeemFixture(t, 100)
+	code := Redemption{Name: "gift", Key: "20000000000000000000000000000002", Quota: 300, QuotaType: "invalid"}
+	require.Error(t, code.Insert())
+	code.QuotaType = UserQuotaFree
+	require.NoError(t, code.Insert())
+	code.QuotaType = UserQuotaPaid
+	require.NoError(t, code.Update())
+	code.QuotaType = UserQuotaFree
+	require.NoError(t, code.Update())
+	amount, err := Redeem(code.Key, userID)
+	require.NoError(t, err)
+	assert.Equal(t, 300, amount)
+	require.Error(t, code.Update())
+	_, err = Redeem(code.Key, userID)
+	require.ErrorIs(t, err, ErrRedeemFailed)
+	var user User
+	require.NoError(t, DB.First(&user, userID).Error)
+	assert.Equal(t, 300, user.Quota)
+	assert.Equal(t, 300, user.FreeQuota)
+	assert.Zero(t, user.PaidQuota)
 }

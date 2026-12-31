@@ -1,5 +1,6 @@
 {
   "translation": {
+    "All-time paying users": "累計付費使用者",
     "Group bonus tiers by currency": "各幣別分組贈金級距",
     "Set each payment threshold to a percentage of the group bonus. Below the first threshold the bonus is zero. Unlisted currencies receive the full bonus.": "各付款門檻對應分組贈金百分比。低於首檔不贈送，未設定的幣別享全額贈金。",
     "Bonus": "贈金",

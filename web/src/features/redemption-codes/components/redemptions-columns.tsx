@@ -161,14 +161,14 @@ export function useRedemptionsColumns(): ColumnDef<Redemption>[] {
         const quota = row.getValue('quota') as number
         return (
           <StatusBadge
-            label={formatQuota(quota)}
+            label={`${row.original.quota_type === 'free' ? t('Free quota') : t('Paid quota')} · ${formatQuota(quota)}`}
             variant='neutral'
             copyable={false}
             className='-ml-1.5'
           />
         )
       },
-      size: 120,
+      size: 180,
     },
     {
       accessorKey: 'created_time',

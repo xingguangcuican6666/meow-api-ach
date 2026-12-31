@@ -39,6 +39,7 @@ import type { TopupRecord } from '../types'
 interface UseBillingHistoryOptions {
   /** Initial page number */
   initialPage?: number
+  enabled?: boolean
   /** Initial page size */
   initialPageSize?: number
 }
@@ -48,6 +49,7 @@ export function useBillingHistory(options: UseBillingHistoryOptions = {}) {
   const isAdmin = useIsAdmin()
 
   const [records, setRecords] = useState<TopupRecord[]>([])
+  const [payingUsers, setPayingUsers] = useState<number>()
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(initialPage)
   const [pageSize, setPageSize] = useState(initialPageSize)
@@ -62,6 +64,7 @@ export function useBillingHistory(options: UseBillingHistoryOptions = {}) {
    */
   const fetchBillingHistory = useCallback(async () => {
     const requestId = ++requestIdRef.current
+    setPayingUsers(undefined)
     setLoading(true)
     try {
       const response = isAdmin
@@ -71,6 +74,7 @@ export function useBillingHistory(options: UseBillingHistoryOptions = {}) {
       if (requestId !== requestIdRef.current) return
 
       if (isApiSuccess(response) && response.data) {
+        setPayingUsers(response.data.paying_users)
         setRecords(response.data.items || [])
         setTotal(response.data.total || 0)
       } else {
@@ -148,13 +152,14 @@ export function useBillingHistory(options: UseBillingHistoryOptions = {}) {
 
   // Fetch data after the search draft has settled.
   useEffect(() => {
-    if (keyword !== debouncedKeyword) return
+    if (options.enabled === false || keyword !== debouncedKeyword) return
 
     fetchBillingHistory()
-  }, [debouncedKeyword, fetchBillingHistory, keyword])
+  }, [debouncedKeyword, fetchBillingHistory, keyword, options.enabled])
 
   return {
     records,
+    payingUsers,
     total,
     page,
     pageSize,

@@ -67,6 +67,7 @@ export function BillingHistoryDialog({
   const { t } = useTranslation()
   const {
     records,
+    payingUsers,
     total,
     page,
     pageSize,
@@ -78,7 +79,7 @@ export function BillingHistoryDialog({
     handlePageSizeChange,
     handleSearch,
     handleCompleteOrder,
-  } = useBillingHistory()
+  } = useBillingHistory({ enabled: open })
 
   const [confirmTradeNo, setConfirmTradeNo] = useState<string | null>(null)
   const { copyToClipboard, copiedText } = useCopyToClipboard({ notify: false })
@@ -108,6 +109,14 @@ export function BillingHistoryDialog({
         bodyClassName='space-y-3'
       >
         <div className='min-h-0 space-y-3'>
+          {isAdmin && payingUsers != null && (
+            <p className='text-muted-foreground text-sm'>
+              {t('All-time paying users')}{' '}
+              <strong className='text-foreground tabular-nums'>
+                {formatNumber(payingUsers)}
+              </strong>
+            </p>
+          )}
           {/* Search and Filter Bar */}
           <div className='flex items-center gap-2'>
             <div className='relative flex-1'>

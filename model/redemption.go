@@ -18,6 +18,7 @@ type Redemption struct {
 	Status       int            `json:"status" gorm:"default:1"`
 	Name         string         `json:"name" gorm:"index"`
 	Quota        int            `json:"quota" gorm:"default:100"`
+	QuotaType    string         `json:"quota_type" gorm:"type:varchar(8);not null;default:paid"`
 	CreatedTime  int64          `json:"created_time" gorm:"bigint"`
 	RedeemedTime int64          `json:"redeemed_time" gorm:"bigint"`
 	Count        int            `json:"count" gorm:"-:all"` // only for api request
@@ -147,6 +148,7 @@ func Redeem(key string, userId int) (quota int, err error) {
 	if common.UsingMainDatabase(common.DatabaseTypePostgreSQL) {
 		keyCol = `"key"`
 	}
+	var credits []UserQuotaBucket
 	common.RandomSleep()
 	err = DB.Transaction(func(tx *gorm.DB) error {
 		err := lockForUpdate(tx).Where(keyCol+" = ?", key).First(redemption).Error
@@ -175,27 +177,40 @@ func Redeem(key string, userId int) (quota int, err error) {
 		if result.RowsAffected == 0 {
 			return errors.New("该兑换码已被使用")
 		}
-		return creditTopUpQuota(tx, userId, redemption.Quota, nil)
+		if redemption.Quota <= 0 {
+			return ErrInvalidTopUpQuota
+		}
+		credits = []UserQuotaBucket{{Kind: redemption.QuotaType, Amount: redemption.Quota}}
+		_, err = CreditUserQuotaBucketsTx(tx, userId, credits)
+		return err
 	})
 	if err != nil {
 		common.SysError("redemption failed: " + err.Error())
 		return 0, ErrRedeemFailed
 	}
-	syncCreditUserQuotaCache(userId, redemption.Quota, "redemption")
+	syncCreditUserQuotaBucketsCache(userId, credits, "redemption")
 	RecordLog(userId, LogTypeTopup, fmt.Sprintf("通过兑换码充值 %s，兑换码ID %d", logger.LogQuota(redemption.Quota), redemption.Id))
 	return redemption.Quota, nil
 }
 
-func (redemption *Redemption) Insert() error {
+func (redemption *Redemption) validateCredit() error {
 	if redemption.Quota <= 0 {
 		return errors.New("redemption quota must be positive")
 	}
-	if err := common.ValidateWalletQuota(redemption.Quota); err != nil {
+	if redemption.QuotaType != UserQuotaPaid && redemption.QuotaType != UserQuotaFree {
+		return errors.New("invalid redemption quota type")
+	}
+	return common.ValidateWalletQuota(redemption.Quota)
+}
+
+func (redemption *Redemption) Insert() error {
+	if redemption.QuotaType == "" {
+		redemption.QuotaType = UserQuotaPaid
+	}
+	if err := redemption.validateCredit(); err != nil {
 		return err
 	}
-	var err error
-	err = DB.Create(redemption).Error
-	return err
+	return DB.Create(redemption).Error
 }
 
 func (redemption *Redemption) SelectUpdate() error {
@@ -203,17 +218,30 @@ func (redemption *Redemption) SelectUpdate() error {
 	return DB.Model(redemption).Select("redeemed_time", "status").Updates(redemption).Error
 }
 
-// Update Make sure your token's fields is completed, because this will update non-zero values
 func (redemption *Redemption) Update() error {
-	if redemption.Quota <= 0 {
-		return errors.New("redemption quota must be positive")
-	}
-	if err := common.ValidateWalletQuota(redemption.Quota); err != nil {
+	if err := redemption.validateCredit(); err != nil {
 		return err
 	}
-	var err error
-	err = DB.Model(redemption).Select("name", "status", "quota", "redeemed_time", "expired_time").Updates(redemption).Error
-	return err
+	if redemption.Status != common.RedemptionCodeStatusEnabled && redemption.Status != common.RedemptionCodeStatusDisabled {
+		return errors.New("invalid redemption status")
+	}
+	// A concurrent redemption must never be reopened by a stale admin edit.
+	result := DB.Model(redemption).Where("status <> ?", common.RedemptionCodeStatusUsed).
+		Select("name", "status", "quota", "quota_type", "expired_time").Updates(redemption)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		// MySQL can report zero for an unchanged row.
+		var current Redemption
+		if err := DB.Select("status").First(&current, redemption.Id).Error; err != nil {
+			return err
+		}
+		if current.Status == common.RedemptionCodeStatusUsed {
+			return errors.New("该兑换码已被使用")
+		}
+	}
+	return nil
 }
 
 func (redemption *Redemption) Delete() error {

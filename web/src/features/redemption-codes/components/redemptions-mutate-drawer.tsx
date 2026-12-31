@@ -42,6 +42,13 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
   Sheet,
   SheetClose,
   SheetContent,
@@ -315,6 +322,38 @@ export function RedemptionsMutateDrawer({
                     )}
                   />
 
+                  <FormField
+                    control={form.control}
+                    name='quota_type'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('Quota type')}</FormLabel>
+                        <Select
+                          value={field.value}
+                          onValueChange={field.onChange}
+                          items={[
+                            { value: 'paid', label: t('Paid quota') },
+                            { value: 'free', label: t('Free quota') },
+                          ]}
+                        >
+                          <FormControl>
+                            <SelectTrigger className='w-full'>
+                              <SelectValue />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent alignItemWithTrigger={false}>
+                            <SelectItem value='paid'>
+                              {t('Paid quota')}
+                            </SelectItem>
+                            <SelectItem value='free'>
+                              {t('Free quota')}
+                            </SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
                   <FormField
                     control={form.control}
                     name='quota_dollars'

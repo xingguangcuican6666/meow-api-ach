@@ -336,6 +336,16 @@ func GetUserTopUps(userId int, pageInfo *common.PageInfo) (topups []*TopUp, tota
 	return topups, total, nil
 }
 
+// CountPayingUsers includes online subscription payments mirrored into top-ups.
+// Balance purchases and redemption codes do not create payment records here.
+func CountPayingUsers() (int64, error) {
+	var count int64
+	err := DB.Model(&TopUp{}).
+		Where("status = ? AND user_id > 0", common.TopUpStatusSuccess).
+		Distinct("user_id").Count(&count).Error
+	return count, err
+}
+
 // GetAllTopUps 获取全平台的充值记录（管理员使用，不限制时间窗口）
 func GetAllTopUps(pageInfo *common.PageInfo) (topups []*TopUp, total int64, err error) {
 	tx := DB.Begin()

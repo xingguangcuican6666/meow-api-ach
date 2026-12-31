@@ -408,3 +408,27 @@ func TestRechargeEpayEnforcesFinalWalletQuotaLimit(t *testing.T) {
 		})
 	}
 }
+
+func TestCountPayingUsers(t *testing.T) {
+	truncateTables(t)
+	orders := []TopUp{
+		{TradeNo: "pending", UserId: 1, Status: common.TopUpStatusPending},
+		{TradeNo: "failed", UserId: 2, Status: common.TopUpStatusFailed},
+		{TradeNo: "expired", UserId: 3, Status: common.TopUpStatusExpired},
+		{TradeNo: "invalid", UserId: 0, Status: common.TopUpStatusSuccess},
+	}
+	require.NoError(t, DB.Create(&orders).Error)
+	count, err := CountPayingUsers()
+	require.NoError(t, err)
+	assert.Zero(t, count)
+
+	paid := []TopUp{
+		{TradeNo: "first", UserId: 4, Status: common.TopUpStatusSuccess, Amount: 10, Money: 10},
+		{TradeNo: "repeat", UserId: 4, Status: common.TopUpStatusSuccess, Amount: 20, Money: 20},
+		{TradeNo: "subscription", UserId: 5, Status: common.TopUpStatusSuccess, Money: 5},
+	}
+	require.NoError(t, DB.Create(&paid).Error)
+	count, err = CountPayingUsers()
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), count)
+}

@@ -1,5 +1,6 @@
 {
   "translation": {
+    "All-time paying users": "All-time paying users",
     "Group bonus tiers by currency": "Group bonus tiers by currency",
     "Set each payment threshold to a percentage of the group bonus. Below the first threshold the bonus is zero. Unlisted currencies receive the full bonus.": "Set each payment threshold to a percentage of the group bonus. Below the first threshold the bonus is zero. Unlisted currencies receive the full bonus.",
     "Bonus": "Bonus",
