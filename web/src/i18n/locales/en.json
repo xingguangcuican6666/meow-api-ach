@@ -1,5 +1,7 @@
 {
   "translation": {
+    "Successful orders": "Successful orders",
+    "Last payment": "Last payment",
     "Group for valid invitations": "Group for valid invitations",
     "Use the default registration group": "Use the default registration group",
     "Without a valid invitation, new users join the default registration group.": "Without a valid invitation, new users join the default registration group.",

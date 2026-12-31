@@ -1,5 +1,7 @@
 {
   "translation": {
+    "Successful orders": "支払い済みの注文数",
+    "Last payment": "最終支払日時",
     "Group for valid invitations": "有効な招待のグループ",
     "Use the default registration group": "登録時の既定グループを使用",
     "Without a valid invitation, new users join the default registration group.": "有効な招待がない場合は既定グループに参加します。",

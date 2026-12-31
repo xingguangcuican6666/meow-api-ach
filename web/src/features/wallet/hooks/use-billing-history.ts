@@ -30,7 +30,7 @@ import {
   completeOrder,
   isApiSuccess,
 } from '../api'
-import type { TopupRecord } from '../types'
+import type { PayingUser, TopupRecord } from '../types'
 
 // ============================================================================
 // Billing History Hook
@@ -48,6 +48,9 @@ export function useBillingHistory(options: UseBillingHistoryOptions = {}) {
   const { initialPage = 1, initialPageSize = 10 } = options
   const isAdmin = useIsAdmin()
 
+  const [usersSelected, setUsersSelected] = useState(false)
+  const showUsers = isAdmin && usersSelected
+  const [users, setUsers] = useState<PayingUser[]>([])
   const [records, setRecords] = useState<TopupRecord[]>([])
   const [payingUsers, setPayingUsers] = useState<number>()
   const [total, setTotal] = useState(0)
@@ -64,16 +67,22 @@ export function useBillingHistory(options: UseBillingHistoryOptions = {}) {
    */
   const fetchBillingHistory = useCallback(async () => {
     const requestId = ++requestIdRef.current
-    setPayingUsers(undefined)
+    setUsers([])
     setLoading(true)
     try {
       const response = isAdmin
-        ? await getAllBillingHistory(page, pageSize, debouncedKeyword)
+        ? await getAllBillingHistory(
+            page,
+            pageSize,
+            debouncedKeyword,
+            showUsers
+          )
         : await getUserBillingHistory(page, pageSize, debouncedKeyword)
 
       if (requestId !== requestIdRef.current) return
 
       if (isApiSuccess(response) && response.data) {
+        setUsers(response.data.users ?? [])
         setPayingUsers(response.data.paying_users)
         setRecords(response.data.items || [])
         setTotal(response.data.total || 0)
@@ -92,7 +101,7 @@ export function useBillingHistory(options: UseBillingHistoryOptions = {}) {
         setLoading(false)
       }
     }
-  }, [debouncedKeyword, isAdmin, page, pageSize])
+  }, [debouncedKeyword, isAdmin, page, pageSize, showUsers])
 
   /**
    * Complete a pending order (admin only)
@@ -159,6 +168,14 @@ export function useBillingHistory(options: UseBillingHistoryOptions = {}) {
 
   return {
     records,
+    users,
+    showUsers,
+    changeView: (next: boolean) => {
+      requestIdRef.current += 1
+      setLoading(true)
+      setPage(1)
+      setUsersSelected(next)
+    },
     payingUsers,
     total,
     page,

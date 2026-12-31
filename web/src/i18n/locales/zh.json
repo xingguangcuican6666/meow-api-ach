@@ -1,5 +1,7 @@
 {
   "translation": {
+    "Successful orders": "成功订单数",
+    "Last payment": "最近支付时间",
     "Group for valid invitations": "有效邀请码分组",
     "Use the default registration group": "沿用新注册用户默认分组",
     "Without a valid invitation, new users join the default registration group.": "未填写邀请码或邀请码无效时，新用户进入默认分组。",

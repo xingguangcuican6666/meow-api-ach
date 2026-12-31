@@ -1,5 +1,7 @@
 {
   "translation": {
+    "Successful orders": "Оплаченные заказы",
+    "Last payment": "Последний платёж",
     "Group for valid invitations": "Группа по действительному приглашению",
     "Use the default registration group": "Использовать группу по умолчанию",
     "Without a valid invitation, new users join the default registration group.": "Без действительного приглашения пользователь попадёт в группу по умолчанию.",

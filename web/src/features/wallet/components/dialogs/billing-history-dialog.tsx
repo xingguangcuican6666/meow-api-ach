@@ -20,6 +20,7 @@ import { Search, Copy, Check, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { StaticDataTable } from '@/components/data-table/static/static-data-table'
 import { Dialog } from '@/components/dialog'
 import { StatusBadge } from '@/components/status-badge'
 import {
@@ -44,6 +45,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { formatCurrencyFromUSD, formatQuotaWithCurrency } from '@/lib/currency'
 import { formatNumber } from '@/lib/format'
@@ -67,6 +69,9 @@ export function BillingHistoryDialog({
   const { t } = useTranslation()
   const {
     records,
+    users,
+    showUsers,
+    changeView,
     payingUsers,
     total,
     page,
@@ -109,17 +114,23 @@ export function BillingHistoryDialog({
         bodyClassName='space-y-3'
       >
         <div className='min-h-0 space-y-3'>
-          {isAdmin && payingUsers != null && (
-            <p className='text-muted-foreground text-sm'>
-              {t('All-time paying users')}{' '}
-              <strong className='text-foreground tabular-nums'>
-                {formatNumber(payingUsers)}
-              </strong>
-            </p>
+          {isAdmin && (
+            <Tabs
+              value={showUsers ? 'users' : 'orders'}
+              onValueChange={(value) => changeView(value === 'users')}
+            >
+              <TabsList>
+                <TabsTrigger value='orders'>{t('Order History')}</TabsTrigger>
+                <TabsTrigger value='users'>
+                  {t('All-time paying users')}
+                  {payingUsers != null && ` (${formatNumber(payingUsers)})`}
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
           )}
           {/* Search and Filter Bar */}
           <div className='flex items-center gap-2'>
-            <div className='relative flex-1'>
+            <div hidden={showUsers} className='relative flex-1'>
               <Search className='text-muted-foreground absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2' />
               <Input
                 placeholder={t('Search by order number...')}
@@ -140,7 +151,7 @@ export function BillingHistoryDialog({
                 value !== null && handlePageSizeChange(Number.parseInt(value))
               }
             >
-              <SelectTrigger className='h-9 w-[92px] sm:w-32'>
+              <SelectTrigger className='ml-auto h-9 w-[92px] sm:w-32'>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent alignItemWithTrigger={false}>
@@ -181,7 +192,39 @@ export function BillingHistoryDialog({
                 )}
               </div>
             )}
-            {!loading && records.length === 0 && (
+            {!loading && showUsers && (
+              <StaticDataTable
+                data={users}
+                getRowKey={(user) => user.user_id}
+                emptyContent={t('No records')}
+                columns={[
+                  {
+                    id: 'id',
+                    header: t('User ID'),
+                    cell: (user) => user.user_id,
+                  },
+                  {
+                    id: 'username',
+                    header: t('Username'),
+                    cell: (user) => user.username || '—',
+                  },
+                  {
+                    id: 'count',
+                    header: t('Successful orders'),
+                    cell: (user) => formatNumber(user.order_count),
+                  },
+                  {
+                    id: 'last',
+                    header: t('Last payment'),
+                    cell: (user) =>
+                      user.last_payment
+                        ? formatTimestamp(user.last_payment)
+                        : '—',
+                  },
+                ]}
+              />
+            )}
+            {!loading && !showUsers && records.length === 0 && (
               <div className='text-muted-foreground flex min-h-40 flex-col items-center justify-center py-10 text-center'>
                 <p className='text-sm font-medium'>
                   {t('No billing records found')}
@@ -193,7 +236,7 @@ export function BillingHistoryDialog({
                 </p>
               </div>
             )}
-            {!loading && records.length > 0 && (
+            {!loading && !showUsers && records.length > 0 && (
               <div className='space-y-3'>
                 {records.map((record) => {
                   const statusConfig = getStatusConfig(record.status)
@@ -304,7 +347,7 @@ export function BillingHistoryDialog({
           </div>
 
           {/* Pagination */}
-          {!loading && records.length > 0 && (
+          {!loading && (showUsers ? users.length : records.length) > 0 && (
             <div className='flex flex-col items-center gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between'>
               <div className='text-muted-foreground text-xs sm:text-sm'>
                 {t('Showing')} {(page - 1) * pageSize + 1}-
@@ -314,6 +357,7 @@ export function BillingHistoryDialog({
                 <Button
                   variant='outline'
                   size='sm'
+                  aria-label={t('Previous page')}
                   onClick={() => handlePageChange(page - 1)}
                   disabled={page <= 1}
                   className='h-8 w-8 p-0'
@@ -328,6 +372,7 @@ export function BillingHistoryDialog({
                 <Button
                   variant='outline'
                   size='sm'
+                  aria-label={t('Next page')}
                   onClick={() => handlePageChange(page + 1)}
                   disabled={page >= totalPages}
                   className='h-8 w-8 p-0'

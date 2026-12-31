@@ -1,5 +1,7 @@
 {
   "translation": {
+    "Successful orders": "Đơn đã thanh toán",
+    "Last payment": "Lần thanh toán gần nhất",
     "Group for valid invitations": "Nhóm cho mã mời hợp lệ",
     "Use the default registration group": "Dùng nhóm đăng ký mặc định",
     "Without a valid invitation, new users join the default registration group.": "Nếu không có mã mời hợp lệ, người dùng mới sẽ vào nhóm mặc định.",

@@ -298,7 +298,15 @@ export interface TopupRecord {
 /**
  * Billing history response
  */
+export interface PayingUser {
+  user_id: number
+  username: string
+  order_count: number
+  last_payment: number
+}
+
 export interface BillingHistoryResponse {
+  users?: PayingUser[]
   paying_users?: number
   items: TopupRecord[]
   total: number

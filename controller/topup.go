@@ -560,10 +560,24 @@ func GetAllTopUps(c *gin.Context) {
 	pageInfo := common.GetPageQuery(c)
 	keyword := c.Query("keyword")
 
+	payingUsers, err := model.CountPayingUsers()
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if c.Query("view") == "users" {
+		users, err := model.ListPayingUsers(pageInfo)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		common.ApiSuccess(c, gin.H{"paying_users": payingUsers, "total": payingUsers, "users": users, "items": []*model.TopUp{}})
+		return
+	}
+
 	var (
 		topups []*model.TopUp
 		total  int64
-		err    error
 	)
 	if keyword != "" {
 		topups, total, err = model.SearchAllTopUps(keyword, pageInfo)
@@ -575,11 +589,6 @@ func GetAllTopUps(c *gin.Context) {
 		return
 	}
 
-	payingUsers, err := model.CountPayingUsers()
-	if err != nil {
-		common.ApiError(c, err)
-		return
-	}
 	pageInfo.SetTotal(int(total))
 	pageInfo.SetItems(topups)
 	common.ApiSuccess(c, struct {

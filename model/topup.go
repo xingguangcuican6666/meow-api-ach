@@ -346,6 +346,29 @@ func CountPayingUsers() (int64, error) {
 	return count, err
 }
 
+type PayingUser struct {
+	UserID      int    `json:"user_id"`
+	Username    string `json:"username"`
+	OrderCount  int64  `json:"order_count"`
+	LastPayment int64  `json:"last_payment"`
+}
+
+// Keep historical payments even if the account has since been deleted.
+func ListPayingUsers(page *common.PageInfo) ([]PayingUser, error) {
+	var users []PayingUser
+	payments := DB.Model(&TopUp{}).
+		Select("user_id, COUNT(*) AS order_count, MAX(complete_time) AS last_payment").
+		Where("status = ? AND user_id > 0", common.TopUpStatusSuccess).
+		Group("user_id").
+		Order("last_payment DESC, user_id DESC").
+		Limit(page.GetPageSize()).Offset(page.GetStartIdx())
+	err := DB.Table("(?) AS payments", payments).
+		Select("payments.*, users.username").
+		Joins("LEFT JOIN users ON users.id = payments.user_id AND users.deleted_at IS NULL").
+		Order("payments.last_payment DESC, payments.user_id DESC").Scan(&users).Error
+	return users, err
+}
+
 // GetAllTopUps 获取全平台的充值记录（管理员使用，不限制时间窗口）
 func GetAllTopUps(pageInfo *common.PageInfo) (topups []*TopUp, total int64, err error) {
 	tx := DB.Begin()
