@@ -86,6 +86,7 @@ export function Wallet(props: WalletProps) {
   const [waffoPancakeCurrency, setWaffoPancakeCurrency] =
     useState<WaffoPancakeCurrency>('USD')
   const [waffoPancakeAmount, setWaffoPancakeAmount] = useState('1.00')
+  const [bonusQuota, setBonusQuota] = useState(0)
   const [waffoPancakeQuota, setWaffoPancakeQuota] = useState<number | null>(
     null
   )
@@ -142,6 +143,7 @@ export function Wallet(props: WalletProps) {
           currency: waffoPancakeCurrency,
         })
         if (!cancelled && isApiSuccess(quote) && quote.data) {
+          setBonusQuota(quote.data.bonus_quota ?? 0)
           setWaffoPancakeQuota(quote.data.quota)
           return
         }
@@ -409,6 +411,7 @@ export function Wallet(props: WalletProps) {
                   waffoPancakeAmount={waffoPancakeAmount}
                   onWaffoPancakeAmountChange={setWaffoPancakeAmount}
                   onWaffoPancakePay={handleWaffoPancakePay}
+                  waffoPancakeBonusQuota={bonusQuota}
                   waffoPancakeQuota={waffoPancakeQuota}
                   waffoPancakeQuotaPerUnit={currency?.quotaPerUnit}
                 />

@@ -24,24 +24,44 @@ type WaffoPancakePayRequest struct {
 	Rate     string `json:"rate,omitempty"`
 }
 
-func getWaffoPancakePayment(request WaffoPancakePayRequest, rate decimal.Decimal) (decimal.Decimal, int, error) {
+func getWaffoPancakePayment(request WaffoPancakePayRequest, rate decimal.Decimal, group string) (decimal.Decimal, int, int, error) {
 	currency := strings.ToUpper(strings.TrimSpace(request.Currency))
 	minimum, supported := service.WaffoPancakeCurrencyMinimums[currency]
 	if !supported {
-		return decimal.Zero, 0, fmt.Errorf("不支持的支付币种")
+		return decimal.Zero, 0, 0, fmt.Errorf("不支持的支付币种")
 	}
 	amount, err := decimal.NewFromString(strings.TrimSpace(request.Amount))
 	if err != nil || amount.LessThan(minimum) {
-		return decimal.Zero, 0, fmt.Errorf("支付金额不能小于 %s %s", minimum.String(), currency)
+		return decimal.Zero, 0, 0, fmt.Errorf("支付金额不能小于 %s %s", minimum.String(), currency)
 	}
 	if amount.Round(service.WaffoPancakeCurrencyDecimals(currency)).Cmp(amount) != 0 {
-		return decimal.Zero, 0, fmt.Errorf("支付金额精度不符合 %s 规则", currency)
+		return decimal.Zero, 0, 0, fmt.Errorf("支付金额精度不符合 %s 规则", currency)
 	}
 	quota, err := service.WaffoPancakeQuotaFromPayment(amount, rate)
 	if err != nil || quota <= 0 {
-		return decimal.Zero, 0, fmt.Errorf("支付金额无效或额度超出范围")
+		return decimal.Zero, 0, 0, fmt.Errorf("支付金额无效或额度超出范围")
 	}
-	return amount, quota, nil
+	ratio := common.GetTopupGroupRatio(group)
+	if ratio == 0 || ratio == 1 {
+		return amount, quota, 0, nil
+	}
+	multiplier := decimal.NewFromFloat(ratio)
+	if ratio > 1 {
+		common.OptionMapRWMutex.RLock()
+		raw := common.OptionMap["WaffoPancakeBonusTiers"]
+		common.OptionMapRWMutex.RUnlock()
+		share, err := pancakeBonusShare(raw, currency, amount)
+		if err != nil {
+			return decimal.Zero, 0, 0, err
+		}
+		one := decimal.NewFromInt(1)
+		multiplier = one.Add(multiplier.Sub(one).Mul(share))
+	}
+	total, err := service.WaffoPancakeQuotaFromPayment(amount, rate.Mul(multiplier))
+	if err != nil {
+		return decimal.Zero, 0, 0, fmt.Errorf("支付金额无效或额度超出范围")
+	}
+	return amount, total, max(0, total-quota), nil
 }
 
 func RequestWaffoPancakeAmount(c *gin.Context) {
@@ -55,7 +75,12 @@ func RequestWaffoPancakeAmount(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "暂时无法获取汇率，请稍后重试"})
 		return
 	}
-	amount, quota, err := getWaffoPancakePayment(req, rate)
+	group, err := model.GetUserGroup(c.GetInt("id"), true)
+	if err != nil {
+		common.ApiErrorMsg(c, "无法获取用户分组")
+		return
+	}
+	amount, quota, bonus, err := getWaffoPancakePayment(req, rate, group)
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": err.Error()})
 		return
@@ -66,10 +91,11 @@ func RequestWaffoPancakeAmount(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"message": "success",
 		"data": gin.H{
-			"amount":   amount.StringFixed(service.WaffoPancakeCurrencyDecimals(req.Currency)),
-			"currency": strings.ToUpper(strings.TrimSpace(req.Currency)),
-			"quota":    quota,
-			"rate":     rate.String(),
+			"amount":      amount.StringFixed(service.WaffoPancakeCurrencyDecimals(req.Currency)),
+			"currency":    strings.ToUpper(strings.TrimSpace(req.Currency)),
+			"quota":       quota,
+			"bonus_quota": bonus,
+			"rate":        rate.String(),
 		},
 	})
 }
@@ -377,19 +403,19 @@ func RequestWaffoPancakePay(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "暂时无法获取汇率，请稍后重试"})
 		return
 	}
-	amount, quotaUnits, err := getWaffoPancakePayment(req, rate)
+	id := c.GetInt("id")
+	user, err := model.GetUserById(id, false)
+	if err != nil || user == nil {
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "用户不存在"})
+		return
+	}
+
+	amount, quotaUnits, _, err := getWaffoPancakePayment(req, rate, user.Group)
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": err.Error()})
 		return
 	}
-	id := c.GetInt("id")
 	if rejectInvalidCreditedQuota(c, id, decimal.NewFromInt(int64(quotaUnits))) {
-		return
-	}
-
-	user, err := model.GetUserById(id, false)
-	if err != nil || user == nil {
-		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "用户不存在"})
 		return
 	}
 
@@ -565,4 +591,37 @@ func WaffoPancakeWebhook(c *gin.Context) {
 
 	logger.LogInfo(c.Request.Context(), fmt.Sprintf("Waffo Pancake 充值成功 trade_no=%s event_id=%s order_id=%s client_ip=%s", tradeNo, event.ID, event.Data.OrderID, c.ClientIP()))
 	c.String(http.StatusOK, "OK")
+}
+
+// Each threshold unlocks a percentage of the group's bonus, not of the principal.
+func pancakeBonusShare(raw, currency string, amount decimal.Decimal) (decimal.Decimal, error) {
+	one := decimal.NewFromInt(1)
+	if raw == "" {
+		return one, nil
+	}
+	var tiers map[string]map[string]*int
+	if err := common.UnmarshalJsonStr(raw, &tiers); err != nil || tiers == nil {
+		return decimal.Zero, fmt.Errorf("赠金阶梯应为币种、金额和赠金百分比的 JSON 对象")
+	}
+	share := one
+	for code, levels := range tiers {
+		if _, ok := service.WaffoPancakeCurrencyMinimums[code]; !ok || len(levels) == 0 {
+			return decimal.Zero, fmt.Errorf("币种不支持或阶梯为空: %s", code)
+		}
+		best := decimal.NewFromInt(-1)
+		if code == currency {
+			share = decimal.Zero
+		}
+		for key, percent := range levels {
+			minimum, err := decimal.NewFromString(key)
+			if err != nil || len(key) > 18 || strings.ContainsAny(key, "eE") || minimum.IsNegative() || minimum.String() != key || minimum.Exponent() < -service.WaffoPancakeCurrencyDecimals(code) || percent == nil || *percent < 0 || *percent > 100 {
+				return decimal.Zero, fmt.Errorf("%s 阶梯金额须使用标准数字格式，赠金比例须为 0 至 100 的整数", code)
+			}
+			if code == currency && minimum.GreaterThan(best) && amount.GreaterThanOrEqual(minimum) {
+				best = minimum
+				share = decimal.New(int64(*percent), -2)
+			}
+		}
+	}
+	return share, nil
 }

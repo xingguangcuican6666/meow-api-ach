@@ -45,6 +45,7 @@ const topupInfo = {
 function renderPancakeCard(props: {
   amount?: string
   currency?: WaffoPancakeCurrency
+  bonus?: number
   quota?: number | null
   onAmountChange?: (amount: string) => void
   onCurrencyChange?: (currency: WaffoPancakeCurrency) => void
@@ -73,6 +74,7 @@ function renderPancakeCard(props: {
       enableWaffoPancakeTopup
       waffoPancakeAmount={props.amount ?? '1'}
       waffoPancakeCurrency={props.currency ?? 'USD'}
+      waffoPancakeBonusQuota={props.bonus}
       waffoPancakeQuota={props.quota ?? 0}
       onWaffoPancakeAmountChange={onAmountChange}
       onWaffoPancakeCurrencyChange={onCurrencyChange}
@@ -84,6 +86,13 @@ function renderPancakeCard(props: {
 }
 
 describe('RechargeFormCard Waffo Pancake payment', () => {
+  test('separates the bonus from the base credit', () => {
+    renderPancakeCard({ quota: 4995000, bonus: 1665000 })
+    expect(screen.getByText(/3.33 .*Bonus/).parentElement).toHaveTextContent(
+      '6.66 + 3.33 (Bonus)'
+    )
+  })
+
   test('shows the Pancake form when it is the only configured top-up method', () => {
     renderPancakeCard({ quota: 500000 })
 

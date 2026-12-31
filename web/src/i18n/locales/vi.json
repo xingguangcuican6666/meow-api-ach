@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Group bonus tiers by currency": "Mức thưởng nhóm theo tiền tệ",
+    "Set each payment threshold to a percentage of the group bonus. Below the first threshold the bonus is zero. Unlisted currencies receive the full bonus.": "Đặt phần trăm thưởng nhóm cho từng ngưỡng thanh toán. Dưới ngưỡng đầu tiên không có thưởng. Tiền tệ chưa thiết lập được hưởng toàn bộ thưởng.",
+    "Bonus": "Thưởng",
     "Custom API key": "Khóa API tùy chỉnh",
     "Leave blank for MeowArch v5. Clear the field to insert a template, or enter Markdown, HTML or a URL.": "Để trống để dùng MeowArch v5. Xóa nội dung để chèn mẫu hoặc nhập Markdown, HTML hay URL.",
     "Leave blank to generate a random key": "Để trống để tạo khóa ngẫu nhiên",

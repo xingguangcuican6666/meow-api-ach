@@ -23,6 +23,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/system_setting"
 
 	"github.com/gin-gonic/gin"
+	"github.com/shopspring/decimal"
 )
 
 var completionRatioMetaOptionKeys = []string{
@@ -221,6 +222,11 @@ func UpdateOption(c *gin.Context) {
 		}
 	}
 	switch option.Key {
+	case "WaffoPancakeBonusTiers":
+		if _, err := pancakeBonusShare(option.Value.(string), "", decimal.Zero); err != nil {
+			common.ApiErrorMsg(c, err.Error())
+			return
+		}
 	case "GitHubOAuthEnabled":
 		if option.Value == "true" && common.GitHubClientId == "" {
 			c.JSON(http.StatusOK, gin.H{

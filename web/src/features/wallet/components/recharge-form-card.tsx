@@ -97,6 +97,7 @@ interface RechargeFormCardProps {
   waffoPancakeAmount?: string
   onWaffoPancakeAmountChange?: (amount: string) => void
   onWaffoPancakePay?: () => void
+  waffoPancakeBonusQuota?: number
   waffoPancakeQuota?: number | null
   waffoPancakeQuotaPerUnit?: number
 }
@@ -134,6 +135,7 @@ export function RechargeFormCard({
   waffoPancakeAmount = '',
   onWaffoPancakeAmountChange,
   onWaffoPancakePay,
+  waffoPancakeBonusQuota = 0,
   waffoPancakeQuota,
   waffoPancakeQuotaPerUnit = 500000,
 }: RechargeFormCardProps) {
@@ -317,9 +319,20 @@ export function RechargeFormCard({
                     <p className='text-sm font-medium'>
                       {t('Estimated wallet credit: {{amount}}', {
                         amount: formatNumber(
-                          waffoPancakeQuota / waffoPancakeQuotaPerUnit
+                          (waffoPancakeQuota - waffoPancakeBonusQuota) /
+                            waffoPancakeQuotaPerUnit
                         ),
                       })}
+                      {waffoPancakeBonusQuota > 0 && (
+                        <span className='text-primary'>
+                          {' '}
+                          +{' '}
+                          {formatNumber(
+                            waffoPancakeBonusQuota / waffoPancakeQuotaPerUnit
+                          )}{' '}
+                          ({t('Bonus')})
+                        </span>
+                      )}
                     </p>
                   )}
                 <Button

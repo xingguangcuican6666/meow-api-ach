@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Group bonus tiers by currency": "通貨別グループボーナス",
+    "Set each payment threshold to a percentage of the group bonus. Below the first threshold the bonus is zero. Unlisted currencies receive the full bonus.": "支払額ごとにグループボーナスの付与率を指定します。最低額未満は対象外、未設定の通貨は全額付与です。",
+    "Bonus": "ボーナス",
     "Custom API key": "カスタム API キー",
     "Leave blank for MeowArch v5. Clear the field to insert a template, or enter Markdown, HTML or a URL.": "空欄では MeowArch v5 が表示されます。欄を空にしてテンプレートを挿入するか、Markdown、HTML、URL を入力してください。",
     "Leave blank to generate a random key": "空欄の場合はランダムに生成",

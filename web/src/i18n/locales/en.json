@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Group bonus tiers by currency": "Group bonus tiers by currency",
+    "Set each payment threshold to a percentage of the group bonus. Below the first threshold the bonus is zero. Unlisted currencies receive the full bonus.": "Set each payment threshold to a percentage of the group bonus. Below the first threshold the bonus is zero. Unlisted currencies receive the full bonus.",
+    "Bonus": "Bonus",
     "Custom API key": "Custom API key",
     "Leave blank for MeowArch v5. Clear the field to insert a template, or enter Markdown, HTML or a URL.": "Leave blank for MeowArch v5. Clear the field to insert a template, or enter Markdown, HTML or a URL.",
     "Leave blank to generate a random key": "Leave blank to generate a random key",

@@ -7,6 +7,8 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -86,5 +88,41 @@ func TestGetWaffoPancakePayMoney(t *testing.T) {
 			actual := getWaffoPancakePayMoney(tc.amount, tc.group)
 			require.InDelta(t, tc.expected, actual, 0.000001)
 		})
+	}
+}
+
+func TestPancakeGroupBonusTiers(t *testing.T) {
+	oldOptions, oldUnit, oldRatios := common.OptionMap, common.QuotaPerUnit, common.TopupGroupRatio2JSONString()
+	t.Cleanup(func() {
+		common.OptionMap, common.QuotaPerUnit = oldOptions, oldUnit
+		require.NoError(t, common.UpdateTopupGroupRatioByJSONString(oldRatios))
+	})
+	common.QuotaPerUnit = 100
+	common.OptionMap = map[string]string{"WaffoPancakeBonusTiers": `{"CNY":{"5":50,"10":100},"USD":{"2":100}}`}
+	require.NoError(t, common.UpdateTopupGroupRatioByJSONString(`{"vip":1.5,"default":1,"lower":0.8}`))
+	for _, tc := range []struct {
+		group, currency, amount, rate string
+		total, bonus                  int
+	}{
+		{"vip", "CNY", "4.99", "1", 499, 0},
+		{"vip", "CNY", "5", "1", 625, 125},
+		{"vip", "CNY", "10", "1", 1500, 500},
+		{"vip", "USD", "1", "6.66", 666, 0},
+		{"vip", "USD", "2", "6.66", 1998, 666},
+		{"vip", "EUR", "1", "7", 1050, 350},
+		{"default", "CNY", "10", "1", 1000, 0},
+		{"lower", "CNY", "10", "1", 800, 0},
+	} {
+		amount, total, bonus, err := getWaffoPancakePayment(WaffoPancakePayRequest{Amount: tc.amount, Currency: tc.currency}, decimal.RequireFromString(tc.rate), tc.group)
+		require.NoError(t, err)
+		assert.Equal(t, tc.amount, amount.String())
+		assert.Equal(t, tc.total, total)
+		assert.Equal(t, tc.bonus, bonus)
+	}
+	_, _, _, err := getWaffoPancakePayment(WaffoPancakePayRequest{Amount: "80000000000000", Currency: "CNY"}, decimal.NewFromInt(1), "vip")
+	require.Error(t, err)
+	for _, raw := range []string{`{"USD":{"1":101}}`, `{"JPY":{"1.2":50}}`, `{"XYZ":{"1":100}}`, `{"USD":{"1":null}}`} {
+		_, err := pancakeBonusShare(raw, "", decimal.Zero)
+		require.Error(t, err)
 	}
 }

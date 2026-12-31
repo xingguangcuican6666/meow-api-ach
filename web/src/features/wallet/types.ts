@@ -218,6 +218,7 @@ export type WaffoPancakeQuoteResponse = ApiResponse<{
   amount: string
   currency: WaffoPancakeCurrency
   quota: number
+  bonus_quota?: number
   rate: string
 }>
 

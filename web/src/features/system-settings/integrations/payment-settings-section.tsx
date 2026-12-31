@@ -129,6 +129,7 @@ const paymentSchema = z.object({
       })
     }
   }),
+  WaffoPancakeBonusTiers: z.string(),
   AmountDiscount: z.string().superRefine((value, ctx) => {
     const error = getJsonError(
       value,
@@ -427,6 +428,7 @@ export function PaymentSettingsSection({
       CustomCallbackAddress: removeTrailingSlash(values.CustomCallbackAddress),
       PayMethods: values.PayMethods.trim(),
       AmountOptions: values.AmountOptions.trim(),
+      WaffoPancakeBonusTiers: values.WaffoPancakeBonusTiers.trim() || '{}',
       AmountDiscount: values.AmountDiscount.trim(),
       StripeApiSecret: values.StripeApiSecret.trim(),
       StripeWebhookSecret: values.StripeWebhookSecret.trim(),
@@ -471,6 +473,8 @@ export function PaymentSettingsSection({
       ),
       PayMethods: initialRef.current.PayMethods.trim(),
       AmountOptions: initialRef.current.AmountOptions.trim(),
+      WaffoPancakeBonusTiers:
+        initialRef.current.WaffoPancakeBonusTiers.trim() || '{}',
       AmountDiscount: initialRef.current.AmountDiscount.trim(),
       StripeApiSecret: initialRef.current.StripeApiSecret.trim(),
       StripeWebhookSecret: initialRef.current.StripeWebhookSecret.trim(),
@@ -530,10 +534,7 @@ export function PaymentSettingsSection({
     }
 
     if (sanitized.CustomCallbackAddress !== initial.CustomCallbackAddress) {
-      updates.push({
-        key: 'CustomCallbackAddress',
-        value: sanitized.CustomCallbackAddress,
-      })
+      updates.push({ key: 'CustomCallbackAddress', value: sanitized.CustomCallbackAddress })
     }
 
     if (
@@ -574,10 +575,7 @@ export function PaymentSettingsSection({
       sanitized.StripeWebhookSecret &&
       sanitized.StripeWebhookSecret !== initial.StripeWebhookSecret
     ) {
-      updates.push({
-        key: 'StripeWebhookSecret',
-        value: sanitized.StripeWebhookSecret,
-      })
+      updates.push({ key: 'StripeWebhookSecret', value: sanitized.StripeWebhookSecret })
     }
 
     if (sanitized.StripePriceId !== initial.StripePriceId) {
@@ -596,10 +594,7 @@ export function PaymentSettingsSection({
       sanitized.StripePromotionCodesEnabled !==
       initial.StripePromotionCodesEnabled
     ) {
-      updates.push({
-        key: 'StripePromotionCodesEnabled',
-        value: sanitized.StripePromotionCodesEnabled,
-      })
+      updates.push({ key: 'StripePromotionCodesEnabled', value: sanitized.StripePromotionCodesEnabled })
     }
 
     if (
@@ -613,10 +608,7 @@ export function PaymentSettingsSection({
       sanitized.CreemWebhookSecret &&
       sanitized.CreemWebhookSecret !== initial.CreemWebhookSecret
     ) {
-      updates.push({
-        key: 'CreemWebhookSecret',
-        value: sanitized.CreemWebhookSecret,
-      })
+      updates.push({ key: 'CreemWebhookSecret', value: sanitized.CreemWebhookSecret })
     }
 
     if (sanitized.CreemTestMode !== initial.CreemTestMode) {
@@ -667,10 +659,7 @@ export function PaymentSettingsSection({
     }
 
     if (sanitized.WaffoSandboxPublicCert !== initial.WaffoSandboxPublicCert) {
-      updates.push({
-        key: 'WaffoSandboxPublicCert',
-        value: sanitized.WaffoSandboxPublicCert,
-      })
+      updates.push({ key: 'WaffoSandboxPublicCert', value: sanitized.WaffoSandboxPublicCert })
     }
 
     if (sanitized.WaffoApiKey) {
@@ -682,17 +671,11 @@ export function PaymentSettingsSection({
     }
 
     if (sanitized.WaffoSandboxApiKey) {
-      updates.push({
-        key: 'WaffoSandboxApiKey',
-        value: sanitized.WaffoSandboxApiKey,
-      })
+      updates.push({ key: 'WaffoSandboxApiKey', value: sanitized.WaffoSandboxApiKey })
     }
 
     if (sanitized.WaffoSandboxPrivateKey) {
-      updates.push({
-        key: 'WaffoSandboxPrivateKey',
-        value: sanitized.WaffoSandboxPrivateKey,
-      })
+      updates.push({ key: 'WaffoSandboxPrivateKey', value: sanitized.WaffoSandboxPrivateKey })
     }
 
     if (
@@ -702,6 +685,15 @@ export function PaymentSettingsSection({
       updates.push({ key: 'WaffoPayMethods', value: sanitized.WaffoPayMethods })
     }
 
+    if (
+      normalizeJsonForComparison(sanitized.WaffoPancakeBonusTiers) !==
+      normalizeJsonForComparison(initial.WaffoPancakeBonusTiers)
+    ) {
+      updates.push({
+        key: 'WaffoPancakeBonusTiers',
+        value: sanitized.WaffoPancakeBonusTiers,
+      })
+    }
     const hasWaffoPancakeChanges =
       sanitized.WaffoPancakeMerchantID !== initial.WaffoPancakeMerchantID ||
       sanitized.WaffoPancakePrivateKey.length > 0 ||
@@ -1610,6 +1602,32 @@ export function PaymentSettingsSection({
               value='waffo-pancake'
               className={paymentTabContentClassName}
             >
+              <FormField
+                control={form.control}
+                name='WaffoPancakeBonusTiers'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Group bonus tiers by currency')}</FormLabel>
+                    <FormControl>
+                      <JsonCodeEditor
+                        value={field.value}
+                        onChange={field.onChange}
+                        name={field.name}
+                        onBlur={field.onBlur}
+                        textareaRef={field.ref}
+                        heightClassName='h-32'
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      {t(
+                        'Set each payment threshold to a percentage of the group bonus. Below the first threshold the bonus is zero. Unlisted currencies receive the full bonus.'
+                      )}{' '}
+                      <code>{'{"CNY":{"5":50,"10":100},"USD":{"1":100}}'}</code>
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
               <WaffoPancakeSettingsSection
                 defaultValues={waffoPancakeDefaultValues}
                 values={waffoPancakeValues}

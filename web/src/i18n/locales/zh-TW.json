@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Group bonus tiers by currency": "各幣別分組贈金級距",
+    "Set each payment threshold to a percentage of the group bonus. Below the first threshold the bonus is zero. Unlisted currencies receive the full bonus.": "各付款門檻對應分組贈金百分比。低於首檔不贈送，未設定的幣別享全額贈金。",
+    "Bonus": "贈金",
     "Custom API key": "自訂 API 金鑰",
     "Leave blank for MeowArch v5. Clear the field to insert a template, or enter Markdown, HTML or a URL.": "留空使用 MeowArch v5。清空後可插入範本，也可直接填入 Markdown、HTML 或網址。",
     "Leave blank to generate a random key": "留空則隨機產生",
